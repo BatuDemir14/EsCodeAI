@@ -1,0 +1,73 @@
+using EsCode.Application.Interfaces;
+using EsCode.Application.Services;
+using EsCode.Infrastructure.Diff;
+using EsCode.Infrastructure.Git;
+using EsCode.Infrastructure.Llm;
+using EsCode.Infrastructure.Persistence;
+using EsCode.Infrastructure.Security;
+using EsCode.Infrastructure.Terminal;
+using EsCode.Infrastructure.Tools;
+using EsCode.Infrastructure.Verification;
+using EsCode.Infrastructure.Workspace;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace EsCode.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddEsCodeCore(
+        this IServiceCollection services,
+        string? customDatabasePath = null)
+    {
+        services.AddSingleton<ISecretProtector, DpapiSecretProtector>();
+        services.AddSingleton(sp => new SqliteStorageContext(
+            sp.GetRequiredService<ISecretProtector>(),
+            customDatabasePath));
+
+        services.AddSingleton<ISettingsService>(sp => sp.GetRequiredService<SqliteStorageContext>());
+        services.AddSingleton<IChatRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
+        services.AddSingleton<IAuditRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
+        services.AddSingleton<IRulesSkillsService>(sp => sp.GetRequiredService<SqliteStorageContext>());
+
+        services.AddSingleton<IModePolicyService>(sp =>
+        {
+            var storage = sp.GetRequiredService<SqliteStorageContext>();
+            return new ModePolicyService(
+                storage.LoadCustomModesAsync,
+                storage.SaveCustomModeRowAsync,
+                storage.DeleteCustomModeRowAsync);
+        });
+
+        services.AddSingleton<HttpClient>(_ => new HttpClient
+        {
+            Timeout = TimeSpan.FromMinutes(5)
+        });
+
+        services.AddSingleton<ILlmClient, OpenAiCompatibleLlmClient>();
+        services.AddSingleton<ILlmClient, AnthropicLlmClient>();
+        services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
+
+        services.AddSingleton<IWorkspaceService, WorkspaceService>();
+        services.AddSingleton<IGitService, GitCliService>();
+        services.AddSingleton<IContextEngine, ContextEngine>();
+        services.AddSingleton<IDiffReviewService, DiffReviewService>();
+        services.AddSingleton<ITerminalService, ProcessTerminalService>();
+        services.AddSingleton<ICodeVerificationService, WorkspaceCodeVerifier>();
+        services.AddSingleton<IMultiAgentManager, MultiAgentManager>();
+
+        // Register SOLID Open/Closed IToolHandlers
+        services.AddSingleton<IToolHandler, ListDirectoryTool>();
+        services.AddSingleton<IToolHandler, ReadFileTool>();
+        services.AddSingleton<IToolHandler, SearchCodeTool>();
+        services.AddSingleton<IToolHandler, WriteFileTool>();
+        services.AddSingleton<IToolHandler, EditFileTool>();
+        services.AddSingleton<IToolHandler, RunTerminalTool>();
+        services.AddSingleton<IToolHandler, GitStatusTool>();
+        services.AddSingleton<IToolHandler, GitDiffTool>();
+
+        services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
+        services.AddSingleton<IAgentOrchestrator, AgentOrchestrator>();
+
+        return services;
+    }
+}

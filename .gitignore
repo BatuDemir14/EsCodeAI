@@ -1,0 +1,13 @@
+# .NET build artifacts
+bin/
+obj/
+.vs/
+*.user
+
+# Node / Electron / Vite artifacts
+node_modules/
+desktop/dist/
+*.log
+
+# Local scratch verification files
+.escode_verify_*

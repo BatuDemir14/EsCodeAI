@@ -1,0 +1,242 @@
+export interface LlmModelInfo {
+  id: string;
+  displayName: string;
+  providerId: string;
+  contextWindow: number;
+  maxOutputTokens: number;
+  defaultTemperature: number;
+  supportsTools: boolean;
+  supportsStreaming: boolean;
+  supportsVision: boolean;
+}
+
+export interface ProviderViewDto {
+  id: string;
+  name: string;
+  kind: number; // 0 = OpenAiCompatible, 1 = Anthropic
+  baseUrl: string;
+  hasApiKey: boolean;
+  maskedApiKey: string;
+  isLocal: boolean;
+  isEnabled: boolean;
+  defaultModel: string;
+  models: LlmModelInfo[];
+}
+
+export interface ModeProfile {
+  id: string;
+  name: string;
+  description: string;
+  modeType: number;
+  permissions: number;
+  systemPrompt: string;
+  preferredProviderId?: string | null;
+  preferredModelId?: string | null;
+  isBuiltIn: boolean;
+  shortcut: string;
+}
+
+export interface AppSettings {
+  activeWorkspacePath: string;
+  defaultProviderId: string;
+  defaultModelId: string;
+  defaultModeId: string;
+  theme: 'dark' | 'light';
+  windowLayout: 'editor' | 'agent';
+  conversationDensity: 'detailed' | 'compact';
+  showStatusBar: boolean;
+  reviewControlLocation: string;
+  autoHideEditorWhenEmpty: boolean;
+  allowAgentFileWrite: boolean;
+  allowAgentTerminal: boolean;
+  requireApprovalForMutatingCommands: boolean;
+  applyChangesImmediatelyWithCheckpoint: boolean;
+  maxToolIterations: number;
+  maxParallelSubAgents: number;
+  agentTimeoutSeconds: number;
+  defaultTemperature: number;
+  defaultMaxTokens: number;
+  commandDenylist: string[];
+  ignoredDirectories: string[];
+}
+
+export interface WorkspaceNode {
+  name: string;
+  relativePath: string;
+  isDirectory: boolean;
+  sizeBytes: number;
+  gitStatus?: string | null;
+  hasPendingDiff: boolean;
+  children: WorkspaceNode[];
+}
+
+export interface CodeSearchHit {
+  relativePath: string;
+  lineNumber: number;
+  linePreview: string;
+}
+
+export interface GitChangedFile {
+  relativePath: string;
+  indexStatus: string;
+  workTreeStatus: string;
+  isStaged: boolean;
+  displayStatus: string;
+}
+
+export interface GitCommitSummary {
+  hash: string;
+  author: string;
+  relativeDate: string;
+  message: string;
+}
+
+export interface GitStatusSummary {
+  isGitRepo: boolean;
+  currentBranch: string;
+  ahead: number;
+  behind: number;
+  changes: GitChangedFile[];
+  branches: string[];
+  recentCommits: GitCommitSummary[];
+}
+
+export interface PendingDiffChange {
+  id: string;
+  sessionId?: string | null;
+  workspacePath: string;
+  relativePath: string;
+  isNewFile: boolean;
+  originalContent: string;
+  proposedContent: string;
+  originalSha256: string;
+  proposedSha256: string;
+  unifiedDiff: string;
+  addedLines: number;
+  removedLines: number;
+  status: number; // 0=Pending, 1=Accepted, 2=Rejected, 3=Conflict
+  createdAtUtc: string;
+}
+
+export interface ToolExecutionRecord {
+  callId: string;
+  toolName: string;
+  argumentsJson: string;
+  resultContent: string;
+  allowed: boolean;
+  success: boolean;
+  durationMs: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  sessionId: string;
+  role: 'user' | 'assistant' | 'system' | 'tool';
+  content: string;
+  reasoningContent?: string | null;
+  modeId: string;
+  modelId?: string | null;
+  toolCalls: ToolExecutionRecord[];
+  contextReferences: string[];
+  promptTokens: number;
+  completionTokens: number;
+  durationSeconds?: number;
+  createdAtUtc: string;
+  createdDiffs?: PendingDiffChange[];
+}
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  workspacePath: string;
+  activeModeId: string;
+  providerId?: string | null;
+  modelId?: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  messages: ChatMessage[];
+}
+
+export interface AgentJob {
+  id: string;
+  parentJobId?: string | null;
+  sessionId?: string | null;
+  name: string;
+  role: string;
+  taskPrompt: string;
+  modeId: string;
+  modelId: string;
+  status: number; // 0=Pending, 1=Running, 2=Waiting, 3=Paused, 4=Completed, 5=Failed, 6=Cancelled
+  resultSummary: string;
+  logs: string[];
+  modifiedFiles: string[];
+  totalTokens: number;
+  startedAtUtc: string;
+  completedAtUtc?: string | null;
+}
+
+export interface CustomRule {
+  id: string;
+  name: string;
+  scope: string;
+  globPattern?: string | null;
+  content: string;
+  isEnabled: boolean;
+}
+
+export interface AgentSkill {
+  id: string;
+  slashCommand: string;
+  name: string;
+  description: string;
+  instructionsMarkdown: string;
+  isEnabled: boolean;
+}
+
+export interface McpServerConfig {
+  id: string;
+  name: string;
+  transport: string;
+  commandOrUrl: string;
+  arguments: string;
+  isEnabled: boolean;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  category: string;
+  action: string;
+  modeId: string;
+  allowed: boolean;
+  details: string;
+  timestampUtc: string;
+}
+
+export interface TerminalCommandResult {
+  exitCode: number;
+  stdOut: string;
+  stdErr: string;
+  durationMs: number;
+  timedOut: boolean;
+}
+
+export interface AgentStreamEvent {
+  type: 'session' | 'reasoning' | 'delta' | 'tool_start' | 'tool_result' | 'diff_created' | 'subagent' | 'usage' | 'error' | 'done';
+  text?: string;
+  tool?: ToolExecutionRecord;
+  diff?: PendingDiffChange;
+  subAgent?: AgentJob;
+  promptTokens?: number;
+  completionTokens?: number;
+  messageId?: string;
+}
+
+declare global {
+  interface Window {
+    escodeDesktop?: {
+      isElectron: boolean;
+      openDirectoryDialog: () => Promise<string | null>;
+      getBackendUrl: () => Promise<string>;
+    };
+  }
+}

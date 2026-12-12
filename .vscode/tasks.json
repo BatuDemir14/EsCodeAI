@@ -1,0 +1,21 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Start Backend (.NET 10 API)",
+      "type": "shell",
+      "command": "dotnet run --project backend/EsCode.Api/EsCode.Api.csproj --urls http://127.0.0.1:5188",
+      "isBackground": true,
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Start Desktop (Electron + React)",
+      "type": "shell",
+      "options": {
+        "cwd": "${workspaceFolder}/desktop"
+      },
+      "command": "npm run electron:dev",
+      "isBackground": true
+    }
+  ]
+}

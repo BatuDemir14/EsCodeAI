@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug EsCode Backend (.NET 10)",
+      "type": "coreclr",
+      "request": "launch",
+      "projectPath": "${workspaceFolder}/backend/EsCode.Api/EsCode.Api.csproj",
+      "args": ["--urls", "http://127.0.0.1:5188"],
+      "cwd": "${workspaceFolder}/backend/EsCode.Api"
+    }
+  ]
+}

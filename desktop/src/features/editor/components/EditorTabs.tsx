@@ -41,6 +41,7 @@ export const EditorTabs: React.FC = () => {
             <button
               className="icon-btn"
               style={{ padding: 1 }}
+              aria-label={`Close ${baseName}`}
               onClick={(e) => {
                 e.stopPropagation();
                 editor.closeTab(f.relativePath);

@@ -14,7 +14,13 @@ API_DIR="$BACKEND_DIR/EsCode.Api"
 API_DLL="$API_DIR/bin/Debug/net10.0/EsCode.Api.dll"
 DESKTOP_DIR="$ROOT/desktop"
 API_URL="${ESCODE_API_URL:-http://127.0.0.1:5188}"
-LOG_FILE="${TMPDIR:-/tmp}/escode-api.log"
+# The backend log goes into a directory only this user can write to, never a shared temp directory.
+if [ "$(uname -s)" = "Darwin" ]; then
+  LOG_DIR="$HOME/Library/Logs/EsCode"
+else
+  LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/escode"
+fi
+LOG_FILE="$LOG_DIR/api.log"
 BACKEND_PID=""
 
 fail() {
@@ -68,7 +74,9 @@ fi
 if backend_up; then
   echo "[1/2] EsCode.Api is already running on $API_URL; reusing it."
 else
-  echo "[1/2] Starting EsCode.Api on $API_URL..."
+  echo "[1/2] Starting EsCode.Api on $API_URL (log: $LOG_FILE)..."
+  mkdir -p "$LOG_DIR"
+  chmod 700 "$LOG_DIR"
   (cd "$API_DIR" && exec dotnet "$API_DLL" --urls "$API_URL") >"$LOG_FILE" 2>&1 &
   BACKEND_PID=$!
   for _ in $(seq 1 75); do

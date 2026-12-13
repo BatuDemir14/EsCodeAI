@@ -35,11 +35,15 @@ async function ensureBackendStarted() {
       stdio: 'ignore'
     });
   } else if (fs.existsSync(path.join(backendRoot, 'EsCode.Api.csproj'))) {
-    backendProcess = spawn('dotnet', ['run', '--project', path.join(backendRoot, 'EsCode.Api.csproj'), '--urls', BACKEND_URL], {
-      cwd: backendRoot,
-      windowsHide: true,
-      stdio: 'ignore'
-    });
+    backendProcess = spawn(
+      'dotnet',
+      ['run', '--project', path.join(backendRoot, 'EsCode.Api.csproj'), '--urls', BACKEND_URL],
+      {
+        cwd: backendRoot,
+        windowsHide: true,
+        stdio: 'ignore'
+      }
+    );
   }
 
   for (let i = 0; i < 30; i++) {
@@ -69,15 +73,17 @@ function createMainWindow() {
   const distIndex = path.join(__dirname, '..', 'dist', 'index.html');
 
   if (!app.isPackaged && process.env.ESCODE_USE_DIST !== '1') {
-    http.get(devServerUrl, () => {
-      mainWindow.loadURL(devServerUrl);
-    }).on('error', () => {
-      if (fs.existsSync(distIndex)) {
-        mainWindow.loadFile(distIndex);
-      } else {
+    http
+      .get(devServerUrl, () => {
         mainWindow.loadURL(devServerUrl);
-      }
-    });
+      })
+      .on('error', () => {
+        if (fs.existsSync(distIndex)) {
+          mainWindow.loadFile(distIndex);
+        } else {
+          mainWindow.loadURL(devServerUrl);
+        }
+      });
   } else if (fs.existsSync(distIndex)) {
     mainWindow.loadFile(distIndex);
   } else {
@@ -102,7 +108,9 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   if (backendProcess) {
-    try { backendProcess.kill(); } catch {}
+    try {
+      backendProcess.kill();
+    } catch {}
     backendProcess = null;
   }
   if (process.platform !== 'darwin') {

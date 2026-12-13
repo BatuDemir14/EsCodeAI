@@ -62,6 +62,12 @@ public sealed class SettingsRepository : ISettingsService
             var item = JsonSerializer.Deserialize<LlmProviderConfig>(reader.GetString(0), SqliteJson.Options);
             if (item is not null) list.Add(item);
         }
+        reader.Close();
+
+        foreach (var provider in list)
+        {
+            MigrateLegacySecret(conn, provider);
+        }
         return Task.FromResult(list);
     }
 
@@ -119,5 +125,41 @@ public sealed class SettingsRepository : ISettingsService
             return string.Empty;
         }
         return _secretProtector.Unprotect(prov.EncryptedApiKey);
+    }
+
+    /// <summary>
+    /// Re-encrypts a key that is still stored in a superseded scheme and writes it back, so the weak copy leaves
+    /// the database the first time the provider is read. If re-encryption fails the old record is kept: the key
+    /// stays usable and the next read tries again.
+    /// </summary>
+    private void MigrateLegacySecret(SqliteConnection conn, LlmProviderConfig provider)
+    {
+        if (string.IsNullOrWhiteSpace(provider.EncryptedApiKey) ||
+            !_secretProtector.NeedsReprotect(provider.EncryptedApiKey))
+        {
+            return;
+        }
+
+        var plain = _secretProtector.Unprotect(provider.EncryptedApiKey);
+        if (plain.Length == 0)
+        {
+            return;
+        }
+
+        var legacy = provider.EncryptedApiKey;
+        try
+        {
+            provider.EncryptedApiKey = _secretProtector.Protect(plain);
+            using var cmd = conn.CreateCommand();
+            // json_value only: updated_at orders the provider list and must not change.
+            cmd.CommandText = "UPDATE llm_providers SET json_value = $json WHERE id = $id;";
+            cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(provider, SqliteJson.Options));
+            cmd.Parameters.AddWithValue("$id", provider.Id);
+            cmd.ExecuteNonQuery();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or SqliteException)
+        {
+            provider.EncryptedApiKey = legacy;
+        }
     }
 }

@@ -1,6 +1,8 @@
 using System.Net.Http.Headers;
 using EsCode.Api.Infrastructure;
+using EsCode.Application.Interfaces;
 using EsCode.Infrastructure.Persistence;
+using EsCode.Infrastructure.Security;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +19,9 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _databasePath =
         Path.Combine(Path.GetTempPath(), $"escode-api-test-{Guid.NewGuid():N}.db");
+
+    private readonly string _keyDirectory =
+        Path.Combine(Path.GetTempPath(), $"escode-api-test-keys-{Guid.NewGuid():N}");
 
     /// <summary>Synthetic token for this in-memory host only.</summary>
     public const string TestToken = "test-session-token-0123456789abcdef0123456789abcdef";
@@ -40,6 +45,8 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<SqliteConnectionFactory>();
             services.AddSingleton(_ => SqliteConnectionFactory.CreateInitialized(_databasePath));
+            services.RemoveAll<ISecretProtector>();
+            services.AddSingleton<ISecretProtector>(_ => LocalSecretProtector.CreateDefault(_keyDirectory));
             services.RemoveAll<ApiSessionToken>();
             services.AddSingleton(new ApiSessionToken(TestToken));
         });
@@ -53,5 +60,7 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
         {
             try { File.Delete(_databasePath + suffix); } catch (IOException) { }
         }
+
+        try { Directory.Delete(_keyDirectory, recursive: true); } catch (IOException) { }
     }
 }

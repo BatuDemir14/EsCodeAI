@@ -1,5 +1,4 @@
 using EsCode.Infrastructure.Persistence;
-using EsCode.Infrastructure.Security;
 
 namespace EsCode.Tests.Persistence;
 
@@ -61,7 +60,7 @@ public sealed class SchemaMigratorTests
             Assert.Equal(SchemaMigrator.LatestVersion, SchemaMigrator.GetVersion(conn));
         }
 
-        var providers = await new SettingsRepository(db, new DpapiSecretProtector()).GetProvidersAsync();
+        var providers = await new SettingsRepository(db, temp.CreateProtector()).GetProvidersAsync();
         Assert.Contains(providers, p => p.Id == "legacy-provider" && p.Name == "Legacy");
 
         var rules = await new CustomizationRepository(db).GetRulesAsync();

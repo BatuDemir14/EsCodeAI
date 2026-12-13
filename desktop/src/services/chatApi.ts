@@ -1,0 +1,64 @@
+import type { AgentStreamEvent, ChatSession } from '../types/api';
+import { BASE_URL, requestJson } from './http';
+import { readSseStream } from './sse';
+
+export interface ChatTurnPayload {
+  sessionId: string;
+  userPrompt: string;
+  modeId: string;
+  providerId?: string | null;
+  modelId?: string | null;
+  workspacePath: string;
+  activeFilePath?: string | null;
+  activeFileContent?: string | null;
+  selectedCode?: string | null;
+  attachedFiles?: string[];
+  planToExecute?: string | null;
+  approvedPlanPath?: string | null;
+}
+
+export const chatApi = {
+  getChatSessions: (workspacePath?: string) =>
+    requestJson<ChatSession[]>(
+      `/chat/sessions${workspacePath ? `?workspacePath=${encodeURIComponent(workspacePath)}` : ''}`
+    ),
+  getChatSession: (id: string) => requestJson<ChatSession>(`/chat/sessions/${encodeURIComponent(id)}`),
+  createChatSession: (session: Partial<ChatSession>) =>
+    requestJson<ChatSession>('/chat/sessions', { method: 'POST', body: JSON.stringify(session) }),
+  deleteChatSession: (id: string) =>
+    requestJson<void>(`/chat/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  async streamChatTurn(
+    payload: ChatTurnPayload,
+    onEvent: (evt: AgentStreamEvent) => void,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const res = await fetch(`${BASE_URL}/chat/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal
+    });
+
+    if (!res.ok || !res.body) {
+      const txt = await res.text();
+      throw new Error(txt || `Chat stream failed (${res.status})`);
+    }
+
+    await readSseStream<AgentStreamEvent>(res.body, onEvent);
+  },
+
+  inlineEdit: (payload: {
+    workspacePath: string;
+    relativeFilePath: string;
+    selectedCode: string;
+    fullFileContent: string;
+    instruction: string;
+    providerId?: string | null;
+    modelId?: string | null;
+  }) =>
+    requestJson<{ success: boolean; replacementCode: string; explanation: string; error?: string }>(
+      '/chat/inline-edit',
+      { method: 'POST', body: JSON.stringify(payload) }
+    )
+};

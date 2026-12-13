@@ -258,7 +258,9 @@ public sealed class ToolLoopRunner : IToolLoopRunner
                 if (prop.Name is "path" or "file_path" or "filePath" or "filename" or "file" &&
                     prop.Value.ValueKind == JsonValueKind.String)
                 {
-                    var p = (prop.Value.GetString() ?? string.Empty).Replace('\\', '/').TrimStart('.', '/');
+                    // "root:plans/x.md" targets the plans folder of that root just the same.
+                    WorkspaceAddress.TrySplit(prop.Value.GetString(), out _, out var addressPath);
+                    var p = addressPath.Replace('\\', '/').TrimStart('.', '/');
                     if (p.StartsWith("plans/", StringComparison.OrdinalIgnoreCase))
                         return true;
                 }

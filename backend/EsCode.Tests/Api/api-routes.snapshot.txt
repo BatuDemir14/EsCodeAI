@@ -60,3 +60,9 @@ DELETE /api/workspace/path
 POST /api/workspace/rename
 GET /api/workspace/search
 GET /api/workspace/tree
+GET /api/workspaces
+POST /api/workspaces
+DELETE /api/workspaces/{id}
+GET /api/workspaces/{id}
+POST /api/workspaces/{id}/roots
+DELETE /api/workspaces/{id}/roots/{rootId}

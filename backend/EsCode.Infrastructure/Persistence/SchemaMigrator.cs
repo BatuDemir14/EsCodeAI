@@ -90,13 +90,16 @@ public sealed class SchemaMigrator
         _db = db;
     }
 
-    public int Migrate()
+    public int Migrate() => MigrateTo(Migrations.Length);
+
+    /// <summary>Applies pending migrations up to and including <paramref name="targetVersion"/>; never downgrades.</summary>
+    public int MigrateTo(int targetVersion)
     {
         using var conn = _db.OpenConnection();
         Execute(conn, "PRAGMA journal_mode = WAL;");
 
         var current = GetVersion(conn);
-        for (var version = current + 1; version <= Migrations.Length; version++)
+        for (var version = current + 1; version <= Math.Min(targetVersion, Migrations.Length); version++)
         {
             using var tx = conn.BeginTransaction();
             using (var cmd = conn.CreateCommand())

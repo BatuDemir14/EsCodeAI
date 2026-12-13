@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Agent;
 using EsCode.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
 
@@ -204,7 +205,8 @@ public sealed class ChatController : ControllerBase
             try
             {
                 streamClosed = true;
-                var errEvt = new AgentStreamEvent("error", Text: ex.Message);
+                var error = LlmErrorPresenter.FromException(ex);
+                var errEvt = new AgentStreamEvent("error", Text: error.UserMessage, Error: error);
                 var json = JsonSerializer.Serialize(errEvt, JsonOpts);
                 await Response.WriteAsync($"data: {json}\n\n", CancellationToken.None);
                 await Response.Body.FlushAsync(CancellationToken.None);

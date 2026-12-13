@@ -163,11 +163,13 @@ public sealed class MultitaskCoordinator
             }
             catch (Exception ex)
             {
+                // The job summary is shown in the agents panel: keep raw provider JSON out of it.
+                var userMessage = ex is LlmApiException ? LlmErrorPresenter.FromException(ex).UserMessage : ex.Message;
                 _multiAgentManager.UpdateJob(job.Id, j =>
                 {
                     j.Status = AgentTaskStatus.Failed;
                     j.CompletedAtUtc = DateTime.UtcNow;
-                    j.ResultSummary = ex.Message;
+                    j.ResultSummary = userMessage;
                 });
                 return $"### {job.Name}\nSub-agent warning: {ex.Message}";
             }

@@ -85,8 +85,9 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
         var actual = await RunAsync("textproto", llm, "What is in notes.txt?", "ask",
             seed: ws => File.WriteAllText(Path.Combine(ws, "notes.txt"), "first note"));
 
+        // Issue #1: the raw <tool_call> block is no longer streamed, so the first call produces no delta.
         AssertSequence(
-            "session subagent:Running delta tool_start:read_file tool_result:read_file:ok delta subagent:Completed usage done " +
+            "session subagent:Running tool_start:read_file tool_result:read_file:ok delta subagent:Completed usage done " +
             "| msgs=user,assistant | job=Completed | llmCalls=2",
             actual);
     }

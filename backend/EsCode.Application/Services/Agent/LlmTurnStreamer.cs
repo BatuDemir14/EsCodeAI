@@ -18,8 +18,9 @@ public sealed class LlmTurnStreamer
     }
 
     /// <summary>
-    /// One tool-loop model call. Emits <c>reasoning</c> and <c>delta</c> events, fills <paramref name="result"/>,
-    /// and sets <see cref="AgentTurnState.WasCancelled"/> instead of throwing when the turn is cancelled.
+    /// One tool-loop model call. Emits <c>reasoning</c>, <c>delta</c> and <c>retrying</c> events, fills
+    /// <paramref name="result"/> (raw content, including any text-protocol tool calls, which are filtered out of
+    /// the deltas), and sets <see cref="AgentTurnState.WasCancelled"/> instead of throwing when the turn is cancelled.
     /// </summary>
     public async IAsyncEnumerable<AgentStreamEvent> StreamAsync(AgentTurnState state, LlmTurnResult result)
     {
@@ -27,6 +28,7 @@ public sealed class LlmTurnStreamer
 
         var turnContent = new StringBuilder();
         var turnReasoning = new StringBuilder();
+        var toolCallFilter = new ToolCallStreamFilter();
         int? turnPromptTok = null;
         int? turnCompletionTok = null;
 
@@ -57,12 +59,17 @@ public sealed class LlmTurnStreamer
                 }
                 catch (Exception ex)
                 {
-                    result.StreamError = ex.Message;
+                    result.Error = LlmErrorPresenter.FromException(ex);
                     break;
                 }
 
                 if (!moved) break;
                 var chunk = enumerator.Current;
+
+                if (chunk.Retry is not null)
+                {
+                    yield return RetryingEvent(chunk.Retry);
+                }
 
                 if (!string.IsNullOrEmpty(chunk.ReasoningDelta))
                 {
@@ -74,7 +81,7 @@ public sealed class LlmTurnStreamer
                 if (!string.IsNullOrEmpty(chunk.ContentDelta))
                 {
                     turnContent.Append(chunk.ContentDelta);
-                    var cleanChunk = AgentText.StripPlanMarkers(chunk.ContentDelta);
+                    var cleanChunk = AgentText.StripPlanMarkers(toolCallFilter.Append(chunk.ContentDelta));
                     if (cleanChunk.Length > 0)
                     {
                         yield return state.AppendDelta(cleanChunk);
@@ -103,6 +110,12 @@ public sealed class LlmTurnStreamer
             await enumerator.DisposeAsync();
         }
 
+        var heldText = AgentText.StripPlanMarkers(toolCallFilter.Flush());
+        if (heldText.Length > 0)
+        {
+            yield return state.AppendDelta(heldText);
+        }
+
         result.Content = turnContent.ToString();
         state.TotalPromptTokens += turnPromptTok ?? _historyBuilder.EstimateMessagesTokens(state.LlmMessages);
         state.TotalCompletionTokens += turnCompletionTok ?? _contextEngine.EstimateTokens(
@@ -116,14 +129,34 @@ public sealed class LlmTurnStreamer
         var request = new LlmCompletionRequest(
             state.Provider, state.ApiKey, state.ModelId, state.LlmMessages, Tools: null, 0.2, maxTokens);
 
+        var toolCallFilter = new ToolCallStreamFilter();
         await foreach (var chunk in state.LlmClient.StreamChatAsync(request, state.LinkedCt))
         {
+            if (chunk.Retry is not null)
+            {
+                yield return RetryingEvent(chunk.Retry);
+            }
+
             if (!string.IsNullOrEmpty(chunk.ContentDelta))
             {
-                yield return state.AppendDelta(chunk.ContentDelta);
+                var visible = toolCallFilter.Append(chunk.ContentDelta);
+                if (visible.Length > 0)
+                {
+                    yield return state.AppendDelta(visible);
+                }
             }
         }
+
+        var heldText = toolCallFilter.Flush();
+        if (heldText.Length > 0)
+        {
+            yield return state.AppendDelta(heldText);
+        }
     }
+
+    private static AgentStreamEvent RetryingEvent(LlmRetryNotice notice) => new(
+        "retrying",
+        Retry: new AgentRetryInfo(notice.Attempt, notice.MaxAttempts, notice.DelaySeconds, notice.Kind.ToString()));
 
     /// <summary>When the iteration budget ran out, asks the model for a short status and appends the budget note.</summary>
     public async IAsyncEnumerable<AgentStreamEvent> StreamBudgetWrapUpAsync(AgentTurnState state)

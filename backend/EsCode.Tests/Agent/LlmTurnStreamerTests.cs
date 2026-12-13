@@ -49,6 +49,47 @@ public sealed class LlmTurnStreamerTests : IDisposable
     }
 
     [Fact]
+    public async Task Stream_HidesTextProtocolToolCalls_ButKeepsThemInTheRawContent()
+    {
+        var state = await _host.CreateStateAsync();
+        _host.Llm.EnqueueChunks(
+            new LlmStreamChunk(ContentDelta: "Reading. <tool_"),
+            new LlmStreamChunk(ContentDelta: "call>{\"name\": \"read_file\", \"arguments\": {}}</tool_call> Done <"));
+        var result = new LlmTurnResult();
+
+        var events = await AgentTestHost.CollectAsync(Streamer.StreamAsync(state, result));
+
+        Assert.All(events, e => Assert.Equal("delta", e.Type));
+        Assert.Equal("Reading.  Done <", string.Concat(events.Select(e => e.Text)));
+        Assert.Equal("Reading.  Done <", state.FullAssistantText.ToString());
+        Assert.Contains("<tool_call>{\"name\": \"read_file\"", result.Content);
+    }
+
+    [Fact]
+    public async Task Stream_ForwardsRetryNoticesAsRetryingEvents_AndTypesProviderErrors()
+    {
+        var state = await _host.CreateStateAsync();
+        _host.Llm.EnqueueChunks(
+            new LlmStreamChunk(Retry: new LlmRetryNotice(2, 4, 1, LlmErrorKind.Overloaded)),
+            new LlmStreamChunk(ContentDelta: "ok"));
+        var result = new LlmTurnResult();
+
+        var events = await AgentTestHost.CollectAsync(Streamer.StreamAsync(state, result));
+
+        Assert.Equal("retrying delta", AgentTestHost.Types(events));
+        Assert.Equal(new AgentRetryInfo(2, 4, 1, "Overloaded"), events[0].Retry);
+        Assert.Equal("ok", state.FullAssistantText.ToString());
+
+        _host.Llm.EnqueueFailure(new LlmApiException(LlmErrorKind.Auth, 401, "{\"error\":\"bad key\"}"));
+        var failed = new LlmTurnResult();
+        await AgentTestHost.CollectAsync(Streamer.StreamAsync(state, failed));
+
+        Assert.Equal("Auth", failed.Error!.Kind);
+        Assert.DoesNotContain("bad key", failed.Error.UserMessage);
+        Assert.Contains("bad key", failed.Error.Detail);
+    }
+
+    [Fact]
     public async Task Stream_TurnsCancellationIntoAFlag()
     {
         var state = await _host.CreateStateAsync();

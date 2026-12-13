@@ -1,4 +1,5 @@
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 
@@ -38,20 +39,24 @@ public sealed class TurnRecorder
         });
     }
 
-    public async Task RecordStreamErrorAsync(AgentTurnState state, string streamError)
+    /// <summary>
+    /// Only the short user message is written to the assistant message and the job; the raw provider detail
+    /// travels in the <c>error</c> event and is never persisted into the conversation.
+    /// </summary>
+    public async Task RecordStreamErrorAsync(AgentTurnState state, AgentErrorInfo error)
     {
         if (state.ExecutedTools.Count > 0 || state.FullAssistantText.Length > 0)
         {
-            var content = $"{state.FullAssistantText}\n\n*(Hata nedeniyle durdu: {streamError})*".Trim();
+            var content = $"{state.FullAssistantText}\n\n*(Hata nedeniyle durdu: {error.UserMessage})*".Trim();
             await PersistTurnPairAsync(state, BuildAssistantMessage(state, content, includeReasoning: false));
         }
 
         _multiAgentManager.UpdateJob(state.MainJob.Id, j =>
         {
             j.Status = AgentTaskStatus.Failed;
-            j.ResultSummary = streamError;
+            j.ResultSummary = error.UserMessage;
             j.CompletedAtUtc = DateTime.UtcNow;
-            j.Logs.Add($"ERROR: {streamError}");
+            j.Logs.Add($"ERROR ({error.Kind}): {error.UserMessage}");
         });
     }
 

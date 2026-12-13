@@ -1,0 +1,162 @@
+using System.Text;
+using System.Text.Json;
+using EsCode.Application.Models;
+
+namespace EsCode.Infrastructure.Llm;
+
+/// <summary>
+/// Translates the <c>data:</c> payloads of an OpenAI-compatible completion stream into <see cref="LlmStreamChunk"/>s.
+/// Tool-call fragments are accumulated per index and emitted by <see cref="Complete"/>.
+/// </summary>
+internal sealed class OpenAiStreamParser
+{
+    private readonly SortedDictionary<int, ToolCallAccumulator> _toolCalls = new();
+    private int? _promptTokens;
+    private int? _completionTokens;
+
+    private sealed class ToolCallAccumulator
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public StringBuilder Arguments { get; } = new();
+    }
+
+    /// <summary>Parses one JSON payload (the text after <c>data:</c>). Malformed payloads are skipped.</summary>
+    public List<LlmStreamChunk> ParseData(string data)
+    {
+        var chunks = new List<LlmStreamChunk>();
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(data);
+        }
+        catch (JsonException)
+        {
+            return chunks;
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return chunks;
+
+            if (root.TryGetProperty("usage", out var usageElem) && usageElem.ValueKind == JsonValueKind.Object)
+            {
+                if (usageElem.TryGetProperty("prompt_tokens", out var pt) && pt.TryGetInt32(out var ptv))
+                    _promptTokens = ptv;
+                if (usageElem.TryGetProperty("completion_tokens", out var cpt) && cpt.TryGetInt32(out var cptv))
+                    _completionTokens = cptv;
+            }
+
+            if (!root.TryGetProperty("choices", out var choices) ||
+                choices.ValueKind != JsonValueKind.Array ||
+                choices.GetArrayLength() == 0)
+            {
+                return chunks;
+            }
+
+            var choice = choices[0];
+            if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
+            {
+                AddText(delta, chunks);
+                if (delta.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var tc in tcs.EnumerateArray())
+                    {
+                        AccumulateStreamedToolCall(tc);
+                    }
+                }
+            }
+            else if (choice.TryGetProperty("message", out var fullMsg) && fullMsg.ValueKind == JsonValueKind.Object)
+            {
+                // Handle non-streaming fallback responses transparently
+                AddText(fullMsg, chunks);
+                if (fullMsg.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
+                {
+                    int idx = 0;
+                    foreach (var tc in tcs.EnumerateArray())
+                    {
+                        AddCompleteToolCall(idx++, tc);
+                    }
+                }
+            }
+        }
+
+        return chunks;
+    }
+
+    /// <summary>Call once after the stream ended: the accumulated tool calls, then the usage chunk if reported.</summary>
+    public List<LlmStreamChunk> Complete()
+    {
+        var chunks = new List<LlmStreamChunk>();
+        foreach (var acc in _toolCalls.Values)
+        {
+            if (string.IsNullOrWhiteSpace(acc.Name)) continue;
+            var callId = string.IsNullOrWhiteSpace(acc.Id) ? Guid.NewGuid().ToString("N")[..12] : acc.Id;
+            var argsJson = acc.Arguments.Length == 0 ? "{}" : acc.Arguments.ToString();
+            chunks.Add(new LlmStreamChunk(CompletedToolCall: new LlmToolCall(callId, acc.Name, argsJson)));
+        }
+
+        if (_promptTokens.HasValue || _completionTokens.HasValue)
+        {
+            chunks.Add(new LlmStreamChunk(PromptTokens: _promptTokens, CompletionTokens: _completionTokens));
+        }
+        return chunks;
+    }
+
+    private static void AddText(JsonElement message, List<LlmStreamChunk> chunks)
+    {
+        if (message.TryGetProperty("reasoning_content", out var rc) && rc.ValueKind == JsonValueKind.String)
+        {
+            var reasoning = rc.GetString();
+            if (!string.IsNullOrEmpty(reasoning)) chunks.Add(new LlmStreamChunk(ReasoningDelta: reasoning));
+        }
+
+        if (message.TryGetProperty("content", out var cc) && cc.ValueKind == JsonValueKind.String)
+        {
+            var content = cc.GetString();
+            if (!string.IsNullOrEmpty(content)) chunks.Add(new LlmStreamChunk(ContentDelta: content));
+        }
+    }
+
+    private void AccumulateStreamedToolCall(JsonElement tc)
+    {
+        int idx = tc.TryGetProperty("index", out var idxProp) && idxProp.TryGetInt32(out var iv) ? iv : 0;
+        if (!_toolCalls.TryGetValue(idx, out var acc))
+        {
+            acc = new ToolCallAccumulator();
+            _toolCalls[idx] = acc;
+        }
+
+        if (tc.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
+        {
+            var idStr = idProp.GetString();
+            if (!string.IsNullOrEmpty(idStr)) acc.Id = idStr;
+        }
+
+        if (tc.TryGetProperty("function", out var fnProp) && fnProp.ValueKind == JsonValueKind.Object)
+        {
+            if (fnProp.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
+            {
+                var nStr = nameProp.GetString();
+                if (!string.IsNullOrEmpty(nStr)) acc.Name += nStr;
+            }
+            if (fnProp.TryGetProperty("arguments", out var argProp) && argProp.ValueKind == JsonValueKind.String)
+            {
+                var aStr = argProp.GetString();
+                if (!string.IsNullOrEmpty(aStr)) acc.Arguments.Append(aStr);
+            }
+        }
+    }
+
+    private void AddCompleteToolCall(int index, JsonElement tc)
+    {
+        var id = tc.TryGetProperty("id", out var idp) ? idp.GetString() ?? Guid.NewGuid().ToString("N")[..10] : Guid.NewGuid().ToString("N")[..10];
+        var fn = tc.GetProperty("function");
+        var name = fn.GetProperty("name").GetString() ?? string.Empty;
+        var args = fn.TryGetProperty("arguments", out var ap) ? ap.GetString() ?? "{}" : "{}";
+        var acc = new ToolCallAccumulator { Id = id, Name = name };
+        acc.Arguments.Append(args);
+        _toolCalls[index] = acc;
+    }
+}

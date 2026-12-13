@@ -1,0 +1,145 @@
+using System.Text.Json;
+using EsCode.Application.Interfaces;
+using EsCode.Domain.Entities;
+using EsCode.Domain.Enums;
+using Microsoft.Data.Sqlite;
+
+namespace EsCode.Infrastructure.Persistence;
+
+/// <summary>Chat sessions and their messages (chat_sessions, chat_messages).</summary>
+public sealed class ChatSessionRepository : IChatRepository
+{
+    private readonly SqliteConnectionFactory _db;
+
+    public ChatSessionRepository(SqliteConnectionFactory db)
+    {
+        _db = db;
+    }
+
+    public Task<List<ChatSession>> GetSessionsAsync(string? workspacePath = null, CancellationToken ct = default)
+    {
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        if (!string.IsNullOrWhiteSpace(workspacePath))
+        {
+            cmd.CommandText = "SELECT id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at FROM chat_sessions WHERE workspace_path = $ws OR workspace_path = '' ORDER BY updated_at DESC LIMIT 50;";
+            cmd.Parameters.AddWithValue("$ws", workspacePath);
+        }
+        else
+        {
+            cmd.CommandText = "SELECT id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at FROM chat_sessions ORDER BY updated_at DESC LIMIT 50;";
+        }
+
+        using var reader = cmd.ExecuteReader();
+        var list = new List<ChatSession>();
+        while (reader.Read())
+        {
+            list.Add(new ChatSession
+            {
+                Id = reader.GetString(0),
+                WorkspacePath = reader.GetString(1),
+                Title = reader.GetString(2),
+                ActiveModeId = reader.GetString(3),
+                ProviderId = reader.IsDBNull(4) ? null : reader.GetString(4),
+                ModelId = reader.IsDBNull(5) ? null : reader.GetString(5),
+                CreatedAtUtc = DateTime.Parse(reader.GetString(6)).ToUniversalTime(),
+                UpdatedAtUtc = DateTime.Parse(reader.GetString(7)).ToUniversalTime()
+            });
+        }
+        return Task.FromResult(list);
+    }
+
+    public Task<ChatSession?> GetSessionAsync(string sessionId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId)) return Task.FromResult<ChatSession?>(null);
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at FROM chat_sessions WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", sessionId);
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read()) return Task.FromResult<ChatSession?>(null);
+
+        var session = new ChatSession
+        {
+            Id = reader.GetString(0),
+            WorkspacePath = reader.GetString(1),
+            Title = reader.GetString(2),
+            ActiveModeId = reader.GetString(3),
+            ProviderId = reader.IsDBNull(4) ? null : reader.GetString(4),
+            ModelId = reader.IsDBNull(5) ? null : reader.GetString(5),
+            CreatedAtUtc = DateTime.Parse(reader.GetString(6)).ToUniversalTime(),
+            UpdatedAtUtc = DateTime.Parse(reader.GetString(7)).ToUniversalTime()
+        };
+        reader.Close();
+
+        using var msgCmd = conn.CreateCommand();
+        msgCmd.CommandText = "SELECT json_value FROM chat_messages WHERE session_id = $sid ORDER BY created_at ASC;";
+        msgCmd.Parameters.AddWithValue("$sid", sessionId);
+        using var msgReader = msgCmd.ExecuteReader();
+        while (msgReader.Read())
+        {
+            var m = JsonSerializer.Deserialize<ChatMessage>(msgReader.GetString(0), SqliteJson.Options);
+            if (m is not null) session.Messages.Add(m);
+        }
+
+        return Task.FromResult<ChatSession?>(session);
+    }
+
+    public Task<ChatSession> CreateOrUpdateSessionAsync(ChatSession session, CancellationToken ct = default)
+    {
+        session.UpdatedAtUtc = DateTime.UtcNow;
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO chat_sessions (id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at)
+            VALUES ($id, $ws, $title, $mode, $prov, $model, $created, $updated)
+            ON CONFLICT(id) DO UPDATE SET
+                workspace_path = $ws,
+                title = $title,
+                active_mode_id = $mode,
+                provider_id = $prov,
+                model_id = $model,
+                updated_at = $updated;
+            """;
+        cmd.Parameters.AddWithValue("$id", session.Id);
+        cmd.Parameters.AddWithValue("$ws", session.WorkspacePath ?? string.Empty);
+        cmd.Parameters.AddWithValue("$title", session.Title);
+        cmd.Parameters.AddWithValue("$mode", session.ActiveModeId);
+        cmd.Parameters.AddWithValue("$prov", (object?)session.ProviderId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$model", (object?)session.ModelId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$created", session.CreatedAtUtc.ToString("O"));
+        cmd.Parameters.AddWithValue("$updated", session.UpdatedAtUtc.ToString("O"));
+        cmd.ExecuteNonQuery();
+        return Task.FromResult(session);
+    }
+
+    public Task AppendMessageAsync(ChatMessage message, CancellationToken ct = default)
+    {
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO chat_messages (id, session_id, json_value, created_at)
+            VALUES ($id, $sid, $json, $created);
+            UPDATE chat_sessions SET updated_at = $created WHERE id = $sid;
+            """;
+        cmd.Parameters.AddWithValue("$id", message.Id);
+        cmd.Parameters.AddWithValue("$sid", message.SessionId);
+        cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(message, SqliteJson.Options));
+        cmd.Parameters.AddWithValue("$created", message.CreatedAtUtc.ToString("O"));
+        cmd.ExecuteNonQuery();
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteSessionAsync(string sessionId, CancellationToken ct = default)
+    {
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            DELETE FROM chat_messages WHERE session_id = $id;
+            DELETE FROM chat_sessions WHERE id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$id", sessionId);
+        cmd.ExecuteNonQuery();
+        return Task.CompletedTask;
+    }
+}

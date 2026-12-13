@@ -20,23 +20,21 @@ public static class DependencyInjection
         string? customDatabasePath = null)
     {
         services.AddSingleton<ISecretProtector, DpapiSecretProtector>();
-        services.AddSingleton(sp => new SqliteStorageContext(
-            sp.GetRequiredService<ISecretProtector>(),
-            customDatabasePath));
-
-        services.AddSingleton<ISettingsService>(sp => sp.GetRequiredService<SqliteStorageContext>());
-        services.AddSingleton<IChatRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
-        services.AddSingleton<IAuditRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
-        services.AddSingleton<IRulesSkillsService>(sp => sp.GetRequiredService<SqliteStorageContext>());
-        services.AddSingleton<IAgentJobRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
+        services.AddSingleton(_ => SqliteConnectionFactory.CreateInitialized(customDatabasePath));
+        services.AddSingleton<ISettingsService, SettingsRepository>();
+        services.AddSingleton<IChatRepository, ChatSessionRepository>();
+        services.AddSingleton<IAuditRepository, AuditLogRepository>();
+        services.AddSingleton<IRulesSkillsService, CustomizationRepository>();
+        services.AddSingleton<IAgentJobRepository, AgentJobRepository>();
+        services.AddSingleton<CustomModeRepository>();
 
         services.AddSingleton<IModePolicyService>(sp =>
         {
-            var storage = sp.GetRequiredService<SqliteStorageContext>();
+            var modes = sp.GetRequiredService<CustomModeRepository>();
             return new ModePolicyService(
-                storage.LoadCustomModesAsync,
-                storage.SaveCustomModeRowAsync,
-                storage.DeleteCustomModeRowAsync);
+                modes.LoadCustomModesAsync,
+                modes.SaveCustomModeRowAsync,
+                modes.DeleteCustomModeRowAsync);
         });
 
         services.AddSingleton<HttpClient>(_ => new HttpClient

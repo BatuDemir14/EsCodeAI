@@ -9,7 +9,7 @@ namespace EsCode.Infrastructure.Diff;
 
 public sealed class DiffReviewService : IDiffReviewService
 {
-    private readonly SqliteStorageContext _storage;
+    private readonly SqliteConnectionFactory _storage;
     private readonly IWorkspaceService _workspaceService;
     private readonly IAuditRepository _auditRepository;
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -18,7 +18,7 @@ public sealed class DiffReviewService : IDiffReviewService
     };
 
     public DiffReviewService(
-        SqliteStorageContext storage,
+        SqliteConnectionFactory storage,
         IWorkspaceService workspaceService,
         IAuditRepository auditRepository)
     {

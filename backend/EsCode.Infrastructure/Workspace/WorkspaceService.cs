@@ -3,7 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
+using EsCode.Application.Services;
 using EsCode.Domain.Models;
+using WorkspaceModel = EsCode.Domain.Entities.Workspace;
 
 namespace EsCode.Infrastructure.Workspace;
 
@@ -19,41 +22,11 @@ public sealed class WorkspaceService : IWorkspaceService
         _searchIndex = new WorkspaceSearchIndex(settingsService);
     }
 
-    public string ValidateAndResolvePath(string workspaceRoot, string relativeOrFullPath)
-    {
-        if (string.IsNullOrWhiteSpace(workspaceRoot))
-        {
-            throw new InvalidOperationException("No active workspace folder selected.");
-        }
+    public string ValidateAndResolvePath(string workspaceRoot, string relativeOrFullPath) =>
+        WorkspaceAddress.ResolveWithinRoot(workspaceRoot, relativeOrFullPath);
 
-        var canonicalRoot = Path.GetFullPath(workspaceRoot)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-        string candidate;
-        if (string.IsNullOrWhiteSpace(relativeOrFullPath) || relativeOrFullPath is "." or "/" or "\\")
-        {
-            candidate = canonicalRoot;
-        }
-        else if (Path.IsPathRooted(relativeOrFullPath))
-        {
-            candidate = Path.GetFullPath(relativeOrFullPath);
-        }
-        else
-        {
-            var normalizedRel = relativeOrFullPath.TrimStart('/', '\\');
-            candidate = Path.GetFullPath(Path.Combine(canonicalRoot, normalizedRel));
-        }
-
-        var rootWithSep = canonicalRoot + Path.DirectorySeparatorChar;
-        if (!string.Equals(candidate, canonicalRoot, StringComparison.OrdinalIgnoreCase) &&
-            !candidate.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new UnauthorizedAccessException(
-                $"Security Violation: Path '{relativeOrFullPath}' escapes workspace boundary '{canonicalRoot}'.");
-        }
-
-        return candidate;
-    }
+    public WorkspaceFileLocation ResolveLocation(WorkspaceModel workspace, string? address) =>
+        WorkspaceAddress.Resolve(workspace, address);
 
     public async Task<WorkspaceNode> GetWorkspaceTreeAsync(string workspaceRoot, CancellationToken ct = default)
     {

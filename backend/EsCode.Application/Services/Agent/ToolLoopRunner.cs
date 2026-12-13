@@ -37,7 +37,7 @@ public sealed class ToolLoopRunner : IToolLoopRunner
             state.UserMessagePersisted = true;
         }
 
-        var toolContext = new ToolExecutionContext(state.Workspace, state.Mode, state.Settings, state.Session.Id);
+        var toolContext = state.CreateToolContext();
         var outcomesForLoopGuard = new List<(string ToolName, string ArgumentsJson, bool Allowed, bool Success, string? ModifiedPath, string? ProposedSha256, string? ResultContent)>();
 
         foreach (var batch in PartitionIntoExecutionBatches(toolCalls))

@@ -11,10 +11,10 @@ public sealed class SchemaMigrator
 {
     private readonly SqliteConnectionFactory _db;
 
-    private static readonly string[] Migrations =
+    private static readonly SchemaMigration[] Migrations =
     [
         // 1: baseline schema
-        """
+        new("""
             CREATE TABLE IF NOT EXISTS kv_store (
                 key TEXT PRIMARY KEY,
                 json_value TEXT NOT NULL,
@@ -77,7 +77,10 @@ public sealed class SchemaMigrator
                 timestamp_utc TEXT NOT NULL,
                 json_value TEXT NOT NULL
             );
-        """
+        """),
+
+        // 2: multi-root workspaces; existing folders become single-root workspaces
+        new(WorkspaceSchemaMigration.Sql, WorkspaceSchemaMigration.MigrateData)
     ];
 
     public static int LatestVersion => Migrations.Length;
@@ -99,9 +102,10 @@ public sealed class SchemaMigrator
             using (var cmd = conn.CreateCommand())
             {
                 cmd.Transaction = tx;
-                cmd.CommandText = Migrations[version - 1];
+                cmd.CommandText = Migrations[version - 1].Sql;
                 cmd.ExecuteNonQuery();
             }
+            Migrations[version - 1].MigrateData?.Invoke(conn, tx);
             using (var cmd = conn.CreateCommand())
             {
                 cmd.Transaction = tx;

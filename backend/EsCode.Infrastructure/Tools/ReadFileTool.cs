@@ -23,7 +23,7 @@ public sealed class ReadFileTool : IToolHandler
         type = "object",
         properties = new
         {
-            path = new { type = "string", description = "Relative path to the file" },
+            path = new { type = "string", description = "Relative path to the file (rootName:relative/path when the workspace has several roots)" },
             startLine = new { type = "integer", description = "Optional 1-based start line" },
             endLine = new { type = "integer", description = "Optional 1-based end line (inclusive)" }
         },
@@ -37,7 +37,8 @@ public sealed class ReadFileTool : IToolHandler
         int? startLine = ExtractInt(argumentsJson, "startLine") ?? ExtractInt(argumentsJson, "start_line");
         int? endLine = ExtractInt(argumentsJson, "endLine") ?? ExtractInt(argumentsJson, "end_line");
 
-        var content = await _workspaceService.ReadFileAsync(context.WorkspacePath, path, ct);
+        var location = _workspaceService.ResolveLocation(context.Workspace, path);
+        var content = await _workspaceService.ReadFileAsync(location.Root.Path, location.RelativePath, ct);
         var lines = content.Replace("\r\n", "\n").Split('\n');
         int totalLines = lines.Length;
 

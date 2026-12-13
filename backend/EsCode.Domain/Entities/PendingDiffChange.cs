@@ -6,7 +6,11 @@ public sealed class PendingDiffChange
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string? SessionId { get; set; }
+    /// <summary>Absolute path of the workspace root the file belongs to.</summary>
     public string WorkspacePath { get; set; } = string.Empty;
+    public string? WorkspaceId { get; set; }
+    public string? RootId { get; set; }
+    public string? RootName { get; set; }
     public string RelativePath { get; set; } = string.Empty;
     public bool IsNewFile { get; set; }
     public string OriginalContent { get; set; } = string.Empty;

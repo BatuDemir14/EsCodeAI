@@ -5,6 +5,8 @@ namespace EsCode.Domain.Entities;
 public sealed class AppSettings
 {
     public string ActiveWorkspacePath { get; set; } = string.Empty;
+    /// <summary>Last opened workspace (see <see cref="Workspace"/>); null until one is opened.</summary>
+    public string? ActiveWorkspaceId { get; set; }
     public string DefaultProviderId { get; set; } = "local-lmstudio";
     public string DefaultModelId { get; set; } = "google/gemma-4-12b-qat";
     public string DefaultModeId { get; set; } = "agent";

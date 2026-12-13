@@ -1,11 +1,20 @@
 using EsCode.Domain.Entities;
-using EsCode.Domain.Enums;
-using EsCode.Domain.Models;
 
 namespace EsCode.Application.Models;
 
+/// <summary>What a tool call runs against: the open workspace (one or more roots), the mode and the settings.</summary>
 public sealed record ToolExecutionContext(
-    string WorkspacePath,
+    Workspace Workspace,
     ModeProfile ActiveMode,
     AppSettings Settings,
-    string? SessionId = null);
+    string? SessionId = null)
+{
+    /// <summary>Context over a single folder, for callers that only know a path.</summary>
+    public ToolExecutionContext(string workspacePath, ModeProfile activeMode, AppSettings settings, string? sessionId = null)
+        : this(Workspace.SingleRoot(workspacePath), activeMode, settings, sessionId)
+    {
+    }
+
+    /// <summary>Path of the first root; empty when no folder is open.</summary>
+    public string WorkspacePath => Workspace.Roots.FirstOrDefault()?.Path ?? string.Empty;
+}

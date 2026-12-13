@@ -28,6 +28,7 @@ public static class DependencyInjection
         services.AddSingleton(_ => SqliteConnectionFactory.CreateInitialized(customDatabasePath));
         services.AddSingleton<ISettingsService, SettingsRepository>();
         services.AddSingleton<IChatRepository, ChatSessionRepository>();
+        services.AddSingleton<IWorkspaceRepository, WorkspaceRepository>();
         services.AddSingleton<IAuditRepository, AuditLogRepository>();
         services.AddSingleton<IRulesSkillsService, CustomizationRepository>();
         services.AddSingleton<IAgentJobRepository, AgentJobRepository>();

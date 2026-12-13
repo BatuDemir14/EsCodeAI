@@ -16,4 +16,5 @@ public sealed record ChatTurnRequest(
     string? SelectedCode = null,
     List<string>? AttachedFiles = null,
     string? PlanToExecute = null,
-    string? ApprovedPlanPath = null);
+    string? ApprovedPlanPath = null,
+    string? WorkspaceId = null);

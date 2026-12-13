@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Services;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Models;
 
@@ -39,15 +40,13 @@ public sealed class ProcessTerminalService : ITerminalService
     {
         var trimmed = (commandLine ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(trimmed)) return true;
-        if (ContainsShellChaining(trimmed)) return false;
-        return ReadOnlyPrefixes.Any(p => trimmed.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+        return ShellCommandSafety.MatchesTrustedPrefix(trimmed, ReadOnlyPrefixes);
     }
 
     public bool IsSafeBuildOrCheckCommand(string commandLine)
     {
         var trimmed = (commandLine ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(trimmed) || ContainsShellChaining(trimmed)) return false;
-        return SafeBuildPrefixes.Any(p => trimmed.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+        return ShellCommandSafety.MatchesTrustedPrefix(trimmed, SafeBuildPrefixes);
     }
 
     public bool IsLongRunningDevServerCommand(string commandLine)
@@ -169,9 +168,6 @@ public sealed class ProcessTerminalService : ITerminalService
             TimedOut = timedOut
         };
     }
-
-    private static bool ContainsShellChaining(string cmd)
-        => cmd.Contains(';') || cmd.Contains("&&") || cmd.Contains("||") || cmd.Contains('|') || cmd.Contains('>');
 
     private static string Truncate(string input, int maxChars)
     {

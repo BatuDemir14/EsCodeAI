@@ -431,7 +431,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
         var savePlanRecord = Assert.Single(planEvents
             .Where(e => e.Type == "tool_result" && e.Tool?.ToolName == "save_plan")
             .Select(e => e.Tool!));
-        var planPath = JsonDocument.Parse(savePlanRecord.ArgumentsJson).RootElement.GetProperty("path").GetString();
+        var planPath = JsonElement.Parse(savePlanRecord.ArgumentsJson).GetProperty("path").GetString();
         Assert.NotNull(planPath);
         Assert.StartsWith("plans/plan-", planPath, StringComparison.Ordinal);
         var fullPlanPath = Path.Combine(workspace, planPath!.Replace('/', Path.DirectorySeparatorChar));
@@ -606,7 +606,7 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
         }
 
         var savePlan = Assert.Single(planEvts.Where(e => e.Type == "tool_result" && e.Tool?.ToolName == "save_plan").Select(e => e.Tool!));
-        var planPath = JsonDocument.Parse(savePlan.ArgumentsJson).RootElement.GetProperty("path").GetString()!;
+        var planPath = JsonElement.Parse(savePlan.ArgumentsJson).GetProperty("path").GetString()!;
         var savedMd = await File.ReadAllTextAsync(Path.Combine(workspace, planPath.Replace('/', Path.DirectorySeparatorChar)));
         Assert.DoesNotContain("jira_clone_architecture.md", savedMd);
         Assert.DoesNotContain("Please approve to begin Phase 1", savedMd);

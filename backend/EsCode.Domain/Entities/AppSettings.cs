@@ -1,0 +1,36 @@
+using EsCode.Domain.Enums;
+
+namespace EsCode.Domain.Entities;
+
+public sealed class AppSettings
+{
+    public string ActiveWorkspacePath { get; set; } = string.Empty;
+    public string DefaultProviderId { get; set; } = "local-lmstudio";
+    public string DefaultModelId { get; set; } = "google/gemma-4-12b-qat";
+    public string DefaultModeId { get; set; } = "agent";
+    public string Theme { get; set; } = "dark"; // dark | light
+    public string WindowLayout { get; set; } = "editor"; // editor | agent
+    public string ConversationDensity { get; set; } = "detailed"; // detailed | compact
+    public bool ShowStatusBar { get; set; } = true;
+    public string ReviewControlLocation { get; set; } = "breadcrumb";
+    public bool AutoHideEditorWhenEmpty { get; set; } = false;
+    public bool AllowAgentFileWrite { get; set; } = true;
+    public bool AllowAgentTerminal { get; set; } = true;
+    public string TerminalApprovalPolicy { get; set; } = "ask"; // "ask" | "auto_build" | "auto_all"
+    public bool RequireApprovalForMutatingCommands { get; set; } = true;
+    public List<string> CommandAllowlist { get; set; } = new();
+    public bool ApplyChangesImmediatelyWithCheckpoint { get; set; } = true;
+    public int MaxToolIterations { get; set; } = 10;
+    public int MaxParallelSubAgents { get; set; } = 3;
+    public int AgentTimeoutSeconds { get; set; } = 180;
+    public double DefaultTemperature { get; set; } = 0.2;
+    public int DefaultMaxTokens { get; set; } = 8192;
+    public List<string> CommandDenylist { get; set; } = new()
+    {
+        "format ", "shutdown", "del /s /q c:\\", "rm -rf /", "diskpart"
+    };
+    public List<string> IgnoredDirectories { get; set; } = new()
+    {
+        ".git", "node_modules", "bin", "obj", ".vs", "dist", ".escode"
+    };
+}

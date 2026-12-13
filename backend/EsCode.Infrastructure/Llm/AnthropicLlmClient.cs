@@ -238,19 +238,3 @@ public sealed class AnthropicLlmClient : ILlmClient
         }
     }
 }
-
-public sealed class LlmClientFactory : ILlmClientFactory
-{
-    private readonly IEnumerable<ILlmClient> _clients;
-
-    public LlmClientFactory(IEnumerable<ILlmClient> clients)
-    {
-        _clients = clients;
-    }
-
-    public ILlmClient CreateClient(LlmProviderKind kind)
-    {
-        return _clients.FirstOrDefault(c => c.SupportedKind == kind)
-               ?? throw new NotSupportedException($"No ILlmClient registered for provider kind '{kind}'.");
-    }
-}

@@ -421,13 +421,3 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         return trimmed;
     }
 }
-
-internal static class AccExtensions
-{
-    public static T AlsoAppend<T>(this T acc, string args) where T : class
-    {
-        var prop = typeof(T).GetProperty("Arguments");
-        if (prop?.GetValue(acc) is StringBuilder sb) sb.Append(args);
-        return acc;
-    }
-}

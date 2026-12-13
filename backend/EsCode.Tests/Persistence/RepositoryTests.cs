@@ -1,7 +1,6 @@
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure.Persistence;
-using EsCode.Infrastructure.Security;
 
 namespace EsCode.Tests.Persistence;
 
@@ -20,14 +19,14 @@ public sealed class RepositoryTests : IDisposable
     [Fact]
     public async Task SettingsRepository_SavesAndReadsSettings()
     {
-        var repo = new SettingsRepository(_db, new DpapiSecretProtector());
+        var repo = new SettingsRepository(_db, _temp.CreateProtector());
 
         var settings = await repo.GetSettingsAsync();
         settings.TerminalApprovalPolicy = "auto_build";
         settings.ActiveWorkspacePath = "/tmp/project";
         await repo.SaveSettingsAsync(settings);
 
-        var reloaded = await new SettingsRepository(_db, new DpapiSecretProtector()).GetSettingsAsync();
+        var reloaded = await new SettingsRepository(_db, _temp.CreateProtector()).GetSettingsAsync();
         Assert.Equal("auto_build", reloaded.TerminalApprovalPolicy);
         Assert.Equal("/tmp/project", reloaded.ActiveWorkspacePath);
     }
@@ -35,7 +34,7 @@ public sealed class RepositoryTests : IDisposable
     [Fact]
     public async Task SettingsRepository_ProviderKeyIsEncryptedAtRest_KeptWhenNotResupplied_AndDeletable()
     {
-        var repo = new SettingsRepository(_db, new DpapiSecretProtector());
+        var repo = new SettingsRepository(_db, _temp.CreateProtector());
         var provider = new LlmProviderConfig { Id = "p-test", Name = "Test", BaseUrl = "http://localhost:1" };
 
         var saved = await repo.SaveProviderAsync(provider, "sk-test-123456789");

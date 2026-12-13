@@ -20,7 +20,11 @@ public static class DependencyInjection
         this IServiceCollection services,
         string? customDatabasePath = null)
     {
-        services.AddSingleton<ISecretProtector, DpapiSecretProtector>();
+        // With a custom database path (tests, portable setups) the secret key lives next to that database.
+        services.AddSingleton<ISecretProtector>(_ => LocalSecretProtector.CreateDefault(
+            string.IsNullOrWhiteSpace(customDatabasePath)
+                ? null
+                : Path.GetDirectoryName(Path.GetFullPath(customDatabasePath))));
         services.AddSingleton(_ => SqliteConnectionFactory.CreateInitialized(customDatabasePath));
         services.AddSingleton<ISettingsService, SettingsRepository>();
         services.AddSingleton<IChatRepository, ChatSessionRepository>();

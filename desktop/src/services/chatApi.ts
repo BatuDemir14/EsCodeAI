@@ -1,5 +1,5 @@
 import type { AgentStreamEvent, ChatSession } from '../types/api';
-import { BASE_URL, requestJson } from './http';
+import { apiFetch, requestJson } from './http';
 import { readSseStream } from './sse';
 
 export interface ChatTurnPayload {
@@ -33,9 +33,8 @@ export const chatApi = {
     onEvent: (evt: AgentStreamEvent) => void,
     signal?: AbortSignal
   ): Promise<void> {
-    const res = await fetch(`${BASE_URL}/chat/stream`, {
+    const res = await apiFetch('/chat/stream', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal
     });

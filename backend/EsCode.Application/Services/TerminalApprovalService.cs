@@ -30,7 +30,7 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         // User-configured explicit command allowlist prefixes. A prefix vouches for one command only:
         // "npm install; rm -rf x" must not ride through on an allowlisted "npm install".
         if (settings.CommandAllowlist is { Count: > 0 } &&
-            ShellCommandSafety.IsSingleSimpleCommand(trimmed) &&
+            ShellCommandSafety.IsSingleSimpleCommandForUserAllowlist(trimmed) &&
             settings.CommandAllowlist.Any(prefix =>
                 !string.IsNullOrWhiteSpace(prefix) &&
                 trimmed.StartsWith(prefix.Trim(), StringComparison.OrdinalIgnoreCase)))

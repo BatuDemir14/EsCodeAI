@@ -1,4 +1,5 @@
 using System.Text.Json;
+using EsCode.Api.Infrastructure;
 using EsCode.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -30,6 +31,7 @@ builder.Services.AddEsCodeCore();
 
 var app = builder.Build();
 
+app.UseMiddleware<UnhandledExceptionMiddleware>();
 app.UseCors();
 app.MapControllers();
 

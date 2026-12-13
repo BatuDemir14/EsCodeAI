@@ -1,3 +1,5 @@
+using EsCode.Api.Contracts;
+using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
 using EsCode.Domain.Enums;
 using EsCode.Domain.Models;
@@ -82,79 +84,43 @@ public sealed class WorkspaceController : ControllerBase
     }
 
     [HttpGet("file")]
+    [BadRequestOnError]
     public async Task<IActionResult> ReadFile([FromQuery] string workspacePath, [FromQuery] string path, CancellationToken ct)
     {
-        try
-        {
-            var content = await _workspaceService.ReadFileAsync(workspacePath, path, ct);
-            return Ok(new { path, content });
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
+        var content = await _workspaceService.ReadFileAsync(workspacePath, path, ct);
+        return Ok(new { path, content });
     }
-
-    public sealed record WriteFileDto(string WorkspacePath, string Path, string Content);
 
     [HttpPut("file")]
+    [BadRequestOnError]
     public async Task<IActionResult> WriteFile([FromBody] WriteFileDto dto, CancellationToken ct)
     {
-        try
-        {
-            await _workspaceService.WriteFileDirectAsync(dto.WorkspacePath, dto.Path, dto.Content, ct);
-            return Ok(new { saved = true, path = dto.Path });
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
+        await _workspaceService.WriteFileDirectAsync(dto.WorkspacePath, dto.Path, dto.Content, ct);
+        return Ok(new { saved = true, path = dto.Path });
     }
-
-    public sealed record CreateFolderDto(string WorkspacePath, string Path);
 
     [HttpPost("folder")]
+    [BadRequestOnError]
     public async Task<IActionResult> CreateFolder([FromBody] CreateFolderDto dto, CancellationToken ct)
     {
-        try
-        {
-            await _workspaceService.CreateDirectoryAsync(dto.WorkspacePath, dto.Path, ct);
-            return Ok(new { created = true });
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
+        await _workspaceService.CreateDirectoryAsync(dto.WorkspacePath, dto.Path, ct);
+        return Ok(new { created = true });
     }
 
-    public sealed record RenameDto(string WorkspacePath, string OldPath, string NewPath);
-
     [HttpPost("rename")]
+    [BadRequestOnError]
     public async Task<IActionResult> Rename([FromBody] RenameDto dto, CancellationToken ct)
     {
-        try
-        {
-            await _workspaceService.RenamePathAsync(dto.WorkspacePath, dto.OldPath, dto.NewPath, ct);
-            return Ok(new { renamed = true });
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
+        await _workspaceService.RenamePathAsync(dto.WorkspacePath, dto.OldPath, dto.NewPath, ct);
+        return Ok(new { renamed = true });
     }
 
     [HttpDelete("path")]
+    [BadRequestOnError]
     public async Task<IActionResult> DeletePath([FromQuery] string workspacePath, [FromQuery] string path, CancellationToken ct)
     {
-        try
-        {
-            await _workspaceService.DeletePathAsync(workspacePath, path, ct);
-            return Ok(new { deleted = true });
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
+        await _workspaceService.DeletePathAsync(workspacePath, path, ct);
+        return Ok(new { deleted = true });
     }
 
     [HttpGet("search")]

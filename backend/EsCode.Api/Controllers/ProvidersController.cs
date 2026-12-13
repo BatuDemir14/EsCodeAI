@@ -1,90 +1,31 @@
+using EsCode.Api.Contracts;
+using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using EsCode.Domain.Entities;
+using EsCode.Domain.Enums;
+using EsCode.Domain.Models;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EsCode.Api.Controllers;
 
 [ApiController]
 [Route("api")]
-public sealed class SystemAndSettingsController : ControllerBase
+public sealed class ProvidersController : ControllerBase
 {
     private readonly ISettingsService _settingsService;
-    private readonly IAuditRepository _auditRepository;
     private readonly ISecretProtector _secretProtector;
     private readonly ILlmClientFactory _llmClientFactory;
-    private readonly IModePolicyService _modePolicyService;
 
-    public SystemAndSettingsController(
+    public ProvidersController(
         ISettingsService settingsService,
-        IAuditRepository auditRepository,
         ISecretProtector secretProtector,
-        ILlmClientFactory llmClientFactory,
-        IModePolicyService modePolicyService)
+        ILlmClientFactory llmClientFactory)
     {
         _settingsService = settingsService;
-        _auditRepository = auditRepository;
         _secretProtector = secretProtector;
         _llmClientFactory = llmClientFactory;
-        _modePolicyService = modePolicyService;
     }
-
-    [HttpGet("health")]
-    public IActionResult Health() => Ok(new
-    {
-        status = "ok",
-        service = "EsCode.Api (.NET 10 SOLID Host)",
-        timestampUtc = DateTime.UtcNow
-    });
-
-    [HttpGet("settings")]
-    public async Task<ActionResult<AppSettings>> GetSettings(CancellationToken ct)
-    {
-        var settings = await _settingsService.GetSettingsAsync(ct);
-        if (string.IsNullOrWhiteSpace(settings.ActiveWorkspacePath))
-        {
-            var defaultWs = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-            if (Directory.Exists(defaultWs))
-            {
-                settings.ActiveWorkspacePath = defaultWs;
-            }
-        }
-        return Ok(settings);
-    }
-
-    [HttpPut("settings")]
-    public async Task<ActionResult<AppSettings>> SaveSettings([FromBody] AppSettings settings, CancellationToken ct)
-    {
-        var saved = await _settingsService.SaveSettingsAsync(settings, ct);
-        await _auditRepository.LogAsync(new AuditLogEntry
-        {
-            Category = "Settings",
-            Action = "UpdateAppSettings",
-            Allowed = true,
-            Details = $"AllowWrite={saved.AllowAgentFileWrite}, AllowTerminal={saved.AllowAgentTerminal}, DefaultModel={saved.DefaultModelId}"
-        }, ct);
-        return Ok(saved);
-    }
-
-    [HttpGet("settings/audit")]
-    public async Task<ActionResult<List<AuditLogEntry>>> GetAuditLogs([FromQuery] int limit = 100, CancellationToken ct = default)
-        => Ok(await _auditRepository.GetRecentLogsAsync(limit, ct));
-
-    // Model Studio Endpoints
-    public sealed record SaveProviderDto(
-        LlmProviderConfig Provider,
-        string? RawApiKey);
-
-    public sealed record ProviderViewDto(
-        string Id,
-        string Name,
-        int Kind,
-        string BaseUrl,
-        bool HasApiKey,
-        string MaskedApiKey,
-        bool IsLocal,
-        bool IsEnabled,
-        string DefaultModel,
-        List<LlmModelInfo> Models);
 
     [HttpGet("models/providers")]
     public async Task<ActionResult<List<ProviderViewDto>>> GetProviders(CancellationToken ct)
@@ -153,22 +94,6 @@ public sealed class SystemAndSettingsController : ControllerBase
         var client = _llmClientFactory.CreateClient(provider.Kind);
         var (success, message, latencyMs) = await client.TestConnectionAsync(provider, apiKey, modelId, ct);
         return Ok(new { success, message, latencyMs });
-    }
-
-    // Modes Endpoints
-    [HttpGet("modes")]
-    public async Task<ActionResult<List<ModeProfile>>> GetModes(CancellationToken ct)
-        => Ok(await _modePolicyService.GetAllModesAsync(ct));
-
-    [HttpPost("modes")]
-    public async Task<ActionResult<ModeProfile>> SaveCustomMode([FromBody] ModeProfile profile, CancellationToken ct)
-        => Ok(await _modePolicyService.SaveCustomModeAsync(profile, ct));
-
-    [HttpDelete("modes/{id}")]
-    public async Task<IActionResult> DeleteCustomMode(string id, CancellationToken ct)
-    {
-        await _modePolicyService.DeleteCustomModeAsync(id, ct);
-        return NoContent();
     }
 
     private ProviderViewDto ToProviderDto(LlmProviderConfig p, string plainKey) =>

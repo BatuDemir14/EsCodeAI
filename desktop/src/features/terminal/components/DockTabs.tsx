@@ -1,0 +1,143 @@
+import React from 'react';
+import {
+  ChevronDown,
+  FileDiff,
+  Maximize2,
+  Minimize2,
+  Plus,
+  ShieldAlert,
+  Terminal as TerminalIcon,
+  Trash2
+} from 'lucide-react';
+import { isDockMaximized } from '../../../app/layoutMath';
+import { useLayoutStore } from '../../../app/layoutStore';
+import { useChatStore } from '../../chat/store';
+import { useEditorStore } from '../../editor/store';
+import { useWorkspaceStore } from '../../explorer/store';
+import { useTerminalStore } from '../store';
+import type { DockTab } from '../types';
+
+interface DockTabsProps {
+  dockTab: DockTab;
+  setDockTab: (tab: DockTab) => void;
+  selectedTerminalText: string;
+  setSelectedTerminalText: (text: string) => void;
+}
+
+/** Header row of the bottom dock: tab buttons, terminal instance chips and window controls. */
+export const DockTabs: React.FC<DockTabsProps> = ({
+  dockTab,
+  setDockTab,
+  selectedTerminalText,
+  setSelectedTerminalText
+}) => {
+  const pendingDiffs = useEditorStore((s) => s.pendingDiffs);
+  const auditLogs = useWorkspaceStore((s) => s.auditLogs);
+  const instances = useTerminalStore((s) => s.instances);
+  const activeTermId = useTerminalStore((s) => s.activeTermId);
+  const isMaximized = useLayoutStore((s) => isDockMaximized(s.bottomDockHeight, window.innerHeight));
+  const layout = useLayoutStore.getState();
+  const terminal = useTerminalStore.getState();
+  const addToChat = (text: string) => useChatStore.getState().insertIntoPrompt(text);
+  const addTerminal = () => {
+    terminal.addTerminal();
+    setDockTab('terminal');
+  };
+
+  return (
+    <div className="dock-tabs">
+      <div style={{ display: 'flex', gap: 4 }}>
+        <button
+          className={`dock-tab-btn ${dockTab === 'terminal' ? 'active' : ''}`}
+          onClick={() => setDockTab('terminal')}
+        >
+          <TerminalIcon size={12} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+          Terminal
+        </button>
+        <button className={`dock-tab-btn ${dockTab === 'diffs' ? 'active' : ''}`} onClick={() => setDockTab('diffs')}>
+          <FileDiff size={12} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+          Pending Review ({pendingDiffs.length})
+        </button>
+        <button className={`dock-tab-btn ${dockTab === 'audit' ? 'active' : ''}`} onClick={() => setDockTab('audit')}>
+          <ShieldAlert size={12} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+          Tool Broker Audit ({auditLogs.length})
+        </button>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        {dockTab === 'terminal' && selectedTerminalText && (
+          <button
+            className="btn btn-primary"
+            style={{ padding: '2px 8px', fontSize: 11, marginRight: 4 }}
+            title="Seçili terminal çıktısını Chat kutusuna ekle"
+            aria-label="Seçili terminal çıktısını Chat kutusuna ekle"
+            onClick={() => {
+              addToChat(
+                `\`\`\`terminal\n${selectedTerminalText}\n\`\`\`\nBu terminal çıktısındaki sorunu çözebilir misin?`
+              );
+              setSelectedTerminalText('');
+            }}
+          >
+            + Add to Chat
+          </button>
+        )}
+        {dockTab === 'terminal' && (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginRight: 4 }}>
+              {instances.map((t) => (
+                <button
+                  key={t.id}
+                  className={`chip ${activeTermId === t.id ? 'active' : ''}`}
+                  style={{
+                    cursor: 'pointer',
+                    fontSize: 11,
+                    padding: '2px 7px',
+                    borderColor: activeTermId === t.id ? 'var(--accent)' : 'var(--border-subtle)',
+                    color: activeTermId === t.id ? 'var(--text-primary)' : 'var(--text-secondary)'
+                  }}
+                  onClick={() => terminal.setActiveTerm(t.id)}
+                >
+                  <TerminalIcon size={10} style={{ marginRight: 4 }} />
+                  {t.name}
+                </button>
+              ))}
+            </div>
+            <button
+              className="icon-btn"
+              onClick={addTerminal}
+              title="Yeni Terminal Ekle (+)"
+              aria-label="Yeni Terminal Ekle (+)"
+            >
+              <Plus size={13} />
+            </button>
+            {instances.length > 1 && (
+              <button
+                className="icon-btn"
+                onClick={() => terminal.closeTerminal(activeTermId)}
+                title="Aktif Terminali Kapat / Sil"
+                aria-label="Aktif Terminali Kapat / Sil"
+              >
+                <Trash2 size={12} />
+              </button>
+            )}
+          </>
+        )}
+        <button
+          className="icon-btn"
+          onClick={layout.toggleDockMaximized}
+          title={isMaximized ? 'Normal Yüksekliğe Dön' : 'Terminali Yükselt / Büyüt'}
+          aria-label={isMaximized ? 'Normal Yüksekliğe Dön' : 'Terminali Yükselt / Büyüt'}
+        >
+          {isMaximized ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+        </button>
+        <button
+          className="icon-btn"
+          onClick={layout.toggleBottomDock}
+          title="Terminali Daralt / Gizle"
+          aria-label="Terminali Daralt / Gizle"
+        >
+          <ChevronDown size={14} />
+        </button>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,74 @@
+import React, { lazy, Suspense } from 'react';
+import { AgentChatPane } from '../features/chat/components/AgentChatPane';
+import { CollapsedChatStrip } from '../features/chat/components/CollapsedChatStrip';
+import { useQueueDrain } from '../features/chat/hooks/useQueueDrain';
+import { EditorPane } from '../features/editor/components/EditorPane';
+import { FolderBrowserModal } from '../features/settings/components/FolderBrowserModal';
+import { useSettingsStore } from '../features/settings/store';
+import { ActivityBar } from './components/ActivityBar';
+import { PaneResizer } from './components/PaneResizer';
+import { QuickOpenPalette } from './components/QuickOpenPalette';
+import { SidebarPane } from './components/SidebarPane';
+import { StatusBar } from './components/StatusBar';
+import { TopBar } from './components/TopBar';
+import { useBootstrap } from './hooks/useBootstrap';
+import { useLayoutStore } from './layoutStore';
+
+// The settings dialog is only needed on demand, so it is split into its own chunk.
+const SettingsModal = lazy(() => import('../features/settings/components/SettingsModal'));
+
+/** IDE shell: top bar, activity bar, sidebar, editor, chat pane, status bar and global dialogs. */
+export const App: React.FC = () => {
+  useBootstrap();
+  useQueueDrain();
+
+  const settings = useSettingsStore((s) => s.settings);
+  const showSidebar = useLayoutStore((s) => s.showSidebar);
+  const showChatPane = useLayoutStore((s) => s.showChatPane);
+  const settingsModalCat = useLayoutStore((s) => s.settingsModalCat);
+  const showFolderBrowser = useLayoutStore((s) => s.showFolderBrowser);
+
+  return (
+    <div className="ide-shell" data-theme={settings?.theme ?? 'dark'}>
+      <TopBar />
+
+      <div className="ide-main">
+        <ActivityBar />
+
+        {showSidebar && (
+          <>
+            <SidebarPane />
+            <PaneResizer target="sidebar" />
+          </>
+        )}
+
+        <EditorPane />
+
+        {showChatPane ? (
+          <>
+            <PaneResizer target="chat" />
+            <AgentChatPane />
+          </>
+        ) : (
+          <CollapsedChatStrip />
+        )}
+      </div>
+
+      {(settings?.showStatusBar ?? true) && <StatusBar />}
+
+      {settingsModalCat && settings && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            initialCategory={settingsModalCat}
+            settings={settings}
+            onClose={() => useLayoutStore.getState().closeSettings()}
+          />
+        </Suspense>
+      )}
+
+      {showFolderBrowser && <FolderBrowserModal />}
+
+      <QuickOpenPalette />
+    </div>
+  );
+};

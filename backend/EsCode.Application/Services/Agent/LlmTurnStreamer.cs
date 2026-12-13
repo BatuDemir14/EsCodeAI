@@ -8,8 +8,14 @@ namespace EsCode.Application.Services.Agent;
 /// <summary>Runs model calls for a turn and translates stream chunks into SSE events and token accounting.</summary>
 public sealed class LlmTurnStreamer
 {
+    public const string TextToolProtocolNotice =
+        "Bu model yerel araç çağrısını desteklemiyor, metin protokolü kullanılıyor.";
+
+    private const int MaxTrackedSessions = 2000;
+
     private readonly IConversationHistoryBuilder _historyBuilder;
     private readonly IContextEngine _contextEngine;
+    private readonly HashSet<string> _sessionsToldAboutTextProtocol = new(StringComparer.Ordinal);
 
     public LlmTurnStreamer(IConversationHistoryBuilder historyBuilder, IContextEngine contextEngine)
     {
@@ -69,6 +75,11 @@ public sealed class LlmTurnStreamer
                 if (chunk.Retry is not null)
                 {
                     yield return RetryingEvent(chunk.Retry);
+                }
+
+                if (chunk.Notice == LlmStreamNotice.TextToolProtocolFallback && MarkTextProtocolNoticeDue(state.Session.Id))
+                {
+                    yield return new AgentStreamEvent("notice", Text: TextToolProtocolNotice);
                 }
 
                 if (!string.IsNullOrEmpty(chunk.ReasoningDelta))
@@ -151,6 +162,19 @@ public sealed class LlmTurnStreamer
         if (heldText.Length > 0)
         {
             yield return state.AppendDelta(heldText);
+        }
+    }
+
+    /// <summary>True the first time a session falls back to the text tool protocol; the notice is shown once per session.</summary>
+    private bool MarkTextProtocolNoticeDue(string sessionId)
+    {
+        lock (_sessionsToldAboutTextProtocol)
+        {
+            if (_sessionsToldAboutTextProtocol.Count >= MaxTrackedSessions)
+            {
+                _sessionsToldAboutTextProtocol.Clear();
+            }
+            return _sessionsToldAboutTextProtocol.Add(sessionId);
         }
     }
 

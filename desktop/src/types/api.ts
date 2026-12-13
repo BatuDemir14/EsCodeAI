@@ -259,6 +259,7 @@ export interface AgentStreamEvent {
     | 'subagent'
     | 'usage'
     | 'retrying'
+    | 'notice'
     | 'error'
     | 'done';
   text?: string;

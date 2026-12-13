@@ -91,6 +91,18 @@ describe('chatStore', () => {
     expect(isStreaming).toBe(false);
   });
 
+  it('executeTurn shows a backend notice as a toast without touching the answer text', async () => {
+    const notice = 'Bu model yerel araç çağrısını desteklemiyor, metin protokolü kullanılıyor.';
+    vi.spyOn(apiClient, 'streamChatTurn').mockImplementation(async (_payload, onEvent: OnEvent) => {
+      onEvent({ type: 'notice', text: notice });
+    });
+
+    await useChatStore.getState().executeTurn('merhaba', []);
+
+    expect(useToastStore.getState().message).toBe(notice);
+    expect(useChatStore.getState()).toMatchObject({ streamingText: '', streamError: null });
+  });
+
   it('retryLastTurn re-sends the same user message and clears the previous error', async () => {
     const stream = vi.spyOn(apiClient, 'streamChatTurn').mockImplementation(async (_payload, onEvent: OnEvent) => {
       onEvent({ type: 'error', text: 'x', error: { kind: 'Overloaded', userMessage: 'Yoğun.', detail: '503' } });

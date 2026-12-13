@@ -11,11 +11,17 @@ internal sealed class LlmHttpSender
 {
     private readonly HttpClient _httpClient;
     private readonly LlmRetryPolicy _policy;
+    private readonly TimeSpan? _firstByteTimeout;
 
-    public LlmHttpSender(HttpClient httpClient, LlmRetryPolicy? policy)
+    /// <param name="firstByteTimeout">
+    /// Longest wait for the response to start (status line and headers). Exceeding it fails the request with a
+    /// non-retryable Network error, so an unresponsive provider ends the call within this time.
+    /// </param>
+    public LlmHttpSender(HttpClient httpClient, LlmRetryPolicy? policy, TimeSpan? firstByteTimeout = null)
     {
         _httpClient = httpClient;
         _policy = policy ?? new LlmRetryPolicy();
+        _firstByteTimeout = firstByteTimeout;
     }
 
     /// <param name="createRequest">Builds a fresh request per attempt (a request message cannot be sent twice).</param>
@@ -62,10 +68,25 @@ internal sealed class LlmHttpSender
         CancellationToken ct)
     {
         using var request = createRequest();
+        using var firstByteCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (_firstByteTimeout is { } timeout)
+        {
+            firstByteCts.CancelAfter(timeout);
+        }
+
         HttpResponseMessage response;
         try
         {
-            response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, firstByteCts.Token);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && firstByteCts.IsCancellationRequested)
+        {
+            return (null, new LlmApiException(
+                LlmErrorKind.Network,
+                statusCode: null,
+                $"No response from the model provider within {_firstByteTimeout!.Value.TotalSeconds:0.##} s (first-byte timeout).",
+                innerException: ex,
+                retryable: false));
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && LlmErrorClassifier.IsTransportFailure(ex))
         {

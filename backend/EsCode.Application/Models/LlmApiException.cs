@@ -9,7 +9,8 @@ public sealed class LlmApiException : Exception
         string providerMessage,
         TimeSpan? retryAfter = null,
         int attempts = 1,
-        Exception? innerException = null)
+        Exception? innerException = null,
+        bool? retryable = null)
         : base(BuildMessage(statusCode, providerMessage), innerException)
     {
         Kind = kind;
@@ -17,6 +18,7 @@ public sealed class LlmApiException : Exception
         ProviderMessage = providerMessage;
         RetryAfter = retryAfter;
         Attempts = attempts;
+        IsRetryable = retryable ?? kind is LlmErrorKind.RateLimit or LlmErrorKind.Overloaded or LlmErrorKind.Network;
     }
 
     public LlmErrorKind Kind { get; }
@@ -33,10 +35,11 @@ public sealed class LlmApiException : Exception
     /// <summary>How many times the request was sent before giving up.</summary>
     public int Attempts { get; }
 
-    public bool IsRetryable => Kind is LlmErrorKind.RateLimit or LlmErrorKind.Overloaded or LlmErrorKind.Network;
+    /// <summary>Transient kinds are retryable unless the thrower opted out (e.g. a first-byte timeout).</summary>
+    public bool IsRetryable { get; }
 
     public LlmApiException WithAttempts(int attempts) =>
-        new(Kind, StatusCode, ProviderMessage, RetryAfter, attempts, InnerException);
+        new(Kind, StatusCode, ProviderMessage, RetryAfter, attempts, InnerException, IsRetryable);
 
     private static string BuildMessage(int? statusCode, string providerMessage) => statusCode.HasValue
         ? $"LLM API Error ({statusCode.Value}): {providerMessage}"

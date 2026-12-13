@@ -11,4 +11,5 @@ public sealed record LlmStreamChunk(
     int? PromptTokens = null,
     int? CompletionTokens = null,
     string? FinishReason = null,
-    LlmRetryNotice? Retry = null);
+    LlmRetryNotice? Retry = null,
+    LlmStreamNotice? Notice = null);

@@ -279,6 +279,8 @@ declare global {
       isElectron: boolean;
       openDirectoryDialog: () => Promise<string | null>;
       getBackendUrl: () => Promise<string>;
+      /** Per-launch API session token, held by the Electron main process. */
+      getApiToken?: () => Promise<string>;
     };
   }
 }

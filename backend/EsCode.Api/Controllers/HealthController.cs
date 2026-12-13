@@ -13,11 +13,17 @@ namespace EsCode.Api.Controllers;
 [Route("api")]
 public sealed class HealthController : ControllerBase
 {
+    /// <summary>
+    /// Open without the session token so a launcher can poll for start-up; it reveals nothing about the user.
+    /// A launcher that sends its token learns from <c>authorized</c> whether this backend belongs to it.
+    /// </summary>
     [HttpGet("health")]
+    [AllowWithoutApiToken]
     public IActionResult Health() => Ok(new
     {
         status = "ok",
         service = "EsCode.Api (.NET 10 SOLID Host)",
-        timestampUtc = DateTime.UtcNow
+        timestampUtc = DateTime.UtcNow,
+        authorized = HttpContext.Items[ApiTokenMiddleware.AuthorizedItemKey] is true
     });
 }

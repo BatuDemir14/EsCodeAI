@@ -35,7 +35,9 @@ cd EsCodeAI
 1. `dotnet build backend/EsCode.sln` ile backend'i derler.
 2. `desktop/` içinde `npm install` ve `npm run build` çalıştırır.
 3. Backend'i `dotnet EsCode.Api.dll` ile `http://127.0.0.1:5188` üzerinde başlatır, `/api/health` yanıt verince Electron penceresini açar.
-4. Pencere kapanınca kendi başlattığı backend'i durdurur (zaten çalışan bir backend varsa onu kullanır ve dokunmaz).
+4. Pencere kapanınca kendi başlattığı backend'i durdurur (zaten çalışan ve aynı `ESCODE_API_TOKEN` ile başlatılmış bir backend varsa onu kullanır ve dokunmaz).
+
+Yerel API her açılışta üretilen bir oturum belirteciyle korunur: başlatma betikleri (`start-escode.sh`, `Start-EsCode.ps1`) rastgele bir değer üretir ve bunu yalnızca `ESCODE_API_TOKEN` ortam değişkeniyle backend'e ve Electron'a iletir. Belirteç olmadan gelen istekler `401` alır (`/api/health` hariç). Zaten çalışan bir backend farklı bir belirteçle başlatılmışsa betik durur; önce o süreci kapatın.
 
 Backend günlüğü yalnızca sizin kullanıcınızın yazabildiği bir dizine yazılır: macOS'ta `~/Library/Logs/EsCode/api.log`, Linux'ta `${XDG_STATE_HOME:-~/.local/state}/escode/api.log`.
 

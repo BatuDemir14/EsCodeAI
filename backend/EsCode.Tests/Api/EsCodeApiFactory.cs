@@ -1,4 +1,8 @@
+using System.Net.Http.Headers;
+using EsCode.Api.Infrastructure;
+using EsCode.Application.Interfaces;
 using EsCode.Infrastructure.Persistence;
+using EsCode.Infrastructure.Security;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,11 +10,34 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace EsCode.Tests.Api;
 
-/// <summary>Hosts the real API in memory against a throwaway database so tests never touch user data.</summary>
+/// <summary>
+/// Hosts the real API in memory against a throwaway database so tests never touch user data.
+/// The session-token check stays on: clients from <c>CreateClient()</c> send <see cref="TestToken"/> the way the
+/// desktop app does, and <see cref="CreateAnonymousClient"/> gives one that sends no token.
+/// </summary>
 public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _databasePath =
         Path.Combine(Path.GetTempPath(), $"escode-api-test-{Guid.NewGuid():N}.db");
+
+    private readonly string _keyDirectory =
+        Path.Combine(Path.GetTempPath(), $"escode-api-test-keys-{Guid.NewGuid():N}");
+
+    /// <summary>Synthetic token for this in-memory host only.</summary>
+    public const string TestToken = "test-session-token-0123456789abcdef0123456789abcdef";
+
+    public HttpClient CreateAnonymousClient()
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = null;
+        return client;
+    }
+
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestToken);
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -18,6 +45,10 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<SqliteConnectionFactory>();
             services.AddSingleton(_ => SqliteConnectionFactory.CreateInitialized(_databasePath));
+            services.RemoveAll<ISecretProtector>();
+            services.AddSingleton<ISecretProtector>(_ => LocalSecretProtector.CreateDefault(_keyDirectory));
+            services.RemoveAll<ApiSessionToken>();
+            services.AddSingleton(new ApiSessionToken(TestToken));
         });
     }
 
@@ -29,5 +60,7 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
         {
             try { File.Delete(_databasePath + suffix); } catch (IOException) { }
         }
+
+        try { Directory.Delete(_keyDirectory, recursive: true); } catch (IOException) { }
     }
 }

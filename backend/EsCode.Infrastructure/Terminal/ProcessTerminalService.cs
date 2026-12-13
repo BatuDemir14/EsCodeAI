@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Services;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Models;
 
@@ -37,15 +38,13 @@ public sealed class ProcessTerminalService : ITerminalService
     {
         var trimmed = (commandLine ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(trimmed)) return true;
-        if (ContainsShellChaining(trimmed)) return false;
-        return ReadOnlyPrefixes.Any(p => trimmed.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+        return ShellCommandSafety.MatchesTrustedPrefix(trimmed, ReadOnlyPrefixes);
     }
 
     public bool IsSafeBuildOrCheckCommand(string commandLine)
     {
         var trimmed = (commandLine ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(trimmed) || ContainsShellChaining(trimmed)) return false;
-        return SafeBuildPrefixes.Any(p => trimmed.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+        return ShellCommandSafety.MatchesTrustedPrefix(trimmed, SafeBuildPrefixes);
     }
 
     public bool IsLongRunningDevServerCommand(string commandLine)
@@ -143,16 +142,6 @@ public sealed class ProcessTerminalService : ITerminalService
             TimedOut = timedOut
         };
     }
-
-    /// <summary>
-    /// Conservative screen shared by the read-only and safe-build checks: true when the command line
-    /// uses sequencing, pipes, redirection, background jobs, command substitution or a line break, in
-    /// PowerShell or POSIX syntax. Such a command always goes through approval. This is not a complete
-    /// shell parser; it is kept in this one method so a stricter analyzer can replace it.
-    /// </summary>
-    private static bool ContainsShellChaining(string cmd)
-        => cmd.Any(c => c is ';' or '&' or '|' or '>' or '<' or '`' or '\n' or '\r')
-           || cmd.Contains("$(", StringComparison.Ordinal);
 
     private static string Truncate(string input, int maxChars)
     {

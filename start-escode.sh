@@ -42,6 +42,19 @@ backend_up() {
   curl -fs -m 2 "$API_URL/api/health" >/dev/null 2>&1
 }
 
+# Per-launch API session token shared by the backend and the desktop app (the API rejects requests
+# without it). It travels only through the environment: never on a command line, never printed.
+if [ -z "${ESCODE_API_TOKEN:-}" ]; then
+  ESCODE_API_TOKEN="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+fi
+export ESCODE_API_TOKEN
+
+# True when the backend that is already running accepts our token (health reports "authorized":true).
+backend_accepts_token() {
+  printf 'header = "Authorization: Bearer %s"\n' "$ESCODE_API_TOKEN" |
+    curl -fs -m 2 -K - "$API_URL/api/health" 2>/dev/null | grep -q '"authorized":[[:space:]]*true'
+}
+
 # Stops the backend only if this script started it; a backend that was already running is left alone.
 cleanup() {
   if [ -n "$BACKEND_PID" ] && kill -0 "$BACKEND_PID" 2>/dev/null; then
@@ -72,6 +85,7 @@ if [ ! -f "$DESKTOP_DIR/dist/index.html" ]; then
 fi
 
 if backend_up; then
+  backend_accepts_token || fail "A backend is already running on $API_URL with a different session token. Stop it (or start this script with the same ESCODE_API_TOKEN) and try again."
   echo "[1/2] EsCode.Api is already running on $API_URL; reusing it."
 else
   echo "[1/2] Starting EsCode.Api on $API_URL (log: $LOG_FILE)..."

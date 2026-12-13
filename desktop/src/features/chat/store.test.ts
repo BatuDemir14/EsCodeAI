@@ -62,24 +62,65 @@ describe('chatStore', () => {
     expect(after.sessionTokenTotal).toBe(15);
   });
 
-  it('executeTurn shows the agent error as a toast and leaves the streaming state', async () => {
+  it('executeTurn keeps the typed agent error for the in-chat card and shows no raw toast', async () => {
+    const error = {
+      kind: 'RateLimit' as const,
+      userMessage: 'Model sağlayıcısının istek limiti doldu. 4 kez denendi.',
+      detail: 'LLM API Error (429): {"error":{"code":429}}'
+    };
     vi.spyOn(apiClient, 'streamChatTurn').mockImplementation(async (_payload, onEvent: OnEvent) => {
-      onEvent({ type: 'error', text: 'Connection refused (127.0.0.1:1234)' });
+      onEvent({ type: 'retrying', retry: { attempt: 2, maxAttempts: 4, delaySeconds: 1, kind: 'RateLimit' } });
+      expect(useChatStore.getState().retryStatus).toMatchObject({ attempt: 2 });
+      onEvent({ type: 'error', text: error.userMessage, error });
     });
 
     await useChatStore.getState().executeTurn('merhaba', []);
 
-    expect(useToastStore.getState().message).toBe('Agent Error: Connection refused (127.0.0.1:1234)');
-    expect(useChatStore.getState().isStreaming).toBe(false);
+    expect(useChatStore.getState()).toMatchObject({ isStreaming: false, streamError: error, retryStatus: null });
+    expect(useToastStore.getState().message).toBeNull();
   });
 
-  it('executeTurn reports a transport failure as a stream error toast', async () => {
+  it('executeTurn reports a transport failure as an error card with the raw text in the detail only', async () => {
     vi.spyOn(apiClient, 'streamChatTurn').mockRejectedValue(new Error('network down'));
 
     await useChatStore.getState().executeTurn('x', []);
 
-    expect(useToastStore.getState().message).toBe('Stream Error: network down');
-    expect(useChatStore.getState().isStreaming).toBe(false);
+    const { streamError, isStreaming } = useChatStore.getState();
+    expect(streamError).toMatchObject({ kind: 'Network', detail: 'network down' });
+    expect(streamError?.userMessage).not.toContain('network down');
+    expect(isStreaming).toBe(false);
+  });
+
+  it('retryLastTurn re-sends the same user message and clears the previous error', async () => {
+    const stream = vi.spyOn(apiClient, 'streamChatTurn').mockImplementation(async (_payload, onEvent: OnEvent) => {
+      onEvent({ type: 'error', text: 'x', error: { kind: 'Overloaded', userMessage: 'Yoğun.', detail: '503' } });
+    });
+    await useChatStore.getState().executeTurn('aynı mesaj', ['src/a.ts'], 'plan');
+    expect(useChatStore.getState().streamError).not.toBeNull();
+
+    stream.mockImplementation(async () => {
+      expect(useChatStore.getState().streamError).toBeNull();
+    });
+    useChatStore.getState().retryLastTurn();
+    await vi.waitFor(() => expect(useChatStore.getState().isStreaming).toBe(false));
+
+    expect(stream).toHaveBeenCalledTimes(2);
+    expect(stream.mock.calls[1][0]).toMatchObject({
+      userPrompt: 'aynı mesaj',
+      attachedFiles: ['src/a.ts'],
+      modeId: 'plan'
+    });
+    expect(useChatStore.getState().streamError).toBeNull();
+  });
+
+  it('retryLastTurn does nothing while a turn is streaming or before any turn was sent', () => {
+    const stream = vi.spyOn(apiClient, 'streamChatTurn');
+
+    useChatStore.getState().retryLastTurn();
+    useChatStore.setState({ isStreaming: true, lastTurn: ['x', []] });
+    useChatStore.getState().retryLastTurn();
+
+    expect(stream).not.toHaveBeenCalled();
   });
 
   it('resolveTerminalApproval removes the approval and reloads settings for allow_always', async () => {

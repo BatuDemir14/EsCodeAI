@@ -1,4 +1,6 @@
 import type {
+  AgentErrorInfo,
+  AgentRetryInfo,
   AgentStreamEvent,
   ChatSession,
   PendingDiffChange,
@@ -17,7 +19,10 @@ export interface ChatStreamState {
   pendingTerminalApprovals: PendingTerminalApproval[];
   /** Prompt + completion tokens accumulated over the app session (not reset per turn). */
   sessionTokenTotal: number;
-  streamError: string | null;
+  /** Set by the `error` event (or a transport failure); rendered as a card in the chat, not as raw text. */
+  streamError: AgentErrorInfo | null;
+  /** Set while the backend waits before re-sending a failed model request; cleared by the next event. */
+  retryStatus: AgentRetryInfo | null;
   streamDone: boolean;
 }
 
@@ -30,6 +35,7 @@ export const initialStreamState: ChatStreamState = {
   pendingTerminalApprovals: [],
   sessionTokenTotal: 0,
   streamError: null,
+  retryStatus: null,
   streamDone: false
 };
 
@@ -44,6 +50,7 @@ export function beginStream<S extends ChatStreamState>(state: S, sessionId: stri
     streamingDiffs: [],
     pendingTerminalApprovals: [],
     streamError: null,
+    retryStatus: null,
     streamDone: false
   };
 }
@@ -62,6 +69,20 @@ function upsertBy<T>(list: T[], item: T, same: (a: T) => boolean): T[] {
  * or duplicate `tool_start` never overwrites a record that is already present.
  */
 export function reduceStreamEvent<S extends ChatStreamState>(state: S, evt: AgentStreamEvent): S {
+  if (evt.type === 'retrying') {
+    return evt.retry ? { ...state, retryStatus: evt.retry } : state;
+  }
+  // Any other event means the request got through (or the turn ended): the retry indicator goes away.
+  const next = state.retryStatus ? { ...state, retryStatus: null } : state;
+  return reduceTurnEvent(next, evt);
+}
+
+/** Fallback for an `error` event without a typed payload (older backend or transport-level failure). */
+export function toErrorInfo(text: string, kind: AgentErrorInfo['kind'] = 'Unknown'): AgentErrorInfo {
+  return { kind, userMessage: 'Model yanıtı alınırken beklenmeyen bir hata oluştu.', detail: text };
+}
+
+function reduceTurnEvent<S extends ChatStreamState>(state: S, evt: AgentStreamEvent): S {
   switch (evt.type) {
     case 'session':
       return evt.text ? { ...state, resolvedSessionId: evt.text } : state;
@@ -95,7 +116,8 @@ export function reduceStreamEvent<S extends ChatStreamState>(state: S, evt: Agen
         sessionTokenTotal: state.sessionTokenTotal + (evt.promptTokens ?? 0) + (evt.completionTokens ?? 0)
       };
     case 'error':
-      return evt.text ? { ...state, streamError: evt.text } : state;
+      if (evt.error) return { ...state, streamError: evt.error };
+      return evt.text ? { ...state, streamError: toErrorInfo(evt.text) } : state;
     case 'done':
       return { ...state, streamDone: true };
     case 'subagent':

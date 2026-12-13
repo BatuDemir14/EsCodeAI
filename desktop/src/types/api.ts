@@ -229,6 +229,24 @@ export interface PendingTerminalApproval {
   reason: string;
 }
 
+export type AgentErrorKind =
+  'RateLimit' | 'Overloaded' | 'Auth' | 'ContextTooLarge' | 'BadRequest' | 'Network' | 'Unknown';
+
+/** Payload of the `error` event: `userMessage` is short and safe to show; `detail` is the raw provider text. */
+export interface AgentErrorInfo {
+  kind: AgentErrorKind;
+  userMessage: string;
+  detail: string;
+}
+
+/** Payload of the `retrying` event: the backend is waiting `delaySeconds` before attempt `attempt`. */
+export interface AgentRetryInfo {
+  attempt: number;
+  maxAttempts: number;
+  delaySeconds: number;
+  kind: AgentErrorKind;
+}
+
 export interface AgentStreamEvent {
   type:
     | 'session'
@@ -240,6 +258,7 @@ export interface AgentStreamEvent {
     | 'terminal_approval'
     | 'subagent'
     | 'usage'
+    | 'retrying'
     | 'error'
     | 'done';
   text?: string;
@@ -250,6 +269,8 @@ export interface AgentStreamEvent {
   promptTokens?: number;
   completionTokens?: number;
   messageId?: string;
+  error?: AgentErrorInfo;
+  retry?: AgentRetryInfo;
 }
 
 declare global {

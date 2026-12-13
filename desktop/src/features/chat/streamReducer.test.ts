@@ -75,7 +75,16 @@ describe('reduceStreamEvent', () => {
   });
 
   it('error: records the error message', () => {
-    expect(run([{ type: 'error', text: 'Connection refused' }]).streamError).toBe('Connection refused');
+    const typed = {
+      kind: 'RateLimit' as const,
+      userMessage: 'Model sağlayıcısının istek limiti doldu. 4 kez denendi.',
+      detail: 'LLM API Error (429): {"error":{"code":429}}'
+    };
+    expect(run([{ type: 'error', text: typed.userMessage, error: typed }]).streamError).toEqual(typed);
+    // Without a typed payload the raw text is kept out of the user-facing message.
+    const legacy = run([{ type: 'error', text: 'Connection refused' }]).streamError;
+    expect(legacy).toMatchObject({ kind: 'Unknown', detail: 'Connection refused' });
+    expect(legacy?.userMessage).not.toContain('Connection refused');
   });
 
   it('done: marks the stream as finished', () => {
@@ -124,6 +133,21 @@ describe('reduceStreamEvent', () => {
       const s = run([{ type: 'done' }, { type: 'delta', text: 'tail' }, { type: 'usage', completionTokens: 3 }]);
       expect(s).toMatchObject({ streamDone: true, streamingText: 'tail', sessionTokenTotal: 3 });
     });
+  });
+
+  it('retrying: shows the retry status until the next event arrives', () => {
+    const retry = { attempt: 2, maxAttempts: 4, delaySeconds: 1, kind: 'Overloaded' as const };
+    const waiting = run([{ type: 'retrying', retry }]);
+    expect(waiting.retryStatus).toEqual(retry);
+    expect(run([{ type: 'retrying' }]).retryStatus).toBeNull();
+
+    const second = { ...retry, attempt: 3, delaySeconds: 2 };
+    expect(run([{ type: 'retrying', retry: second }], waiting).retryStatus).toEqual(second);
+    expect(run([{ type: 'delta', text: 'Merhaba' }], waiting)).toMatchObject({
+      retryStatus: null,
+      streamingText: 'Merhaba'
+    });
+    expect(run([{ type: 'error', text: 'x' }], waiting).retryStatus).toBeNull();
   });
 
   it('does not mutate the previous state', () => {

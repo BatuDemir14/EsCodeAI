@@ -12,5 +12,5 @@ public sealed class LlmModelInfo
     public double DefaultTemperature { get; set; } = 0.2;
     public bool SupportsTools { get; set; } = true;
     public bool SupportsStreaming { get; set; } = true;
-    public bool SupportsVision { get; set; } = false;
+    public bool SupportsVision { get; set; }
 }

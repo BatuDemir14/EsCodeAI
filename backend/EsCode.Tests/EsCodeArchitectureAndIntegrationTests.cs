@@ -1,10 +1,10 @@
+using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using System.Text.Json;
 
 namespace EsCode.Tests;
 

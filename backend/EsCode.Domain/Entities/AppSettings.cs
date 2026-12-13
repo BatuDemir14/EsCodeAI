@@ -13,7 +13,7 @@ public sealed class AppSettings
     public string ConversationDensity { get; set; } = "detailed"; // detailed | compact
     public bool ShowStatusBar { get; set; } = true;
     public string ReviewControlLocation { get; set; } = "breadcrumb";
-    public bool AutoHideEditorWhenEmpty { get; set; } = false;
+    public bool AutoHideEditorWhenEmpty { get; set; }
     public bool AllowAgentFileWrite { get; set; } = true;
     public bool AllowAgentTerminal { get; set; } = true;
     public string TerminalApprovalPolicy { get; set; } = "ask"; // "ask" | "auto_build" | "auto_all"

@@ -39,8 +39,8 @@ internal static class SourceStructureChecks
             return;
         }
 
-        int openScripts = Regex.Matches(html, @"<script\b", RegexOptions.IgnoreCase).Count;
-        int closeScripts = Regex.Matches(html, @"</script>", RegexOptions.IgnoreCase).Count;
+        int openScripts = Regex.Count(html, @"<script\b", RegexOptions.IgnoreCase);
+        int closeScripts = Regex.Count(html, @"</script>", RegexOptions.IgnoreCase);
         if (openScripts != closeScripts)
         {
             errors.Add($"{relPath}: Unclosed <script> tag detected ({openScripts} opened vs {closeScripts} closed). File may have been truncated.");

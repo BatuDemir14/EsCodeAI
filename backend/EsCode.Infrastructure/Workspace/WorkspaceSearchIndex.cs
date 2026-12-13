@@ -25,6 +25,8 @@ internal sealed class WorkspaceSearchIndex
         @"\b(class|interface|record|struct|enum|function|def|const|let|var|export|public|private|protected|internal|async|Task)\b",
         RegexOptions.Compiled);
 
+    private static readonly char[] QueryTokenSeparators = [' ', '\t', '/', '\\', '.', ',', ';', '(', ')'];
+
     public WorkspaceSearchIndex(ISettingsService settingsService)
     {
         _settingsService = settingsService;
@@ -43,7 +45,7 @@ internal sealed class WorkspaceSearchIndex
         var querySpecs = cleanQueries.Select(q =>
         {
             var tokens = q
-                .Split(new[] { ' ', '\t', '/', '\\', '.', ',', ';', '(', ')' }, StringSplitOptions.RemoveEmptyEntries)
+                .Split(QueryTokenSeparators, StringSplitOptions.RemoveEmptyEntries)
                 .Where(t => t.Length >= 2)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();

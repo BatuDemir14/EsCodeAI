@@ -1,0 +1,147 @@
+using System.Diagnostics;
+using System.Text;
+using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
+
+namespace EsCode.Application.Services.Agent;
+
+/// <summary>Runs model calls for a turn and translates stream chunks into SSE events and token accounting.</summary>
+public sealed class LlmTurnStreamer
+{
+    private readonly IConversationHistoryBuilder _historyBuilder;
+    private readonly IContextEngine _contextEngine;
+
+    public LlmTurnStreamer(IConversationHistoryBuilder historyBuilder, IContextEngine contextEngine)
+    {
+        _historyBuilder = historyBuilder;
+        _contextEngine = contextEngine;
+    }
+
+    /// <summary>
+    /// One tool-loop model call. Emits <c>reasoning</c> and <c>delta</c> events, fills <paramref name="result"/>,
+    /// and sets <see cref="AgentTurnState.WasCancelled"/> instead of throwing when the turn is cancelled.
+    /// </summary>
+    public async IAsyncEnumerable<AgentStreamEvent> StreamAsync(AgentTurnState state, LlmTurnResult result)
+    {
+        _historyBuilder.EnforceHardInputBudget(state.LlmMessages, state.InitialMessageCount, state.AvailableInputBudget);
+
+        var turnContent = new StringBuilder();
+        var turnReasoning = new StringBuilder();
+        int? turnPromptTok = null;
+        int? turnCompletionTok = null;
+
+        var completionReq = new LlmCompletionRequest(
+            state.Provider,
+            state.ApiKey,
+            state.ModelId,
+            state.LlmMessages,
+            state.PermittedTools.Count > 0 ? state.PermittedTools : null,
+            state.Settings.DefaultTemperature,
+            state.MaxOutputTokens);
+
+        var llmCallSw = Stopwatch.StartNew();
+        var enumerator = state.LlmClient.StreamChatAsync(completionReq, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);
+        try
+        {
+            while (true)
+            {
+                bool moved;
+                try
+                {
+                    moved = await enumerator.MoveNextAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                    state.WasCancelled = true;
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    result.StreamError = ex.Message;
+                    break;
+                }
+
+                if (!moved) break;
+                var chunk = enumerator.Current;
+
+                if (!string.IsNullOrEmpty(chunk.ReasoningDelta))
+                {
+                    turnReasoning.Append(chunk.ReasoningDelta);
+                    state.FullReasoningText.Append(chunk.ReasoningDelta);
+                    yield return new AgentStreamEvent("reasoning", Text: chunk.ReasoningDelta);
+                }
+
+                if (!string.IsNullOrEmpty(chunk.ContentDelta))
+                {
+                    turnContent.Append(chunk.ContentDelta);
+                    var cleanChunk = AgentText.StripPlanMarkers(chunk.ContentDelta);
+                    if (cleanChunk.Length > 0)
+                    {
+                        yield return state.AppendDelta(cleanChunk);
+                    }
+                }
+
+                if (chunk.CompletedToolCall is not null)
+                {
+                    result.ToolCalls.Add(chunk.CompletedToolCall);
+                }
+
+                if (chunk.PromptTokens.HasValue && chunk.PromptTokens.Value > 0)
+                {
+                    turnPromptTok = chunk.PromptTokens.Value;
+                }
+                if (chunk.CompletionTokens.HasValue && chunk.CompletionTokens.Value > 0)
+                {
+                    turnCompletionTok = chunk.CompletionTokens.Value;
+                }
+            }
+        }
+        finally
+        {
+            llmCallSw.Stop();
+            state.TotalLlmMs += llmCallSw.ElapsedMilliseconds;
+            await enumerator.DisposeAsync();
+        }
+
+        result.Content = turnContent.ToString();
+        state.TotalPromptTokens += turnPromptTok ?? _historyBuilder.EstimateMessagesTokens(state.LlmMessages);
+        state.TotalCompletionTokens += turnCompletionTok ?? _contextEngine.EstimateTokens(
+            turnReasoning.ToString() + result.Content +
+            string.Join("", result.ToolCalls.Select(t => t.ArgumentsJson)));
+    }
+
+    /// <summary>A tool-less follow-up call (delivery summary, wrap-up) whose text goes straight to the answer.</summary>
+    public static async IAsyncEnumerable<AgentStreamEvent> StreamFollowUpAsync(AgentTurnState state, int maxTokens)
+    {
+        var request = new LlmCompletionRequest(
+            state.Provider, state.ApiKey, state.ModelId, state.LlmMessages, Tools: null, 0.2, maxTokens);
+
+        await foreach (var chunk in state.LlmClient.StreamChatAsync(request, state.LinkedCt))
+        {
+            if (!string.IsNullOrEmpty(chunk.ContentDelta))
+            {
+                yield return state.AppendDelta(chunk.ContentDelta);
+            }
+        }
+    }
+
+    /// <summary>When the iteration budget ran out, asks the model for a short status and appends the budget note.</summary>
+    public async IAsyncEnumerable<AgentStreamEvent> StreamBudgetWrapUpAsync(AgentTurnState state)
+    {
+        if (!state.BudgetExhausted || state.StoppedByLoopGuard)
+        {
+            yield break;
+        }
+
+        state.LlmMessages.Add(new LlmChatMessage(
+            "user",
+            "MAXIMUM SAFETY ROUND CEILING REACHED: Stop calling tools. Summarize concisely in 2-3 sentences what was completed and what remains."));
+
+        await foreach (var evt in StreamFollowUpAsync(state, 768))
+        {
+            yield return evt;
+        }
+
+        yield return state.AppendDelta("\n\n> ⚠️ **Maksimum güvenlik tur sınırına ulaşıldı:** Kalan adımlar için devam butonunu kullanabilirsiniz.");
+    }
+}

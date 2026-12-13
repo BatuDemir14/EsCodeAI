@@ -1,0 +1,182 @@
+using System.Diagnostics;
+using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
+using EsCode.Domain.Entities;
+
+namespace EsCode.Application.Services.Agent;
+
+/// <summary>
+/// Prepares a chat turn in the three steps the orchestrator interleaves with its first events:
+/// resolve the turn (settings, mode, model, session, approved plan), build context and the main job,
+/// then build the conversation and tool set.
+/// </summary>
+public sealed class TurnInitializer
+{
+    private readonly ISettingsService _settingsService;
+    private readonly IModePolicyService _modePolicyService;
+    private readonly IProviderModelResolver _providerModelResolver;
+    private readonly IChatRepository _chatRepository;
+    private readonly IContextAssembler _contextAssembler;
+    private readonly IConversationHistoryBuilder _historyBuilder;
+    private readonly PlanTurnHandler _planTurnHandler;
+    private readonly IMultiAgentManager _multiAgentManager;
+    private readonly IToolBroker _toolBroker;
+    private readonly ILlmClientFactory _llmClientFactory;
+
+    public TurnInitializer(
+        ISettingsService settingsService,
+        IModePolicyService modePolicyService,
+        IProviderModelResolver providerModelResolver,
+        IChatRepository chatRepository,
+        IContextAssembler contextAssembler,
+        IConversationHistoryBuilder historyBuilder,
+        PlanTurnHandler planTurnHandler,
+        IMultiAgentManager multiAgentManager,
+        IToolBroker toolBroker,
+        ILlmClientFactory llmClientFactory)
+    {
+        _settingsService = settingsService;
+        _modePolicyService = modePolicyService;
+        _providerModelResolver = providerModelResolver;
+        _chatRepository = chatRepository;
+        _contextAssembler = contextAssembler;
+        _historyBuilder = historyBuilder;
+        _planTurnHandler = planTurnHandler;
+        _multiAgentManager = multiAgentManager;
+        _toolBroker = toolBroker;
+        _llmClientFactory = llmClientFactory;
+    }
+
+    /// <summary>Step 1: resolves settings, mode, provider/model, token budgets, the session and the approved plan.</summary>
+    public async Task<AgentTurnState> CreateStateAsync(ChatTurnRequest request, CancellationToken ct = default)
+    {
+        var turnStopwatch = Stopwatch.StartNew();
+
+        var settings = await _settingsService.GetSettingsAsync(ct);
+        var userPromptText = request.UserPrompt ?? string.Empty;
+        var workspace = !string.IsNullOrWhiteSpace(request.WorkspacePath)
+            ? request.WorkspacePath
+            : settings.ActiveWorkspacePath;
+
+        var mode = await _modePolicyService.GetModeAsync(request.ModeId, ct);
+
+        var (provider, apiKey, modelId) = await _providerModelResolver.ResolveAsync(
+            request.ProviderId ?? mode.PreferredProviderId,
+            request.ModelId ?? mode.PreferredModelId,
+            settings,
+            ct);
+
+        var (availableInputBudget, maxOutputTokens) = TokenBudgetCalculator.Resolve(provider, modelId, settings);
+
+        var session = await _chatRepository.GetSessionAsync(request.SessionId, ct);
+        if (session is null)
+        {
+            session = new ChatSession
+            {
+                Id = string.IsNullOrWhiteSpace(request.SessionId) ? Guid.NewGuid().ToString("N") : request.SessionId,
+                Title = AgentText.BuildTitle(userPromptText),
+                WorkspacePath = workspace,
+                ActiveModeId = mode.Id,
+                ProviderId = provider.Id,
+                ModelId = modelId
+            };
+            await _chatRepository.CreateOrUpdateSessionAsync(session, ct);
+        }
+        else
+        {
+            session.ActiveModeId = mode.Id;
+            session.ProviderId = provider.Id;
+            session.ModelId = modelId;
+            if (!string.IsNullOrWhiteSpace(workspace))
+            {
+                session.WorkspacePath = workspace;
+            }
+            if (session.Title == "New Chat" && !string.IsNullOrWhiteSpace(userPromptText))
+            {
+                session.Title = AgentText.BuildTitle(userPromptText);
+            }
+            session.UpdatedAtUtc = DateTime.UtcNow;
+            await _chatRepository.CreateOrUpdateSessionAsync(session, ct);
+        }
+
+        var (approvedPlanPath, approvedPlanContent, isApprovedPlanExecution) =
+            await _planTurnHandler.ResolveApprovedPlanAsync(request, mode, session, workspace, ct);
+
+        return new AgentTurnState
+        {
+            Request = request,
+            Settings = settings,
+            UserPromptText = userPromptText,
+            Workspace = workspace,
+            Mode = mode,
+            Provider = provider,
+            ApiKey = apiKey,
+            ModelId = modelId,
+            AvailableInputBudget = availableInputBudget,
+            MaxOutputTokens = maxOutputTokens,
+            Session = session,
+            TurnStopwatch = turnStopwatch,
+            ApprovedPlanPath = approvedPlanPath,
+            ApprovedPlanContent = approvedPlanContent,
+            IsApprovedPlanExecution = isApprovedPlanExecution,
+            SetupMs = turnStopwatch.ElapsedMilliseconds
+        };
+    }
+
+    /// <summary>Step 2: builds workspace context, the user message, the system prompt and the main agent job.</summary>
+    public async Task PrepareContextAndJobAsync(AgentTurnState state, CancellationToken ct = default)
+    {
+        var resolvedRefs = await _contextAssembler.BuildWorkspaceContextAsync(state, ct);
+
+        state.UserMessage = new ChatMessage
+        {
+            SessionId = state.Session.Id,
+            Role = "user",
+            Content = state.UserPromptText,
+            ModeId = state.Mode.Id,
+            ModelId = state.ModelId,
+            ContextReferences = resolvedRefs,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+        state.Session.Messages.Add(state.UserMessage);
+
+        state.SystemPrompt = await _contextAssembler.BuildSystemPromptAsync(state.Mode, state.Workspace, state.UserPromptText, ct);
+        state.SystemPrompt += await _planTurnHandler.BeginApprovedPlanExecutionAsync(state, ct);
+
+        state.MainJob = _multiAgentManager.CreateJob(
+            $"{state.Mode.Name}: {AgentText.BuildTitle(state.UserPromptText)}",
+            state.Mode.Name,
+            state.UserPromptText,
+            state.Mode.Id,
+            state.ModelId,
+            state.Session.Id);
+        state.LinkedCt = _multiAgentManager.GetJobToken(state.MainJob.Id, ct);
+    }
+
+    /// <summary>Step 3: builds the conversation, resolves the permitted tools and the iteration budget.</summary>
+    public async Task PrepareConversationAsync(AgentTurnState state, string multitaskSynthesisContext)
+    {
+        state.LlmMessages = await _historyBuilder.BuildAsync(
+            state.Session,
+            state.Workspace,
+            state.SystemPrompt,
+            state.EnrichedContext,
+            multitaskSynthesisContext,
+            state.AvailableInputBudget,
+            state.IsApprovedPlanExecution,
+            state.LinkedCt);
+        state.InitialMessageCount = state.LlmMessages.Count;
+
+        var modelProfile = ModelCapabilityService.ResolveProfile(state.Provider, state.ModelId);
+        state.PermittedTools = modelProfile.SupportsTools
+            ? _toolBroker.GetPermittedTools(state.Mode, state.Settings).ToList()
+            : new List<LlmToolDefinition>();
+        state.LlmClient = _llmClientFactory.CreateClient(state.Provider.Kind);
+
+        int configuredMaxIterations = Math.Clamp(state.Settings.MaxToolIterations, 4, 40);
+        state.MaxIterations = state.IsApprovedPlanExecution
+            ? Math.Max(configuredMaxIterations, 40)
+            : Math.Max(configuredMaxIterations, 18);
+        state.ApprovedPlanCreated = state.IsApprovedPlanExecution && state.ApprovedPlanPath is not null;
+    }
+}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Square } from 'lucide-react';
+import { terminalLabels } from '../../../shared/helpers/platform';
 import { useWorkspaceStore } from '../../explorer/store';
 import { selectActiveTerminal, useTerminalStore } from '../store';
 
@@ -15,6 +16,7 @@ export const TerminalPanel: React.FC<{ onSelectText: (text: string) => void }> =
   const runningCmd = activeTerm?.running ?? false;
   const output = activeTerm?.output ?? '';
   const setSelectedTerminalText = onSelectText;
+  const labels = terminalLabels();
 
   useEffect(() => {
     const el = terminalOutputRef.current;
@@ -43,15 +45,14 @@ export const TerminalPanel: React.FC<{ onSelectText: (text: string) => void }> =
           setSelectedTerminalText(sel);
         }}
       >
-        {activeTerm?.output ||
-          `EsCode Integrated PowerShell Terminal (${activeTerm?.name})\nWorkspace: ${workspacePath || '(none)'}\n`}
+        {activeTerm?.output || `${labels.banner} (${activeTerm?.name})\nWorkspace: ${workspacePath || '(none)'}\n`}
       </div>
       <form className="terminal-input-row" onSubmit={handleTerminalSubmit}>
-        <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent)', fontWeight: 700 }}>PS&gt;</span>
+        <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent)', fontWeight: 700 }}>{labels.prompt}</span>
         <input
           className="input-field"
           style={{ flex: 1, fontFamily: 'var(--font-mono)', background: 'transparent', border: 'none' }}
-          placeholder="Enter PowerShell / dotnet / git / npm command (↑↓ geçmiş, cls temizle)..."
+          placeholder={labels.inputHint}
           value={terminalCmd}
           onChange={(e) => setTerminalCmd(e.target.value)}
           onKeyDown={(e) => {

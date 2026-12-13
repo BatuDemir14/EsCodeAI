@@ -79,6 +79,7 @@ public interface ICodeVerificationService
         string workspaceRoot,
         IReadOnlyList<PendingDiffChange> changes,
         AppSettings settings,
+        string? sessionId = null,
         CancellationToken ct = default);
 }
 
@@ -140,14 +141,42 @@ public interface IGitService
     Task<(bool Success, string Output)> CheckoutBranchAsync(string workspaceRoot, string branchName, bool createNew, CancellationToken ct = default);
     Task<(bool Success, string Output)> PushAsync(string workspaceRoot, CancellationToken ct = default);
     Task<(bool Success, string Output)> PullAsync(string workspaceRoot, CancellationToken ct = default);
+    Task<(bool Success, string Output)> FetchAsync(string workspaceRoot, CancellationToken ct = default);
+    Task<string> GetRemoteUrlAsync(string workspaceRoot, CancellationToken ct = default);
+    Task<(bool Success, string Output)> SetRemoteAsync(string workspaceRoot, string remoteUrl, CancellationToken ct = default);
+    Task<(bool Success, string Output)> StashAsync(string workspaceRoot, string? message = null, CancellationToken ct = default);
+    Task<(bool Success, string Output)> StashPopAsync(string workspaceRoot, CancellationToken ct = default);
     Task<(bool Success, string Output)> InitRepoAsync(string workspaceRoot, CancellationToken ct = default);
+    Task<(bool Success, string Output)> CreateWorktreeAsync(string workspaceRoot, string worktreePath, string branchName, CancellationToken ct = default);
+    Task<(bool Success, string Output)> RemoveWorktreeAsync(string workspaceRoot, string worktreePath, CancellationToken ct = default);
 }
 
 public interface ITerminalService
 {
     bool IsReadOnlyCommand(string commandLine);
+    bool IsSafeBuildOrCheckCommand(string commandLine);
+    bool IsLongRunningDevServerCommand(string commandLine);
     bool IsDeniedCommand(string commandLine, AppSettings settings);
     Task<TerminalCommandResult> RunCommandAsync(string workspaceRoot, string commandLine, int timeoutSeconds = 60, CancellationToken ct = default);
+}
+
+public interface ITerminalApprovalService
+{
+    bool RequiresApproval(string commandLine, AppSettings settings);
+    IDisposable RegisterSessionListener(string sessionId, Action<PendingTerminalApprovalDto> onApprovalRequested);
+    Task<TerminalApprovalDecision> RequestApprovalAsync(
+        string? sessionId,
+        string workingDirectory,
+        string commandLine,
+        string reason,
+        CancellationToken ct = default);
+    bool ResolveApproval(string approvalId, TerminalApprovalDecision decision);
+}
+
+public interface IAgentJobRepository
+{
+    List<AgentJob> LoadRecentJobs(int limit = 50);
+    void UpsertJob(AgentJob job);
 }
 
 public interface IChatRepository

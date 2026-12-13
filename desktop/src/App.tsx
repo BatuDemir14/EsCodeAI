@@ -30,6 +30,7 @@ import type {
   McpServerConfig,
   ModeProfile,
   PendingDiffChange,
+  PendingTerminalApproval,
   ProviderViewDto,
   ToolExecutionRecord,
   WorkspaceNode
@@ -56,6 +57,7 @@ export const App: React.FC = () => {
   const [workspacePath, setWorkspacePath] = useState('');
   const [tree, setTree] = useState<WorkspaceNode | null>(null);
   const [gitStatus, setGitStatus] = useState<GitStatusSummary | null>(null);
+  const [gitRemoteUrl, setGitRemoteUrl] = useState('');
   const [pendingDiffs, setPendingDiffs] = useState<PendingDiffChange[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
@@ -151,6 +153,9 @@ export const App: React.FC = () => {
   // Editor states
   const [openFiles, setOpenFiles] = useState<OpenEditorFile[]>([]);
   const [activeFilePath, setActiveFilePath] = useState<string | null>(null);
+  const [jumpToLine, setJumpToLine] = useState<{ path: string; line: number; seq: number } | null>(null);
+  const [showQuickOpen, setShowQuickOpen] = useState(false);
+  const [quickOpenQuery, setQuickOpenQuery] = useState('');
   const [selectedCode, setSelectedCode] = useState('');
   const [activeDiffView, setActiveDiffView] = useState<{
     title: string;
@@ -173,6 +178,7 @@ export const App: React.FC = () => {
   const [streamingText, setStreamingText] = useState('');
   const [streamingTools, setStreamingTools] = useState<ToolExecutionRecord[]>([]);
   const [streamingDiffs, setStreamingDiffs] = useState<PendingDiffChange[]>([]);
+  const [pendingTerminalApprovals, setPendingTerminalApprovals] = useState<PendingTerminalApproval[]>([]);
   const [queuedPrompts, setQueuedPrompts] = useState<string[]>([]);
   const [sessionTokenTotal, setSessionTokenTotal] = useState(0);
   const [externalPromptInsert, setExternalPromptInsert] = useState('');
@@ -190,16 +196,18 @@ export const App: React.FC = () => {
   const refreshWorkspaceState = useCallback(async (wsPath: string) => {
     if (!wsPath) return;
     try {
-      const [wsTree, gs, diffs, audits, sks, jobs] = await Promise.all([
+      const [wsTree, gs, diffs, audits, sks, jobs, rem] = await Promise.all([
         apiClient.getTree(wsPath),
         apiClient.getGitStatus(wsPath),
         apiClient.getDiffs(wsPath, 0),
         apiClient.getAuditLogs(60),
         apiClient.getSkills(wsPath),
-        apiClient.getAgentJobs()
+        apiClient.getAgentJobs(),
+        apiClient.gitGetRemote(wsPath).catch(() => ({ remoteUrl: '' }))
       ]);
       setTree(wsTree);
       setGitStatus(gs);
+      setGitRemoteUrl(rem.remoteUrl || '');
       setPendingDiffs(diffs);
       setAuditLogs(audits);
       setSkills(sks);
@@ -246,16 +254,24 @@ export const App: React.FC = () => {
         setRules(rls);
         setMcpServers(mcps);
 
-        setSelectedModeId(st.defaultModeId || 'agent');
-        setSelectedProviderId(st.defaultProviderId || provs[0]?.id || 'local-lmstudio');
-        setSelectedModelId(st.defaultModelId || provs[0]?.defaultModel || 'google/gemma-4-12b-qat');
+        let savedLastModel: { providerId?: string; modelId?: string } | null = null;
+        try {
+          savedLastModel = JSON.parse(localStorage.getItem('escode.lastModel.v1') || 'null');
+        } catch {}
 
-        // Auto-discover LM Studio loaded models silently on startup
+        const initialProviderId = savedLastModel?.providerId || st.defaultProviderId || provs[0]?.id || 'local-lmstudio';
+        const initialModelId = savedLastModel?.modelId || st.defaultModelId || provs[0]?.defaultModel || 'google/gemma-4-12b-qat';
+
+        setSelectedModeId(st.defaultModeId || 'agent');
+        setSelectedProviderId(initialProviderId);
+        setSelectedModelId(initialModelId);
+
+        // Auto-discover LM Studio loaded models silently on startup without overwriting user's saved last model
         const lmProv = provs.find((p) => p.id === 'local-lmstudio');
         if (lmProv) {
           apiClient.discoverModels('local-lmstudio').then((updated) => {
             setProviders((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-            if (updated.defaultModel) {
+            if (!savedLastModel?.modelId && !st.defaultModelId && updated.defaultModel) {
               setSelectedModelId(updated.defaultModel);
             }
           }).catch(() => {});
@@ -301,12 +317,15 @@ export const App: React.FC = () => {
     showToast(`Opened workspace: ${newPath}`);
   };
 
-  const handleSelectFile = async (relativePath: string) => {
+  const handleSelectFile = async (relativePath: string, lineNumber?: number) => {
     if (!workspacePath) return;
     setActiveDiffView(null);
     const existing = openFiles.find((f) => f.relativePath === relativePath);
     if (existing) {
       setActiveFilePath(relativePath);
+      if (lineNumber && lineNumber > 0) {
+        setJumpToLine({ path: relativePath, line: lineNumber, seq: Date.now() });
+      }
       return;
     }
 
@@ -317,10 +336,47 @@ export const App: React.FC = () => {
         { relativePath, content: res.content, savedContent: res.content }
       ]);
       setActiveFilePath(relativePath);
+      if (lineNumber && lineNumber > 0) {
+        setJumpToLine({ path: relativePath, line: lineNumber, seq: Date.now() });
+      }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : String(err));
     }
   };
+
+  // Global VS Code Ctrl+P Quick Open File Palette
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setQuickOpenQuery('');
+        setShowQuickOpen((v) => !v);
+      } else if (e.key === 'Escape' && showQuickOpen) {
+        setShowQuickOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [showQuickOpen]);
+
+  const allWorkspaceFiles = React.useMemo(() => {
+    const out: string[] = [];
+    const walk = (n: WorkspaceNode | null) => {
+      if (!n) return;
+      if (!n.isDirectory && n.relativePath) out.push(n.relativePath);
+      for (const ch of n.children || []) walk(ch);
+    };
+    walk(tree);
+    return out;
+  }, [tree]);
+
+  const quickOpenMatches = React.useMemo(() => {
+    const q = quickOpenQuery.trim().toLowerCase();
+    if (!q) return allWorkspaceFiles.slice(0, 30);
+    return allWorkspaceFiles
+      .filter((p) => p.toLowerCase().includes(q))
+      .slice(0, 30);
+  }, [allWorkspaceFiles, quickOpenQuery]);
 
   const handleSaveFile = async (relativePath: string) => {
     const file = openFiles.find((f) => f.relativePath === relativePath);
@@ -334,13 +390,20 @@ export const App: React.FC = () => {
   };
 
   const executeChatTurn = useCallback(
-    async (userPrompt: string, attachedFiles: string[], overrideModeId?: string) => {
+    async (
+      userPrompt: string,
+      attachedFiles: string[],
+      overrideModeId?: string,
+      planToExecute?: string,
+      approvedPlanPath?: string
+    ) => {
       const modeToUse = overrideModeId || selectedModeId;
       setIsStreaming(true);
       setStreamingReasoning('');
       setStreamingText('');
       setStreamingTools([]);
       setStreamingDiffs([]);
+      setPendingTerminalApprovals([]);
 
       const sessionId = activeSession?.id || '';
       const controller = new AbortController();
@@ -387,7 +450,9 @@ export const App: React.FC = () => {
             activeFilePath,
             activeFileContent: activeOpenFile?.content ?? null,
             selectedCode: selectedCode || null,
-            attachedFiles
+            attachedFiles,
+            planToExecute,
+            approvedPlanPath
           },
           (evt) => {
             if (evt.type === 'session' && evt.text) {
@@ -433,40 +498,17 @@ export const App: React.FC = () => {
                 return [...prev, newDiff];
               });
 
-              // Immediately update Explorer & open Inline Diff (for edits) or Monaco Editor (for new files)!
+              // Refresh workspace state without navigating the editor. The user can open a change
+              // explicitly from the change list or the Review action.
               if (workspacePath) {
                 refreshWorkspaceState(workspacePath);
-                if (!newDiff.isNewFile) {
-                  setActiveDiffView({
-                    title: `${newDiff.relativePath} (+${newDiff.addedLines} / -${newDiff.removedLines})`,
-                    original: newDiff.originalContent,
-                    modified: newDiff.proposedContent,
-                    language: detectLanguage(newDiff.relativePath),
-                    pendingDiffId: newDiff.id
-                  });
-                } else {
-                  setActiveDiffView(null);
-                  setOpenFiles((prev) => {
-                    const exists = prev.some((f) => f.relativePath === newDiff.relativePath);
-                    if (exists) {
-                      return prev.map((f) =>
-                        f.relativePath === newDiff.relativePath
-                          ? { ...f, content: newDiff.proposedContent, savedContent: newDiff.proposedContent }
-                          : f
-                      );
-                    }
-                    return [
-                      ...prev,
-                      {
-                        relativePath: newDiff.relativePath,
-                        content: newDiff.proposedContent,
-                        savedContent: newDiff.proposedContent
-                      }
-                    ];
-                  });
-                  setActiveFilePath(newDiff.relativePath);
-                }
               }
+            } else if (evt.type === 'terminal_approval' && evt.approval) {
+              flushUiTextBuffers();
+              const incoming = evt.approval;
+              setPendingTerminalApprovals((prev) =>
+                prev.some((a) => a.approvalId === incoming.approvalId) ? prev : [...prev, incoming]
+              );
             } else if (evt.type === 'subagent' && evt.subAgent) {
               setAgentJobs((prev) => {
                 const idx = prev.findIndex((j) => j.id === evt.subAgent!.id);
@@ -492,6 +534,7 @@ export const App: React.FC = () => {
         }
       } finally {
         setIsStreaming(false);
+        setPendingTerminalApprovals([]);
         abortRef.current = null;
         if (resolvedSessionId) {
           try {
@@ -527,12 +570,40 @@ export const App: React.FC = () => {
     }
   }, [isStreaming, queuedPrompts, executeChatTurn]);
 
-  const handleSendMessage = (prompt: string, attachedFiles: string[], overrideModeId?: string) => {
+  const handleSendMessage = (
+    prompt: string,
+    attachedFiles: string[],
+    overrideModeId?: string,
+    planToExecute?: string,
+    approvedPlanPath?: string
+  ) => {
     if (isStreaming) {
       setQueuedPrompts((prev) => [...prev, prompt]);
       return;
     }
-    executeChatTurn(prompt, attachedFiles, overrideModeId);
+    executeChatTurn(prompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath);
+  };
+
+  const handleBuildPlan = async (relativePath: string) => {
+    const normalizedPath = relativePath.replace(/\\/g, '/');
+    if (!/^plans\/.+\.md$/i.test(normalizedPath)) {
+      showToast('Yalnızca plans/ içindeki Markdown planları build edilebilir.');
+      return;
+    }
+
+    const selectedPlan = openFiles.find((file) => file.relativePath.replace(/\\/g, '/') === normalizedPath);
+    if (selectedPlan && selectedPlan.content !== selectedPlan.savedContent) {
+      await handleSaveFile(normalizedPath);
+    }
+
+    setSelectedModeId('agent');
+    executeChatTurn(
+      `Planı onayladım (${normalizedPath}). Yeniden plan oluşturmadan ve tekrar onay istemeden doğrudan proje kaynak kod dosyalarını oluşturarak tüm görevleri eksiksiz tamamla.`,
+      [],
+      'agent',
+      undefined,
+      normalizedPath
+    );
   };
 
   const handleInspectPendingDiff = (diff: PendingDiffChange) => {
@@ -552,7 +623,6 @@ export const App: React.FC = () => {
         setActiveDiffView(null);
       }
       await refreshWorkspaceState(workspacePath);
-      await handleSelectFile(accepted.relativePath);
       showToast(`Accepted changes in ${accepted.relativePath}`);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : String(err));
@@ -754,39 +824,105 @@ export const App: React.FC = () => {
             }}
             onDeletePath={async (rel) => {
               await apiClient.deletePath(workspacePath, rel);
-              setOpenFiles((prev) => prev.filter((f) => f.relativePath !== rel));
-              if (activeFilePath === rel) setActiveFilePath(null);
+              setOpenFiles((prev) => prev.filter((f) => f.relativePath !== rel && !f.relativePath.startsWith(`${rel}/`)));
+              if (activeFilePath === rel || activeFilePath?.startsWith(`${rel}/`)) setActiveFilePath(null);
               await refreshWorkspaceState(workspacePath);
+            }}
+            onRenamePath={async (oldRel, newRel) => {
+              await apiClient.renamePath(workspacePath, oldRel, newRel);
+              setOpenFiles((prev) =>
+                prev.map((f) => (f.relativePath === oldRel ? { ...f, relativePath: newRel } : f))
+              );
+              if (activeFilePath === oldRel) setActiveFilePath(newRel);
+              await refreshWorkspaceState(workspacePath);
+              showToast(`Renamed to ${newRel}`);
+            }}
+            onAddPathToChat={(rel) => {
+              setShowChatPane(true);
+              setExternalPromptInsert(`@${rel} `);
             }}
             onSearchCode={(q) => apiClient.searchCode(workspacePath, q)}
             gitStatus={gitStatus}
+            gitRemoteUrl={gitRemoteUrl}
             onGitStage={async (p) => { await apiClient.gitStage(workspacePath, p); await refreshWorkspaceState(workspacePath); }}
             onGitStageAll={async () => { await apiClient.gitStageAll(workspacePath); await refreshWorkspaceState(workspacePath); }}
             onGitUnstage={async (p) => { await apiClient.gitUnstage(workspacePath, p); await refreshWorkspaceState(workspacePath); }}
             onGitDiscard={async (p) => { await apiClient.gitDiscard(workspacePath, p); await refreshWorkspaceState(workspacePath); }}
             onGitCommit={async (msg) => {
-              const res = await apiClient.gitCommit(workspacePath, msg);
-              showToast(res.output || 'Committed changes');
-              await refreshWorkspaceState(workspacePath);
+              try {
+                const res = await apiClient.gitCommit(workspacePath, msg);
+                showToast(res.output || 'Committed changes');
+                await refreshWorkspaceState(workspacePath);
+              } catch (err: unknown) {
+                showToast(`Commit hatası: ${err instanceof Error ? err.message : String(err)}`);
+              }
             }}
             onGitGenerateCommitMsg={async () => {
               const res = await apiClient.gitGenerateCommitMessage(workspacePath, selectedProviderId, selectedModelId);
               return res.message;
             }}
             onGitCheckout={async (branch, createNew) => {
-              const res = await apiClient.gitCheckout(workspacePath, branch, createNew);
-              showToast(res.output || `Switched to ${branch}`);
-              await refreshWorkspaceState(workspacePath);
+              try {
+                const res = await apiClient.gitCheckout(workspacePath, branch, createNew);
+                showToast(res.output || `Switched to ${branch}`);
+                await refreshWorkspaceState(workspacePath);
+              } catch (err: unknown) {
+                showToast(`Branch hatası: ${err instanceof Error ? err.message : String(err)}`);
+              }
             }}
             onGitPush={async () => {
-              const res = await apiClient.gitPush(workspacePath);
-              showToast(res.output || 'Pushed');
-              await refreshWorkspaceState(workspacePath);
+              try {
+                const res = await apiClient.gitPush(workspacePath);
+                showToast(res.output || 'Pushed to remote');
+                await refreshWorkspaceState(workspacePath);
+              } catch (err: unknown) {
+                showToast(`Push hatası: ${err instanceof Error ? err.message : String(err)}`);
+              }
             }}
             onGitPull={async () => {
-              const res = await apiClient.gitPull(workspacePath);
-              showToast(res.output || 'Pulled');
-              await refreshWorkspaceState(workspacePath);
+              try {
+                const res = await apiClient.gitPull(workspacePath);
+                showToast(res.output || 'Pulled from remote');
+                await refreshWorkspaceState(workspacePath);
+              } catch (err: unknown) {
+                showToast(`Pull hatası: ${err instanceof Error ? err.message : String(err)}`);
+              }
+            }}
+            onGitFetch={async () => {
+              try {
+                const res = await apiClient.gitFetch(workspacePath);
+                showToast(res.output || 'Fetched remote');
+                await refreshWorkspaceState(workspacePath);
+              } catch (err: unknown) {
+                showToast(`Fetch hatası: ${err instanceof Error ? err.message : String(err)}`);
+              }
+            }}
+            onGitSetRemote={async (url) => {
+              try {
+                const res = await apiClient.gitSetRemote(workspacePath, url);
+                showToast(res.output || 'Remote updated');
+                await refreshWorkspaceState(workspacePath);
+              } catch (err: unknown) {
+                showToast(`Remote hatası: ${err instanceof Error ? err.message : String(err)}`);
+              }
+            }}
+            onGitStash={async () => {
+              try {
+                const res = await apiClient.gitStash(workspacePath);
+                showToast(res.output || 'Changes stashed');
+                await refreshWorkspaceState(workspacePath);
+              } catch (err: unknown) {
+                showToast(`Stash hatası: ${err instanceof Error ? err.message : String(err)}`);
+              }
+            }}
+            onGitStashPop={async () => {
+              try {
+                const res = await apiClient.gitStashPop(workspacePath);
+                showToast(res.output || 'Stash applied');
+                await refreshWorkspaceState(workspacePath);
+              } catch (err: unknown) {
+                showToast(`Stash Pop hatası: ${err instanceof Error ? err.message : String(err)}`);
+              }
             }}
             onGitInit={async () => {
               await apiClient.gitInit(workspacePath);
@@ -865,6 +1001,8 @@ export const App: React.FC = () => {
             );
           }}
           onSaveFile={handleSaveFile}
+          onBuildPlan={handleBuildPlan}
+          isStreaming={isStreaming}
           onSelectedCodeChange={setSelectedCode}
           onRunInlineEdit={async (instruction, snippet) => {
             if (!activeFilePath) return null;
@@ -939,6 +1077,13 @@ export const App: React.FC = () => {
               );
             }
           }}
+          onAddToChat={(snippet) => {
+            setShowChatPane(true);
+            setExternalPromptInsert(snippet);
+          }}
+          jumpToLine={jumpToLine}
+          onGoToLocation={handleSelectFile}
+          onSearchSymbol={(sym) => (workspacePath ? apiClient.searchCode(workspacePath, sym) : Promise.resolve([]))}
           auditLogs={auditLogs}
         />
 
@@ -996,6 +1141,14 @@ export const App: React.FC = () => {
             onSelectProviderAndModel={(pid, mid) => {
               setSelectedProviderId(pid);
               setSelectedModelId(mid);
+              try {
+                localStorage.setItem('escode.lastModel.v1', JSON.stringify({ providerId: pid, modelId: mid }));
+              } catch {}
+              if (settings) {
+                const updatedSettings = { ...settings, defaultProviderId: pid, defaultModelId: mid };
+                setSettings(updatedSettings);
+                apiClient.saveSettings(updatedSettings).catch(() => {});
+              }
             }}
             onOpenModelStudio={() => setSettingsModalCat('models')}
             activeFilePath={activeFilePath}
@@ -1010,6 +1163,21 @@ export const App: React.FC = () => {
             queuedPrompts={queuedPrompts}
             onSendMessage={handleSendMessage}
             onStopStream={() => abortRef.current?.abort()}
+            pendingTerminalApprovals={pendingTerminalApprovals}
+            onResolveTerminalApproval={async (approvalId, decision) => {
+              try {
+                await apiClient.resolveTerminalApproval(approvalId, decision);
+                setPendingTerminalApprovals((prev) => prev.filter((a) => a.approvalId !== approvalId));
+                if (decision === 'allow_always') {
+                  const updatedSettings = await apiClient.getSettings();
+                  setSettings(updatedSettings);
+                  showToast('Terminal onay politikası "Her Zaman İzin Ver" olarak güncellendi.');
+                }
+              } catch (err: unknown) {
+                showToast(err instanceof Error ? err.message : String(err));
+              }
+            }}
+            onBuildPlan={handleBuildPlan}
             onInspectDiff={handleInspectPendingDiff}
             onOpenFileInEditor={handleSelectFile}
             onAcceptDiff={handleAcceptDiff}
@@ -1127,6 +1295,54 @@ export const App: React.FC = () => {
           onClose={() => setShowFolderBrowser(false)}
           browseApi={(p) => apiClient.browseFolders(p)}
         />
+      )}
+
+      {/* VS Code Ctrl+P Quick Open File Palette */}
+      {showQuickOpen && (
+        <div className="quick-open-overlay" onClick={() => setShowQuickOpen(false)}>
+          <div className="quick-open-box" onClick={(e) => e.stopPropagation()}>
+            <input
+              className="quick-open-input"
+              autoFocus
+              placeholder="Dosya adına göre hızlı aç (Ctrl+P)..."
+              value={quickOpenQuery}
+              onChange={(e) => setQuickOpenQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && quickOpenMatches.length > 0) {
+                  e.preventDefault();
+                  const target = quickOpenMatches[0];
+                  setShowQuickOpen(false);
+                  void handleSelectFile(target);
+                } else if (e.key === 'Escape') {
+                  setShowQuickOpen(false);
+                }
+              }}
+            />
+            <div className="quick-open-list">
+              {quickOpenMatches.length === 0 ? (
+                <div style={{ padding: 12, color: 'var(--text-muted)', textAlign: 'center', fontSize: 12 }}>
+                  Eşleşen dosya bulunamadı.
+                </div>
+              ) : (
+                quickOpenMatches.map((rel, i) => (
+                  <div
+                    key={rel}
+                    className={`quick-open-item ${i === 0 ? 'active' : ''}`}
+                    onClick={() => {
+                      setShowQuickOpen(false);
+                      void handleSelectFile(rel);
+                    }}
+                  >
+                    <span style={{ fontWeight: 500 }}>{rel.split('/').pop()}</span>
+                    <span style={{ fontSize: 11, color: '#8e8e93', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {rel}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -10,7 +10,8 @@ public sealed class SqliteStorageContext :
     ISettingsService,
     IChatRepository,
     IAuditRepository,
-    IRulesSkillsService
+    IRulesSkillsService,
+    IAgentJobRepository
 {
     private readonly string _connectionString;
     private readonly ISecretProtector _secretProtector;
@@ -98,6 +99,12 @@ public sealed class SqliteStorageContext :
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at);
+            CREATE TABLE IF NOT EXISTS agent_jobs (
+                id TEXT PRIMARY KEY,
+                started_at TEXT NOT NULL,
+                json_value TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_agent_jobs_started ON agent_jobs(started_at DESC);
             CREATE TABLE IF NOT EXISTS pending_diffs (
                 id TEXT PRIMARY KEY,
                 workspace_path TEXT NOT NULL,
@@ -625,9 +632,13 @@ public sealed class SqliteStorageContext :
         var dbSkills = await ReadSimpleTableAsync<AgentSkill>("skills");
         if (!string.IsNullOrWhiteSpace(workspaceRoot) && Directory.Exists(workspaceRoot))
         {
-            var skillsDir = Path.Combine(workspaceRoot, ".escode", "skills");
-            if (Directory.Exists(skillsDir))
+            foreach (var skillsDir in new[]
             {
+                Path.Combine(workspaceRoot, ".ai", "skills"),
+                Path.Combine(workspaceRoot, ".escode", "skills")
+            })
+            {
+                if (!Directory.Exists(skillsDir)) continue;
                 foreach (var skillFile in Directory.EnumerateFiles(skillsDir, "SKILL.md", SearchOption.AllDirectories))
                 {
                     var folderName = Path.GetFileName(Path.GetDirectoryName(skillFile)) ?? "custom";
@@ -660,6 +671,49 @@ public sealed class SqliteStorageContext :
 
     public Task DeleteSkillAsync(string id, CancellationToken ct = default)
         => DeleteSimpleRowAsync("skills", id);
+
+    // IAgentJobRepository
+    public List<AgentJob> LoadRecentJobs(int limit = 50)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT json_value FROM agent_jobs ORDER BY started_at DESC LIMIT $lim;";
+        cmd.Parameters.AddWithValue("$lim", limit);
+        using var reader = cmd.ExecuteReader();
+        var list = new List<AgentJob>();
+        while (reader.Read())
+        {
+            var job = JsonSerializer.Deserialize<AgentJob>(reader.GetString(0), JsonOpts);
+            if (job is not null)
+            {
+                // Recover interrupted jobs across API restarts into Paused instead of stale Running
+                if (job.Status is AgentTaskStatus.Running or AgentTaskStatus.Pending or AgentTaskStatus.WaitingForApproval)
+                {
+                    job.Status = AgentTaskStatus.Paused;
+                    job.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Paused automatically after API restart.");
+                }
+                list.Add(job);
+            }
+        }
+        return list;
+    }
+
+    public void UpsertJob(AgentJob job)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO agent_jobs (id, started_at, json_value)
+            VALUES ($id, $started, $json)
+            ON CONFLICT(id) DO UPDATE SET
+                started_at = $started,
+                json_value = $json;
+            """;
+        cmd.Parameters.AddWithValue("$id", job.Id);
+        cmd.Parameters.AddWithValue("$started", job.StartedAtUtc.ToString("O"));
+        cmd.Parameters.AddWithValue("$json", JsonSerializer.Serialize(job, JsonOpts));
+        cmd.ExecuteNonQuery();
+    }
 
     public Task<List<McpServerConfig>> GetMcpServersAsync(CancellationToken ct = default)
         => ReadSimpleTableAsync<McpServerConfig>("mcp_servers");

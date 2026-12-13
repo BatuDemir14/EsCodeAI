@@ -136,6 +136,8 @@ export const apiClient = {
       activeFileContent?: string | null;
       selectedCode?: string | null;
       attachedFiles?: string[];
+      planToExecute?: string | null;
+      approvedPlanPath?: string | null;
     },
     onEvent: (evt: AgentStreamEvent) => void,
     signal?: AbortSignal
@@ -247,6 +249,28 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ workspacePath })
     }),
+  gitFetch: (workspacePath: string) =>
+    requestJson<{ success: boolean; output: string }>('/git/fetch', {
+      method: 'POST',
+      body: JSON.stringify({ workspacePath })
+    }),
+  gitGetRemote: (workspacePath: string) =>
+    requestJson<{ remoteUrl: string }>(`/git/remote?workspacePath=${encodeURIComponent(workspacePath)}`),
+  gitSetRemote: (workspacePath: string, remoteUrl: string) =>
+    requestJson<{ success: boolean; output: string }>('/git/remote', {
+      method: 'POST',
+      body: JSON.stringify({ workspacePath, remoteUrl })
+    }),
+  gitStash: (workspacePath: string, message?: string) =>
+    requestJson<{ success: boolean; output: string }>('/git/stash', {
+      method: 'POST',
+      body: JSON.stringify({ workspacePath, message })
+    }),
+  gitStashPop: (workspacePath: string) =>
+    requestJson<{ success: boolean; output: string }>('/git/stash-pop', {
+      method: 'POST',
+      body: JSON.stringify({ workspacePath })
+    }),
   gitInit: (workspacePath: string) =>
     requestJson<{ success: boolean; output: string }>('/git/init', {
       method: 'POST',
@@ -258,6 +282,48 @@ export const apiClient = {
     requestJson<TerminalCommandResult>('/terminal/run', {
       method: 'POST',
       body: JSON.stringify({ workspacePath, command })
+    }),
+  async streamTerminal(
+    workspacePath: string,
+    command: string,
+    onChunk: (evt: { type: 'stdout' | 'stderr' | 'exit'; text: string; exitCode?: number }) => void,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const res = await fetch(`${BASE_URL}/terminal/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspacePath, command }),
+      signal
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Terminal stream failed (${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let sepIdx: number;
+      while ((sepIdx = buffer.indexOf('\n\n')) !== -1) {
+        const block = buffer.slice(0, sepIdx).trim();
+        buffer = buffer.slice(sepIdx + 2);
+        if (block.startsWith('data:')) {
+          const rawJson = block.slice('data:'.length).trim();
+          if (rawJson) {
+            try {
+              onChunk(JSON.parse(rawJson));
+            } catch {}
+          }
+        }
+      }
+    }
+  },
+  resolveTerminalApproval: (approvalId: string, decision: 'approve' | 'allow_always' | 'reject') =>
+    requestJson<{ resolved: boolean; decision: string }>(`/terminal/approvals/${encodeURIComponent(approvalId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ decision })
     }),
 
   // Customize & Multi-Agent Manager

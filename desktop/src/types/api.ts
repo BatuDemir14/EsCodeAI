@@ -49,7 +49,9 @@ export interface AppSettings {
   autoHideEditorWhenEmpty: boolean;
   allowAgentFileWrite: boolean;
   allowAgentTerminal: boolean;
+  terminalApprovalPolicy: 'ask' | 'auto_build' | 'auto_all';
   requireApprovalForMutatingCommands: boolean;
+  commandAllowlist: string[];
   applyChangesImmediatelyWithCheckpoint: boolean;
   maxToolIterations: number;
   maxParallelSubAgents: number;
@@ -220,11 +222,30 @@ export interface TerminalCommandResult {
   timedOut: boolean;
 }
 
+export interface PendingTerminalApproval {
+  approvalId: string;
+  command: string;
+  workingDirectory: string;
+  reason: string;
+}
+
 export interface AgentStreamEvent {
-  type: 'session' | 'reasoning' | 'delta' | 'tool_start' | 'tool_result' | 'diff_created' | 'subagent' | 'usage' | 'error' | 'done';
+  type:
+    | 'session'
+    | 'reasoning'
+    | 'delta'
+    | 'tool_start'
+    | 'tool_result'
+    | 'diff_created'
+    | 'terminal_approval'
+    | 'subagent'
+    | 'usage'
+    | 'error'
+    | 'done';
   text?: string;
   tool?: ToolExecutionRecord;
   diff?: PendingDiffChange;
+  approval?: PendingTerminalApproval;
   subAgent?: AgentJob;
   promptTokens?: number;
   completionTokens?: number;

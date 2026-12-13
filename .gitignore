@@ -9,5 +9,12 @@ node_modules/
 desktop/dist/
 *.log
 
+# Local database & secrets
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.local
+
 # Local scratch verification files
 .escode_verify_*

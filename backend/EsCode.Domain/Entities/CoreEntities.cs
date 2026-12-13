@@ -137,7 +137,9 @@ public sealed class AppSettings
     public bool AutoHideEditorWhenEmpty { get; set; } = false;
     public bool AllowAgentFileWrite { get; set; } = true;
     public bool AllowAgentTerminal { get; set; } = true;
-    public bool RequireApprovalForMutatingCommands { get; set; } = false;
+    public string TerminalApprovalPolicy { get; set; } = "ask"; // "ask" | "auto_build" | "auto_all"
+    public bool RequireApprovalForMutatingCommands { get; set; } = true;
+    public List<string> CommandAllowlist { get; set; } = new();
     public bool ApplyChangesImmediatelyWithCheckpoint { get; set; } = true;
     public int MaxToolIterations { get; set; } = 10;
     public int MaxParallelSubAgents { get; set; } = 3;

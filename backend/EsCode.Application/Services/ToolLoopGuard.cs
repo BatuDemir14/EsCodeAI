@@ -1,0 +1,207 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace EsCode.Application.Services;
+
+/// <summary>
+/// Distinguishes productive multi-step coding progress from genuine stuck/infinite tool loops.
+/// Allows long multi-file builds to run to completion while breaking deadlocks immediately.
+/// </summary>
+public sealed class ToolLoopGuard
+{
+    private readonly Dictionary<string, int> _exactCallCounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _sameFailureOutputCounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _fileContentHashesSeen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _fileOscillationCount = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _perFileWriteCounts = new(StringComparer.OrdinalIgnoreCase);
+
+    private int _workspaceRevision;
+    private int _consecutiveFailures;
+    private int _iterationsSinceLastDistinctAction;
+
+    public bool IsStuck { get; private set; }
+    public string? StuckReason { get; private set; }
+    public bool HasRecentForwardProgress => !IsStuck && _iterationsSinceLastDistinctAction < 4;
+    public int TotalDistinctActions { get; private set; }
+
+    public void RecordIterationCalls(
+        IReadOnlyList<(string ToolName, string ArgumentsJson, bool Allowed, bool Success, string? ModifiedPath, string? ProposedSha256)> outcomes)
+    {
+        var adapted = outcomes
+            .Select(o => (o.ToolName, o.ArgumentsJson, o.Allowed, o.Success, o.ModifiedPath, o.ProposedSha256, (string?)null))
+            .ToList();
+        RecordIterationCalls(adapted);
+    }
+
+    public void RecordIterationCalls(
+        IReadOnlyList<(string ToolName, string ArgumentsJson, bool Allowed, bool Success, string? ModifiedPath, string? ProposedSha256, string? ResultContent)> outcomes)
+    {
+        if (outcomes.Count == 0)
+        {
+            _iterationsSinceLastDistinctAction++;
+            return;
+        }
+
+        bool madeDistinctProgressThisIteration = false;
+
+        foreach (var item in outcomes)
+        {
+            // Advance workspace revision whenever a file is successfully created/modified so subsequent
+            // build/test/read verification calls (e.g. edit -> npm run build -> fix -> npm run build) are
+            // recognized as genuine forward progress rather than repeated identical calls!
+            if (!string.IsNullOrWhiteSpace(item.ModifiedPath) && item.Success)
+            {
+                _workspaceRevision++;
+            }
+
+            string normalizedArgs = NormalizeJsonWhitespace(item.ArgumentsJson);
+            string callSignature = $"{item.ToolName.ToLowerInvariant()}::{ComputeShortHash(normalizedArgs)}::{item.Success}::rev{_workspaceRevision}";
+
+            _exactCallCounts.TryGetValue(callSignature, out int prevCount);
+            int newCount = prevCount + 1;
+            _exactCallCounts[callSignature] = newCount;
+
+            if (newCount == 1 && item.Allowed && item.Success)
+            {
+                madeDistinctProgressThisIteration = true;
+                TotalDistinctActions++;
+            }
+
+            // Rule 1: Exact same tool + identical arguments repeated >= 3 times WITHOUT any intervening file edits
+            if (newCount >= 3)
+            {
+                TriggerStuck($"Sonsuz döngü koruması: '{item.ToolName}' aracı aynı parametrelerle art arda {newCount} kez tekrarlandı.");
+                return;
+            }
+
+            // Rule 1b: Even across file edits, if a failing command (e.g. npm run build) keeps producing the
+            // EXACT same error output 3 times in a row, the model is failing to resolve the underlying error.
+            if (!item.Success && !string.IsNullOrWhiteSpace(item.ResultContent))
+            {
+                var normalizedErr = NormalizeErrorOutputForComparison(item.ResultContent);
+                var failKey = $"{item.ToolName.ToLowerInvariant()}::{ComputeShortHash(normalizedArgs)}::{ComputeShortHash(normalizedErr)}";
+                _sameFailureOutputCounts.TryGetValue(failKey, out int sameFailCount);
+                sameFailCount++;
+                _sameFailureOutputCounts[failKey] = sameFailCount;
+
+                if (sameFailCount >= 3)
+                {
+                    TriggerStuck($"Kısır döngü koruması: '{item.ToolName}' aracı 3 kez birebir aynı hatayı üretti ve ilerleme sağlanamadı.");
+                    return;
+                }
+            }
+            else if (item.Success && item.ToolName.Equals("run_terminal", StringComparison.OrdinalIgnoreCase))
+            {
+                _sameFailureOutputCounts.Clear();
+            }
+
+            // Rule 2: Consecutive tool failures / permission denials (>= 4 in a row without a single success)
+            if (!item.Allowed || !item.Success)
+            {
+                _consecutiveFailures++;
+                if (_consecutiveFailures >= 4)
+                {
+                    TriggerStuck($"Kısır döngü koruması: Art arda {_consecutiveFailures} araç çağrısı başarısız oldu ('{item.ToolName}').");
+                    return;
+                }
+            }
+            else
+            {
+                _consecutiveFailures = 0;
+            }
+
+            // Rule 3: File edit oscillation (A -> B -> A -> B) or excessive single-file thrashing
+            if (!string.IsNullOrWhiteSpace(item.ModifiedPath) && item.Success)
+            {
+                _perFileWriteCounts.TryGetValue(item.ModifiedPath, out int writes);
+                writes++;
+                _perFileWriteCounts[item.ModifiedPath] = writes;
+
+                if (!string.IsNullOrWhiteSpace(item.ProposedSha256))
+                {
+                    if (!_fileContentHashesSeen.TryGetValue(item.ModifiedPath, out var seenHashes))
+                    {
+                        seenHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        _fileContentHashesSeen[item.ModifiedPath] = seenHashes;
+                    }
+
+                    if (!seenHashes.Add(item.ProposedSha256))
+                    {
+                        // Re-wrote the exact same content hash seen earlier in this turn!
+                        _fileOscillationCount.TryGetValue(item.ModifiedPath, out int osc);
+                        osc++;
+                        _fileOscillationCount[item.ModifiedPath] = osc;
+                        if (osc >= 2)
+                        {
+                            TriggerStuck($"Salınımlı döngü koruması: '{item.ModifiedPath}' dosyası daha önce denenen aynı içeriğe tekrar geri döndürüldü.");
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        madeDistinctProgressThisIteration = true;
+                    }
+                }
+
+                if (writes >= 8 && _perFileWriteCounts.Count == 1)
+                {
+                    TriggerStuck($"Tek dosya döngü koruması: '{item.ModifiedPath}' tek turda {writes} kez yeniden yazıldı.");
+                    return;
+                }
+            }
+        }
+
+        if (madeDistinctProgressThisIteration)
+        {
+            _iterationsSinceLastDistinctAction = 0;
+        }
+        else
+        {
+            _iterationsSinceLastDistinctAction++;
+            if (_iterationsSinceLastDistinctAction >= 5)
+            {
+                TriggerStuck("İlerleme durdu: Son 5 araç turunda yeni bir dosya veya farklı bir okuma/yazma ilerlemesi üretilemedi.");
+            }
+        }
+    }
+
+    private static string NormalizeErrorOutputForComparison(string output)
+    {
+        // Strip millisecond timings like "(1635ms)" so identical compiler errors hash identically
+        var cleaned = System.Text.RegularExpressions.Regex.Replace(output, @"\(\d+ms\)", "(0ms)");
+        return cleaned.Trim();
+    }
+
+    private void TriggerStuck(string reason)
+    {
+        IsStuck = true;
+        StuckReason = reason;
+    }
+
+    private static string NormalizeJsonWhitespace(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "{}";
+        var sb = new StringBuilder(raw.Length);
+        bool inString = false;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            char c = raw[i];
+            if (c == '"' && (i == 0 || raw[i - 1] != '\\'))
+            {
+                inString = !inString;
+                sb.Append(c);
+            }
+            else if (inString || !char.IsWhiteSpace(c))
+            {
+                sb.Append(c);
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string ComputeShortHash(string input)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
+        return Convert.ToHexString(bytes)[..16];
+    }
+}

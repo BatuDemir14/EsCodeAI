@@ -9,7 +9,20 @@ public sealed class MultiAgentManager : IMultiAgentManager
 {
     private readonly ConcurrentDictionary<string, AgentJob> _jobs = new();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _tokens = new();
+    private readonly IAgentJobRepository? _repository;
     private readonly object _sync = new();
+
+    public MultiAgentManager(IAgentJobRepository? repository = null)
+    {
+        _repository = repository;
+        if (_repository is not null)
+        {
+            foreach (var job in _repository.LoadRecentJobs(50))
+            {
+                _jobs[job.Id] = job;
+            }
+        }
+    }
 
     public IReadOnlyList<AgentJob> GetJobs()
     {
@@ -43,6 +56,7 @@ public sealed class MultiAgentManager : IMultiAgentManager
 
         _jobs[job.Id] = job;
         _tokens[job.Id] = new CancellationTokenSource();
+        _repository?.UpsertJob(job);
         return job;
     }
 
@@ -53,6 +67,7 @@ public sealed class MultiAgentManager : IMultiAgentManager
             lock (_sync)
             {
                 mutator(job);
+                _repository?.UpsertJob(job);
             }
         }
     }
@@ -71,6 +86,7 @@ public sealed class MultiAgentManager : IMultiAgentManager
                 job.Status = AgentTaskStatus.Cancelled;
                 job.CompletedAtUtc = DateTime.UtcNow;
                 job.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Job cancelled by user.");
+                _repository?.UpsertJob(job);
             }
             return true;
         }

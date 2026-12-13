@@ -57,6 +57,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
   const [customModePrompt, setCustomModePrompt] = useState('');
   const [customModeAllowWrite, setCustomModeAllowWrite] = useState(false);
   const [customModeAllowTerm, setCustomModeAllowTerm] = useState(false);
+  const [allowlistPrefixInput, setAllowlistPrefixInput] = useState('');
 
   const updateSetting = async <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     const updated = { ...draftSettings, [key]: value };
@@ -458,14 +459,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
 
               <div className="setting-row">
                 <div>
+                  <strong>Terminal Komutu Onay Politikası (Approval Gate)</strong>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Agent veya otomatik doğrulayıcı terminalde paket kurma, derleme ve test komutu çalıştırmadan önce chat üzerinden onay alınmasını kontrol eder.
+                  </div>
+                </div>
+                <select
+                  className="select-field"
+                  value={draftSettings.terminalApprovalPolicy || 'ask'}
+                  onChange={(e) =>
+                    updateSetting(
+                      'terminalApprovalPolicy',
+                      e.target.value as 'ask' | 'auto_build' | 'auto_all'
+                    )
+                  }
+                >
+                  <option value="ask">Her Komutta Onay İste (Önerilen)</option>
+                  <option value="auto_build">Build &amp; Test Otomatik, Kurulum/Diğerleri Onaylı</option>
+                  <option value="auto_all">Tüm Güvenli Komutlara Otomatik İzin Ver</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
+                <div>
+                  <strong style={{ fontSize: 13 }}>Otomatik İzin Verilen Komut Ön Ekleri (Allowlist)</strong>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Onay politikası &ldquo;Onay İste&rdquo; modundayken bile soru sormadan doğrudan çalıştırılacak güvenilir komut ön ekleri (örn. <code>npm run build</code>, <code>dotnet test</code>).
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {(draftSettings.commandAllowlist ?? []).map((prefix) => (
+                    <span key={prefix} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <code>{prefix}</code>
+                      <X
+                        size={11}
+                        style={{ cursor: 'pointer' }}
+                        onClick={() =>
+                          updateSetting(
+                            'commandAllowlist',
+                            (draftSettings.commandAllowlist ?? []).filter((p) => p !== prefix)
+                          )
+                        }
+                      />
+                    </span>
+                  ))}
+                  <input
+                    className="input-field"
+                    style={{ width: 230, padding: '3px 8px', fontSize: 12 }}
+                    placeholder="+ Ön ek ekle (örn. npm install)..."
+                    value={allowlistPrefixInput}
+                    onChange={(e) => setAllowlistPrefixInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && allowlistPrefixInput.trim()) {
+                        const clean = allowlistPrefixInput.trim();
+                        const current = draftSettings.commandAllowlist ?? [];
+                        if (!current.includes(clean)) {
+                          updateSetting('commandAllowlist', [...current, clean]);
+                        }
+                        setAllowlistPrefixInput('');
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div>
                   <strong>Max Tool Iterations per Turn</strong>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Maximum autonomous tool-call steps per prompt.</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Initial tool-call budget (dynamically extended up to 120 while productive).</div>
                 </div>
                 <input
                   className="input-field"
                   type="number"
-                  min={1}
-                  max={25}
+                  min={4}
+                  max={40}
                   style={{ width: 80 }}
                   value={draftSettings.maxToolIterations}
                   onChange={(e) => updateSetting('maxToolIterations', Number(e.target.value))}

@@ -28,6 +28,7 @@ public static class DependencyInjection
         services.AddSingleton<IChatRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
         services.AddSingleton<IAuditRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
         services.AddSingleton<IRulesSkillsService>(sp => sp.GetRequiredService<SqliteStorageContext>());
+        services.AddSingleton<IAgentJobRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
 
         services.AddSingleton<IModePolicyService>(sp =>
         {
@@ -52,6 +53,7 @@ public static class DependencyInjection
         services.AddSingleton<IContextEngine, ContextEngine>();
         services.AddSingleton<IDiffReviewService, DiffReviewService>();
         services.AddSingleton<ITerminalService, ProcessTerminalService>();
+        services.AddSingleton<ITerminalApprovalService, TerminalApprovalService>();
         services.AddSingleton<ICodeVerificationService, WorkspaceCodeVerifier>();
         services.AddSingleton<IMultiAgentManager, MultiAgentManager>();
 
@@ -60,10 +62,12 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, ReadFileTool>();
         services.AddSingleton<IToolHandler, SearchCodeTool>();
         services.AddSingleton<IToolHandler, WriteFileTool>();
+        services.AddSingleton<IToolHandler, BatchWriteFilesTool>();
         services.AddSingleton<IToolHandler, EditFileTool>();
         services.AddSingleton<IToolHandler, RunTerminalTool>();
         services.AddSingleton<IToolHandler, GitStatusTool>();
         services.AddSingleton<IToolHandler, GitDiffTool>();
+        services.AddSingleton<IToolHandler, WebFetchTool>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
         services.AddSingleton<IAgentOrchestrator, AgentOrchestrator>();

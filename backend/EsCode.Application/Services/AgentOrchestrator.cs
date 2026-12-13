@@ -6,11 +6,14 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
+using EsCode.Domain.Models;
 
 namespace EsCode.Application.Services;
 
 public sealed class AgentOrchestrator : IAgentOrchestrator
 {
+    private const int HardMaxToolIterationsCeiling = 120;
+
     private readonly ISettingsService _settingsService;
     private readonly IModePolicyService _modePolicyService;
     private readonly ILlmClientFactory _llmClientFactory;
@@ -27,6 +30,22 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
     private static readonly Regex FallbackToolRegex = new(
         @"<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex PlanningKeywordRegex = new(
+        @"[A-Za-zÇĞİÖŞÜçğıöşü_][A-Za-z0-9ÇĞİÖŞÜçğıöşü_]{2,}",
+        RegexOptions.Compiled);
+
+    private static readonly Regex HallucinatedPlanFooterRegex = new(
+        @"(?im)^\s*(?:\*\*)?(?:Plan(?:ı|ımız)?\s+(?:saved|kaydedildi)|Plan\s+saved\s+under|Please\s+approve\s+to\s+begin|Başlamak\s+için\s+onay).*$",
+        RegexOptions.Compiled);
+
+    private static readonly Regex PrematurePauseRegex = new(
+        @"(?is)(Remaining\s+tasks\s+include|Please\s+let\s+me\s+know\s+when\s+you\s+would\s+like\s+me\s+to\s+continue|Shall\s+I\s+(?:proceed|continue)|Would\s+you\s+like\s+me\s+to\s+(?:continue|proceed)|Please\s+approve\s+to\s+(?:begin|continue|proceed)|Başlamak\s+için\s+onay\s+vermeniz|Devam\s+etmemi\s+ister\s+misiniz|onay\s+verirseniz\s+devam|sonraki\s+faza\s+geçmek\s+için\s+onay)",
+        RegexOptions.Compiled);
+
+    private static readonly Regex PlanContinuationIntentRegex = new(
+        @"(?i)\b(tamamla|uygula|devam|fazları|planı|build|implement|continue|proceed|complete\s+all|execute\s+plan)\b",
+        RegexOptions.Compiled);
 
     public AgentOrchestrator(
         ISettingsService settingsService,
@@ -64,11 +83,13 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         var stageSw = Stopwatch.StartNew();
 
         var settings = await _settingsService.GetSettingsAsync(ct);
+        var userPromptText = request.UserPrompt ?? string.Empty;
         var workspace = !string.IsNullOrWhiteSpace(request.WorkspacePath)
             ? request.WorkspacePath
             : settings.ActiveWorkspacePath;
 
         var mode = await _modePolicyService.GetModeAsync(request.ModeId, ct);
+
         var (provider, apiKey, modelId) = await ResolveProviderAndModelAsync(
             request.ProviderId ?? mode.PreferredProviderId,
             request.ModelId ?? mode.PreferredModelId,
@@ -83,7 +104,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             session = new ChatSession
             {
                 Id = string.IsNullOrWhiteSpace(request.SessionId) ? Guid.NewGuid().ToString("N") : request.SessionId,
-                Title = BuildTitle(request.UserPrompt),
+                Title = BuildTitle(userPromptText),
                 WorkspacePath = workspace,
                 ActiveModeId = mode.Id,
                 ProviderId = provider.Id,
@@ -100,29 +121,87 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             {
                 session.WorkspacePath = workspace;
             }
-            if (session.Title == "New Chat" && !string.IsNullOrWhiteSpace(request.UserPrompt))
+            if (session.Title == "New Chat" && !string.IsNullOrWhiteSpace(userPromptText))
             {
-                session.Title = BuildTitle(request.UserPrompt);
+                session.Title = BuildTitle(userPromptText);
             }
             session.UpdatedAtUtc = DateTime.UtcNow;
             await _chatRepository.CreateOrUpdateSessionAsync(session, ct);
         }
 
+        // Resolve explicit ApprovedPlanPath OR auto-resume an unfinished plan from this session when user says "Tüm fazları tamamla" / "Devam et"
+        string? approvedPlanPath = request.ApprovedPlanPath;
+        string? approvedPlanContent = request.PlanToExecute;
+
+        if (mode.Id.Equals("agent", StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrWhiteSpace(approvedPlanPath) &&
+            string.IsNullOrWhiteSpace(approvedPlanContent) &&
+            !string.IsNullOrWhiteSpace(workspace) &&
+            PlanContinuationIntentRegex.IsMatch(request.UserPrompt ?? string.Empty))
+        {
+            approvedPlanPath = await PlanExecutionService.TryFindUnfinishedSessionPlanPathAsync(session, workspace, _workspaceService, ct);
+        }
+
+        var isApprovedPlanExecution = mode.Id.Equals("agent", StringComparison.OrdinalIgnoreCase)
+                                      && (!string.IsNullOrWhiteSpace(approvedPlanPath)
+                                          || !string.IsNullOrWhiteSpace(approvedPlanContent))
+                                      && !string.IsNullOrWhiteSpace(workspace);
+
+        if (isApprovedPlanExecution && !string.IsNullOrWhiteSpace(approvedPlanPath))
+        {
+            var normalizedPlanPath = approvedPlanPath.Replace('\\', '/');
+            if (!normalizedPlanPath.StartsWith("plans/", StringComparison.OrdinalIgnoreCase) ||
+                normalizedPlanPath.Split('/').Any(segment => segment is ".." or ".") ||
+                !approvedPlanPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Approved plan must be a Markdown file inside the workspace plans/ folder.");
+            }
+            approvedPlanContent = await _workspaceService.ReadFileAsync(workspace, approvedPlanPath, ct);
+            approvedPlanPath = normalizedPlanPath;
+        }
+
         yield return new AgentStreamEvent("session", Text: session.Id);
         long setupMs = stageSw.ElapsedMilliseconds;
 
-        // Pure context build timer (isolated from settings/provider/session DB lookup)
+        // Deduplicate active editor file if it is the exact same plan file already injected as APPROVED PLAN!
+        bool activeFileIsSameAsApprovedPlan =
+            isApprovedPlanExecution &&
+            !string.IsNullOrWhiteSpace(approvedPlanPath) &&
+            !string.IsNullOrWhiteSpace(request.ActiveFilePath) &&
+            string.Equals(
+                request.ActiveFilePath.Replace('\\', '/').TrimStart('/'),
+                approvedPlanPath,
+                StringComparison.OrdinalIgnoreCase);
+
         var ctxSw = Stopwatch.StartNew();
-        int contextBudgetTokens = Math.Max(1000, (int)(availableInputBudget * 0.35));
+        if (!string.IsNullOrWhiteSpace(workspace) && Directory.Exists(workspace))
+        {
+            AiWorkspaceService.EnsureInitializedAndRefreshIndex(workspace);
+        }
+        int contextBudgetTokens = Math.Max(1000, (int)(availableInputBudget * (mode.ModeType == AgentModeType.Plan ? 0.52 : 0.35)));
         var (enrichedContext, resolvedRefs) = await _contextEngine.BuildContextAsync(
             workspace,
-            request.UserPrompt,
-            request.ActiveFilePath,
-            request.ActiveFileContent,
-            request.SelectedCode,
+            request.UserPrompt ?? string.Empty,
+            activeFileIsSameAsApprovedPlan ? null : request.ActiveFilePath,
+            activeFileIsSameAsApprovedPlan ? null : request.ActiveFileContent,
+            activeFileIsSameAsApprovedPlan ? null : request.SelectedCode,
             request.AttachedFiles,
             contextBudgetTokens,
             ct);
+
+        if (mode.ModeType == AgentModeType.Plan)
+        {
+            int remainingPlanCtxBudget = Math.Max(600, contextBudgetTokens - _contextEngine.EstimateTokens(enrichedContext));
+            var planningContext = await BuildPlanningDiscoveryContextAsync(
+                workspace,
+                userPromptText,
+                remainingPlanCtxBudget,
+                ct);
+            if (!string.IsNullOrWhiteSpace(planningContext))
+            {
+                enrichedContext = string.Join("\n\n", new[] { enrichedContext, planningContext }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            }
+        }
         ctxSw.Stop();
         long contextBuildMs = ctxSw.ElapsedMilliseconds;
 
@@ -130,7 +209,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         {
             SessionId = session.Id,
             Role = "user",
-            Content = request.UserPrompt,
+            Content = userPromptText,
             ModeId = mode.Id,
             ModelId = modelId,
             ContextReferences = resolvedRefs,
@@ -138,24 +217,53 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         };
         session.Messages.Add(userMessage);
         bool userMessagePersisted = false;
+        bool assistantMessagePersisted = false;
 
-        var systemPrompt = await BuildFullSystemPromptAsync(mode, workspace, request.UserPrompt, ct);
+        var systemPrompt = await BuildFullSystemPromptAsync(mode, workspace, userPromptText, ct);
+        if (isApprovedPlanExecution)
+        {
+            if (string.IsNullOrWhiteSpace(approvedPlanPath))
+            {
+                approvedPlanPath = $"plans/approved-plan-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..8]}.md";
+                approvedPlanContent = $"# Approved Implementation Plan\n\nStatus: In progress\n\n{PlanExecutionService.CleanHallucinatedPlanLines(approvedPlanContent ?? string.Empty)}\n";
+                await _workspaceService.WriteFileDirectAsync(workspace, approvedPlanPath, approvedPlanContent, ct);
+            }
+            else if (approvedPlanContent is not null)
+            {
+                approvedPlanContent = PlanExecutionService.SetPlanStatus(PlanExecutionService.CleanHallucinatedPlanLines(approvedPlanContent), "In progress");
+                await _workspaceService.WriteFileDirectAsync(workspace, approvedPlanPath, approvedPlanContent, ct);
+            }
+
+            systemPrompt += $"""
+
+
+APPROVED PLAN EXECUTION — USER APPROVAL ALREADY GRANTED (MANDATORY):
+- THE USER HAS ALREADY APPROVED THIS PLAN. NEVER ask for approval again, NEVER write "Başlamak için onay vermeniz yeterlidir" or "Please approve to begin", and NEVER create or edit any file inside `plans/`!
+- Immediately implement the actual application source code files described in the plan using `batch_write_files`, `write_file`, and `edit_file`.
+- Batch related file creations together with `batch_write_files` for maximum speed and efficiency.
+- Do NOT stop after Phase 1 or mid-plan asking the user to type "continue" — keep executing tool rounds until ALL phases and files in the plan are created and verified.
+- EsCode automatically updates `{approvedPlanPath}` status to Complete once all code files are written and verified.
+
+APPROVED PLAN TO IMPLEMENT ({approvedPlanPath}):
+{_contextEngine.TruncateToTokenBudget(approvedPlanContent ?? string.Empty, Math.Max(2000, (int)(availableInputBudget * 0.28)))}
+""";
+        }
+
         var mainJob = _multiAgentManager.CreateJob(
-            $"{mode.Name}: {BuildTitle(request.UserPrompt)}",
+            $"{mode.Name}: {BuildTitle(userPromptText)}",
             mode.Name,
-            request.UserPrompt,
+            userPromptText,
             mode.Id,
             modelId,
             session.Id);
         var linkedCt = _multiAgentManager.GetJobToken(mainJob.Id, ct);
         yield return new AgentStreamEvent("subagent", SubAgent: mainJob);
 
-        // Finding #7: Smart complexity & non-empty workspace gate for Multitask sub-agents
         string multitaskSynthesisContext = string.Empty;
-        if (mode.ModeType == AgentModeType.Multitask && ShouldSpawnMultitaskSubAgents(request.UserPrompt, workspace))
+        if (mode.ModeType == AgentModeType.Multitask && ShouldSpawnMultitaskSubAgents(userPromptText, workspace))
         {
             await foreach (var subEvt in RunMultitaskPhaseAsync(
-                mainJob, request.UserPrompt, workspace, provider, apiKey, modelId, settings, linkedCt))
+                mainJob, userPromptText, workspace, provider, apiKey, modelId, settings, linkedCt))
             {
                 if (subEvt.Type == "multitask_internal_summary")
                 {
@@ -175,11 +283,16 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             enrichedContext,
             multitaskSynthesisContext,
             availableInputBudget,
+            isApprovedPlanExecution,
             linkedCt);
 
-        int initialMessageCount = llmMessages.Count; // Protected prefix for KV-cache reuse
-        var permittedTools = _toolBroker.GetPermittedTools(mode, settings).ToList();
+        int initialMessageCount = llmMessages.Count;
+        var modelProfile = ModelCapabilityService.ResolveProfile(provider, modelId);
+        var permittedTools = modelProfile.SupportsTools
+            ? _toolBroker.GetPermittedTools(mode, settings).ToList()
+            : new List<LlmToolDefinition>();
         var llmClient = _llmClientFactory.CreateClient(provider.Kind);
+        var loopGuard = new ToolLoopGuard();
 
         var fullAssistantText = new StringBuilder();
         var fullReasoningText = new StringBuilder();
@@ -195,16 +308,27 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         bool retriedMissingWriteTool = false;
         bool pendingUnverifiedDiffs = false;
         int verificationFixCycles = 0;
-        const int maxVerificationFixCycles = 2;
+        const int maxVerificationFixCycles = 4;
         bool lastVerificationFailed = false;
         bool budgetExhausted = false;
+        bool stoppedByLoopGuard = false;
         bool wasCancelled = false;
+        int planNoCodeWriteAttempts = 0;
+        int prematurePauseContinuations = 0;
+        int diffsCountAtLastContinuation = 0;
+        int missingPlanDeliverableReminders = 0;
 
-        int maxIterations = Math.Clamp(settings.MaxToolIterations, 2, 25);
+        int configuredMaxIterations = Math.Clamp(settings.MaxToolIterations, 4, 40);
+        int maxIterations = isApprovedPlanExecution
+            ? Math.Max(configuredMaxIterations, 40)
+            : Math.Max(configuredMaxIterations, 18);
+        bool approvedPlanCreated = isApprovedPlanExecution && approvedPlanPath is not null;
+        string? generatedPlanPath = null;
 
+        try
+        {
         for (int iteration = 0; iteration < maxIterations; iteration++)
         {
-            // Hard input token budget guard on EVERY iteration (including iteration 1 after large read_file!)
             EnforceHardInputBudget(llmMessages, initialMessageCount, availableInputBudget);
 
             var turnContent = new StringBuilder();
@@ -258,8 +382,14 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                     if (!string.IsNullOrEmpty(chunk.ContentDelta))
                     {
                         turnContent.Append(chunk.ContentDelta);
-                        fullAssistantText.Append(chunk.ContentDelta);
-                        yield return new AgentStreamEvent("delta", Text: chunk.ContentDelta);
+                        var cleanChunk = chunk.ContentDelta
+                            .Replace("[[PLAN_COMPLETE]]", string.Empty, StringComparison.Ordinal)
+                            .Replace("[[PLAN_READY]]", string.Empty, StringComparison.Ordinal);
+                        if (cleanChunk.Length > 0)
+                        {
+                            fullAssistantText.Append(cleanChunk);
+                            yield return new AgentStreamEvent("delta", Text: cleanChunk);
+                        }
                     }
 
                     if (chunk.CompletedToolCall is not null)
@@ -284,7 +414,6 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 await enumerator.DisposeAsync();
             }
 
-            // Finding #10: Reliable token accounting with estimator fallback when a provider omits streaming usage
             int resolvedPromptTok = turnPromptTok ?? EstimateMessagesTokens(llmMessages);
             int resolvedCompTok = turnCompletionTok ?? _contextEngine.EstimateTokens(
                 turnReasoning.ToString() + turnContent.ToString() +
@@ -292,7 +421,6 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             totalPromptTokens += resolvedPromptTok;
             totalCompletionTokens += resolvedCompTok;
 
-            // Cancellation Hygiene: don't leave orphaned user message without paired assistant state
             if (wasCancelled)
             {
                 if (fullAssistantText.Length > 0 || executedTools.Count > 0)
@@ -317,6 +445,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                             DurationSeconds = Math.Max(1, (int)Math.Round(turnStopwatch.Elapsed.TotalSeconds)),
                             CreatedAtUtc = DateTime.UtcNow
                         });
+                    assistantMessagePersisted = true;
                 }
 
                 _multiAgentManager.UpdateJob(mainJob.Id, j =>
@@ -328,7 +457,6 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 yield break;
             }
 
-            // Error Hygiene: persist paired error summary rather than leaving orphaned user message
             if (streamError is not null)
             {
                 if (executedTools.Count > 0 || fullAssistantText.Length > 0)
@@ -350,6 +478,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                             DurationSeconds = Math.Max(1, (int)Math.Round(turnStopwatch.Elapsed.TotalSeconds)),
                             CreatedAtUtc = DateTime.UtcNow
                         });
+                    assistantMessagePersisted = true;
                 }
 
                 _multiAgentManager.UpdateJob(mainJob.Id, j =>
@@ -369,26 +498,108 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 turnToolCalls.AddRange(ParseFallbackToolCalls(turnContent.ToString()));
             }
 
-            // Self-correction if model dumped raw code fence in Agent/Debug mode instead of calling write_file
+            // Self-correction 1: Model dumped raw code fence in Agent/Debug mode instead of calling write_file
             if (turnToolCalls.Count == 0 &&
                 !retriedMissingWriteTool &&
                 !string.IsNullOrWhiteSpace(workspace) &&
                 mode.Permissions.HasFlag(ToolPermissionFlags.WriteFiles) &&
                 settings.AllowAgentFileWrite &&
-                executedTools.All(t => t.ToolName is not ("write_file" or "edit_file")) &&
+                createdDiffs.Count == 0 &&
                 ContainsSubstantialCodeFence(turnContent.ToString()))
             {
                 retriedMissingWriteTool = true;
                 llmMessages.Add(new LlmChatMessage("assistant", turnContent.ToString()));
                 llmMessages.Add(new LlmChatMessage(
                     "user",
-                    "SYSTEM ENFORCEMENT: You outputted code inside chat markdown instead of writing it to the project workspace! Call `write_file` (or `edit_file`) RIGHT NOW to save the complete working file(s) in the workspace, then reply with a 2-sentence confirmation."));
+                    "SYSTEM ENFORCEMENT: You outputted code inside chat markdown instead of writing it to the project workspace! Call `batch_write_files`, `write_file`, or `edit_file` RIGHT NOW to save the complete working file(s) in the workspace, then reply with a 2-sentence confirmation."));
                 continue;
             }
 
-            // Automatic Post-Generation Code Verification & Multi-Cycle Re-Verification Loop
             if (turnToolCalls.Count == 0)
             {
+                var turnText = turnContent.ToString();
+
+                // Self-correction 2: In Approved Plan Execution, model narrated or re-asked approval without writing any project code files yet!
+                if (isApprovedPlanExecution &&
+                    createdDiffs.Count == 0 &&
+                    mode.Permissions.HasFlag(ToolPermissionFlags.WriteFiles) &&
+                    settings.AllowAgentFileWrite)
+                {
+                    if (planNoCodeWriteAttempts < 2 && iteration + 1 < HardMaxToolIterationsCeiling)
+                    {
+                        planNoCodeWriteAttempts++;
+                        if (iteration + 1 >= maxIterations) maxIterations = Math.Min(HardMaxToolIterationsCeiling, maxIterations + 10);
+
+                        // Clear any mistaken "Please approve..." narration from chat buffer before continuing
+                        fullAssistantText.Clear();
+                        llmMessages.Add(new LlmChatMessage("assistant", " "));
+                        llmMessages.Add(new LlmChatMessage(
+                            "user",
+                            "EXECUTION ENFORCEMENT: THE USER HAS ALREADY APPROVED THE PLAN. Do NOT summarize the plan, do NOT ask for approval, and do NOT write to `plans/`. Immediately call `batch_write_files`, `write_file`, or `edit_file` RIGHT NOW to create the actual project source code files!"));
+                        continue;
+                    }
+                    else
+                    {
+                        budgetExhausted = true;
+                        const string noToolsNote = "\n\n> ⚠️ **Plan duraklatıldı:** Model onaylanan plan için kaynak kod dosyası yazma aracı (`write_file` / `batch_write_files`) çağırmadı.";
+                        fullAssistantText.Append(noToolsNote);
+                        yield return new AgentStreamEvent("delta", Text: noToolsNote);
+                        break;
+                    }
+                }
+
+                // Self-correction 3: Model wrote Phase 1 files and paused mid-project saying "Remaining tasks include... Please let me know when to continue"
+                if (mode.Permissions.HasFlag(ToolPermissionFlags.WriteFiles) &&
+                    settings.AllowAgentFileWrite &&
+                    createdDiffs.Count > diffsCountAtLastContinuation &&
+                    prematurePauseContinuations < 4 &&
+                    !loopGuard.IsStuck &&
+                    !turnText.Contains("[[PLAN_COMPLETE]]", StringComparison.Ordinal) &&
+                    PrematurePauseRegex.IsMatch(turnText) &&
+                    iteration + 1 < HardMaxToolIterationsCeiling)
+                {
+                    prematurePauseContinuations++;
+                    diffsCountAtLastContinuation = createdDiffs.Count;
+                    if (iteration + 1 >= maxIterations)
+                    {
+                        maxIterations = Math.Min(HardMaxToolIterationsCeiling, maxIterations + 20);
+                    }
+
+                    llmMessages.Add(new LlmChatMessage("assistant", turnText));
+                    llmMessages.Add(new LlmChatMessage(
+                        "user",
+                        "AUTONOMOUS CONTINUATION: Do NOT stop mid-project or ask the user for permission to continue! Immediately implement all remaining phases, modules, and files right now using `batch_write_files`, `write_file`, and `edit_file` until every deliverable is complete."));
+                    continue;
+                }
+
+                // Self-correction 4: In Approved Plan Execution, verify all explicit deliverable file paths in unchecked `- [ ]` tasks exist before finishing
+                if (isApprovedPlanExecution &&
+                    !string.IsNullOrWhiteSpace(approvedPlanContent) &&
+                    mode.Permissions.HasFlag(ToolPermissionFlags.WriteFiles) &&
+                    settings.AllowAgentFileWrite &&
+                    missingPlanDeliverableReminders < 2 &&
+                    !loopGuard.IsStuck &&
+                    iteration + 1 < HardMaxToolIterationsCeiling)
+                {
+                    var missingPlannedFiles = PlanExecutionService.FindMissingPlannedDeliverables(workspace, approvedPlanContent, createdDiffs);
+                    if (missingPlannedFiles.Count > 0)
+                    {
+                        missingPlanDeliverableReminders++;
+                        if (iteration + 1 >= maxIterations)
+                        {
+                            maxIterations = Math.Min(HardMaxToolIterationsCeiling, maxIterations + 15);
+                        }
+
+                        var missingList = string.Join(", ", missingPlannedFiles.Take(12).Select(f => $"`{f}`"));
+                        llmMessages.Add(new LlmChatMessage("assistant", turnText));
+                        llmMessages.Add(new LlmChatMessage(
+                            "user",
+                            $"INCOMPLETE PLAN DELIVERABLES: The approved plan explicitly lists deliverable file(s) that have NOT been created yet: {missingList}. Immediately create all missing planned files (plus any required root manifests like `package.json` / `tsconfig.json`) using `batch_write_files` or `write_file` before finishing!"));
+                        continue;
+                    }
+                }
+
+                // Post-Generation Code Verification & Multi-Cycle Re-Verification Loop
                 if (pendingUnverifiedDiffs &&
                     createdDiffs.Count > 0 &&
                     mode.Permissions.HasFlag(ToolPermissionFlags.WriteFiles))
@@ -407,7 +618,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                     yield return new AgentStreamEvent("tool_start", Tool: verifyPending);
 
                     var verifyResult = await _codeVerificationService.VerifyChangesAsync(
-                        workspace, createdDiffs, settings, linkedCt);
+                        workspace, createdDiffs, settings, session.Id, linkedCt);
                     totalVerifyMs += verifyResult.DurationMs;
                     verificationOutcome = verifyResult.Executed
                         ? (verifyResult.Passed ? $"pass:{verifyResult.CheckerName}" : $"fail:{verifyResult.CheckerName}")
@@ -430,21 +641,74 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                     {
                         pendingUnverifiedDiffs = false;
                         lastVerificationFailed = false;
+                        if (!verifyResult.Executed && verifyResult.Summary.Contains("terminal approval", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var skippedNotice = "\n\n> ⚠️ **Derleme/Test Doğrulaması Çalıştırılmadı:** Terminal onayı verilmediği için `npm run build` / `dotnet build` atlandı. Çalıştırmadan önce lütfen terminalden `npm run build` ile doğrulayın.";
+                            fullAssistantText.Append(skippedNotice);
+                            yield return new AgentStreamEvent("delta", Text: skippedNotice);
+                        }
+                        else
+                        {
+                            // If the model ended its final turn with empty/too-short text (leaving an earlier
+                            // mid-turn phrase like "Hemen düzeltiyorum:" hanging), generate a crisp final delivery summary!
+                            if (turnText.Trim().Length < 40 && createdDiffs.Count > 0)
+                            {
+                                var fileList = string.Join(", ", createdDiffs.Select(d => $"`{d.RelativePath}`").Distinct().Take(12));
+                                llmMessages.Add(new LlmChatMessage(
+                                    "user",
+                                    $"ALL EDITS AND AUTOMATIC VERIFICATION SUCCEEDED ({verifyResult.Summary}). Modified files: {fileList}. Write a concise final delivery summary in the user's language stating: (1) what was fixed/built, (2) which build/test verification passed, and (3) how to run the project. Do NOT call any tools."));
+
+                                var summaryReq = new LlmCompletionRequest(
+                                    provider, apiKey, modelId, llmMessages, Tools: null, 0.2, 600);
+                                var summaryAdded = new StringBuilder();
+                                if (fullAssistantText.Length > 0)
+                                {
+                                    fullAssistantText.Append("\n\n");
+                                    yield return new AgentStreamEvent("delta", Text: "\n\n");
+                                }
+
+                                await foreach (var ch in llmClient.StreamChatAsync(summaryReq, linkedCt))
+                                {
+                                    if (!string.IsNullOrEmpty(ch.ContentDelta))
+                                    {
+                                        summaryAdded.Append(ch.ContentDelta);
+                                        fullAssistantText.Append(ch.ContentDelta);
+                                        yield return new AgentStreamEvent("delta", Text: ch.ContentDelta);
+                                    }
+                                }
+
+                                if (summaryAdded.Length == 0)
+                                {
+                                    var fallbackSummary = $"✅ **Tamamlandı ve Doğrulandı:** {createdDiffs.Count} dosya güncellendi ({fileList}). Doğrulama sonucu: {verifyResult.Summary}";
+                                    fullAssistantText.Append(fallbackSummary);
+                                    yield return new AgentStreamEvent("delta", Text: fallbackSummary);
+                                }
+                            }
+                            else if (verifyResult.Executed)
+                            {
+                                var verifyBadge = $"\n\n✅ **Doğrulama Geçti:** {verifyResult.Summary}";
+                                fullAssistantText.Append(verifyBadge);
+                                yield return new AgentStreamEvent("delta", Text: verifyBadge);
+                            }
+                        }
                         break;
                     }
 
                     lastVerificationFailed = true;
-                    if (verificationFixCycles < maxVerificationFixCycles && iteration + 1 < maxIterations)
+                    if (verificationFixCycles < maxVerificationFixCycles && iteration + 1 < HardMaxToolIterationsCeiling)
                     {
                         verificationFixCycles++;
-                        llmMessages.Add(new LlmChatMessage("assistant", turnContent.ToString()));
+                        if (iteration + 1 >= maxIterations)
+                        {
+                            maxIterations = Math.Min(HardMaxToolIterationsCeiling, maxIterations + 8);
+                        }
+                        llmMessages.Add(new LlmChatMessage("assistant", turnText));
                         llmMessages.Add(new LlmChatMessage(
                             "user",
-                            $"AUTOMATIC VERIFICATION FAILED (attempt {verificationFixCycles}/{maxVerificationFixCycles}, {verifyResult.CheckerName}):\n{verifyResult.Summary}\n\nFix the reported error(s) in the affected file(s) using `edit_file` or `write_file`. Your repaired changes will be re-verified automatically."));
+                            $"AUTOMATIC VERIFICATION FAILED (attempt {verificationFixCycles}/{maxVerificationFixCycles}, {verifyResult.CheckerName}):\n{verifyResult.Summary}\n\nFix the reported error(s) or missing project manifests/dependencies using `batch_write_files`, `write_file`, or `edit_file`. Your repaired changes will be re-verified automatically."));
                         continue;
                     }
 
-                    // Verification repair cycles exhausted while still failing -> report explicitly!
                     var failWarning = $"\n\n> ⚠️ **Doğrulama hatası giderilemedi ({verifyResult.CheckerName}):** Otomatik kontrol başarısız oldu. Lütfen değişiklikleri inceleyin.";
                     fullAssistantText.Append(failWarning);
                     yield return new AgentStreamEvent("delta", Text: failWarning);
@@ -458,16 +722,15 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 turnContent.ToString(),
                 ToolCalls: turnToolCalls));
 
-            // Persist user message once we know turn is actively executing tools cleanly
             if (!userMessagePersisted)
             {
                 await _chatRepository.AppendMessageAsync(userMessage, linkedCt);
                 userMessagePersisted = true;
             }
 
-            // Finding #8: Execute independent read-only tools in PARALLEL batches, mutating tools sequentially!
             var toolContext = new ToolExecutionContext(workspace, mode, settings, session.Id);
             var toolBatches = PartitionIntoExecutionBatches(turnToolCalls);
+            var iterationOutcomesForLoopGuard = new List<(string ToolName, string ArgumentsJson, bool Allowed, bool Success, string? ModifiedPath, string? ProposedSha256, string? ResultContent)>();
 
             foreach (var batch in toolBatches)
             {
@@ -482,15 +745,18 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 }
 
                 var batchSw = Stopwatch.StartNew();
-                (ToolExecutionRecord Record, PendingDiffChange? Diff)[] batchResults;
+                (ToolExecutionRecord Record, List<PendingDiffChange> Diffs)[] batchResults;
                 if (batch.Count > 1)
                 {
                     batchResults = await Task.WhenAll(
-                        batch.Select(c => ExecuteToolWithDiffCaptureAsync(c, toolContext, linkedCt)));
+                        batch.Select(c => ExecuteToolWithPlanGuardAndDiffCaptureAsync(c, toolContext, isApprovedPlanExecution, approvedPlanPath, linkedCt)));
                 }
                 else
                 {
-                    batchResults = new[] { await ExecuteToolWithDiffCaptureAsync(batch[0], toolContext, linkedCt) };
+                    batchResults = new[]
+                    {
+                        await ExecuteToolWithPlanGuardAndDiffCaptureAsync(batch[0], toolContext, isApprovedPlanExecution, approvedPlanPath, linkedCt)
+                    };
                 }
                 batchSw.Stop();
                 totalToolMs += batchSw.ElapsedMilliseconds;
@@ -498,20 +764,23 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 for (int idx = 0; idx < batch.Count; idx++)
                 {
                     var call = batch[idx];
-                    var (execRecord, createdDiff) = batchResults[idx];
+                    var (execRecord, diffsFromCall) = batchResults[idx];
                     executedTools.Add(execRecord);
 
                     _multiAgentManager.UpdateJob(mainJob.Id, j =>
                     {
                         j.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Tool {call.Name} -> {(execRecord.Success ? "OK" : "ERR")} ({execRecord.DurationMs}ms)");
-                        if (createdDiff is not null && !j.ModifiedFiles.Contains(createdDiff.RelativePath))
+                        foreach (var df in diffsFromCall)
                         {
-                            j.ModifiedFiles.Add(createdDiff.RelativePath);
+                            if (!j.ModifiedFiles.Contains(df.RelativePath))
+                            {
+                                j.ModifiedFiles.Add(df.RelativePath);
+                            }
                         }
                     });
 
                     yield return new AgentStreamEvent("tool_result", Tool: execRecord);
-                    if (createdDiff is not null)
+                    foreach (var createdDiff in diffsFromCall)
                     {
                         var existingIdx = createdDiffs.FindIndex(d => d.Id == createdDiff.Id);
                         if (existingIdx >= 0) createdDiffs[existingIdx] = createdDiff;
@@ -519,6 +788,16 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                         pendingUnverifiedDiffs = true;
                         yield return new AgentStreamEvent("diff_created", Diff: createdDiff);
                     }
+
+                    var firstDiff = diffsFromCall.FirstOrDefault();
+                    iterationOutcomesForLoopGuard.Add((
+                        call.Name,
+                        call.ArgumentsJson,
+                        execRecord.Allowed,
+                        execRecord.Success,
+                        firstDiff?.RelativePath,
+                        firstDiff?.ProposedSha256,
+                        execRecord.ResultContent));
 
                     llmMessages.Add(new LlmChatMessage(
                         "tool",
@@ -528,19 +807,37 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 }
             }
 
-            // Finding #3: Detect reaching maxIterations while model was STILL requesting tools!
+            // Evaluate Stuck / Infinite Loop Guard!
+            loopGuard.RecordIterationCalls(iterationOutcomesForLoopGuard);
+            if (loopGuard.IsStuck)
+            {
+                stoppedByLoopGuard = true;
+                var stuckBanner = $"\n\n> 🛑 **{loopGuard.StuckReason}** Yapılan değişiklikler korunarak işlem güvenli şekilde durduruldu.";
+                fullAssistantText.Append(stuckBanner);
+                yield return new AgentStreamEvent("delta", Text: stuckBanner);
+                break;
+            }
+
+            // Dynamic Productive Continuation: NEVER cut off an actively progressing Agent/Plan run at 10-18 turns!
+            // Keep extending up to HardMaxToolIterationsCeiling (120) as long as ToolLoopGuard confirms genuine forward progress.
             if (iteration == maxIterations - 1)
             {
-                budgetExhausted = true;
+                if (loopGuard.HasRecentForwardProgress && maxIterations < HardMaxToolIterationsCeiling)
+                {
+                    maxIterations = Math.Min(HardMaxToolIterationsCeiling, maxIterations + 25);
+                }
+                else
+                {
+                    budgetExhausted = true;
+                }
             }
         }
 
-        // Finding #3: If tool-iteration budget ran out mid-task, run 1 concise tool-less wrap-up turn and DO NOT mark Completed!
-        if (budgetExhausted)
+        if (budgetExhausted && !stoppedByLoopGuard)
         {
             llmMessages.Add(new LlmChatMessage(
                 "user",
-                "TOOL ITERATION BUDGET REACHED: Stop calling tools. Summarize clearly in 2-3 sentences what was completed so far and what remains if the user asks you to continue."));
+                "MAXIMUM SAFETY ROUND CEILING REACHED: Stop calling tools. Summarize concisely in 2-3 sentences what was completed and what remains."));
 
             var wrapUpReq = new LlmCompletionRequest(
                 provider, apiKey, modelId, llmMessages, Tools: null, 0.2, 768);
@@ -554,9 +851,96 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 }
             }
 
-            const string budgetNote = "\n\n> ⚠️ **Araç turu bütçesi doldu:** İşlem güvenlik/tur sınırına ulaştı. Kalan adımlar için *\"Devam et\"* yazabilirsiniz.";
+            const string budgetNote = "\n\n> ⚠️ **Maksimum güvenlik tur sınırına ulaşıldı:** Kalan adımlar için devam butonunu kullanabilirsiniz.";
             fullAssistantText.Append(budgetNote);
             yield return new AgentStreamEvent("delta", Text: budgetNote);
+        }
+
+        // Save Plan Markdown cleanly in Plan Mode (stripping any hallucinated "Plan saved under..." / "Please approve..." lines!)
+        if (mode.ModeType == AgentModeType.Plan &&
+            !budgetExhausted &&
+            !stoppedByLoopGuard &&
+            !wasCancelled &&
+            fullAssistantText.Length > 100 &&
+            !string.IsNullOrWhiteSpace(workspace))
+        {
+            generatedPlanPath = $"plans/plan-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..8]}.md";
+            var cleanedPlanBody = PlanExecutionService.CleanHallucinatedPlanLines(fullAssistantText.ToString());
+
+            var planMarkdown = $"# Implementation Plan: {BuildTitle(userPromptText)}\n\n" +
+                               $"Status: Draft - awaiting approval\n\n" +
+                               $"- Request: {userPromptText.Trim()}\n" +
+                               $"- Workspace: `{workspace}`\n" +
+                               $"- Generated: {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC\n\n---\n\n" +
+                               cleanedPlanBody +
+                               "\n\n## Execution tracking\n\n- [ ] Complete the approved tasks\n- [ ] Run the listed verification steps\n- [ ] Review the final changes\n";
+
+            await _workspaceService.WriteFileDirectAsync(workspace, generatedPlanPath, planMarkdown, linkedCt);
+            var savePlanRecord = new ToolExecutionRecord
+            {
+                CallId = "save-plan-" + Guid.NewGuid().ToString("N")[..12],
+                ToolName = "save_plan",
+                ArgumentsJson = JsonSerializer.Serialize(new { path = generatedPlanPath }),
+                Allowed = true,
+                Success = true,
+                DurationMs = 1,
+                ResultContent = $"Plan saved to `{generatedPlanPath}`."
+            };
+            executedTools.Add(savePlanRecord);
+            yield return new AgentStreamEvent("tool_start", Tool: savePlanRecord);
+            yield return new AgentStreamEvent("tool_result", Tool: savePlanRecord);
+
+            // Replace fullAssistantText with cleaned version + single authoritative plan file link!
+            fullAssistantText.Clear();
+            fullAssistantText.Append(cleanedPlanBody);
+            var savedPathNotice = $"\n\nPlan dosyası: `{generatedPlanPath}`";
+            fullAssistantText.Append(savedPathNotice);
+            yield return new AgentStreamEvent("delta", Text: savedPathNotice);
+
+            await _auditRepository.LogAsync(new AuditLogEntry
+            {
+                Category = "Planning",
+                Action = "PlanCreated",
+                ModeId = mode.Id,
+                Allowed = true,
+                Details = generatedPlanPath
+            }, linkedCt);
+        }
+
+        // Mark Approved Plan Complete ONLY when actual source files were written, all planned deliverables exist, and no loop/budget/verify failure occurred
+        if (isApprovedPlanExecution &&
+            approvedPlanCreated &&
+            createdDiffs.Count > 0 &&
+            !budgetExhausted &&
+            !stoppedByLoopGuard &&
+            !lastVerificationFailed &&
+            approvedPlanPath is not null &&
+            approvedPlanContent is not null &&
+            PlanExecutionService.FindMissingPlannedDeliverables(workspace, approvedPlanContent, createdDiffs).Count == 0)
+        {
+            var completedPlan = PlanExecutionService.SetPlanComplete(approvedPlanContent);
+            await _workspaceService.WriteFileDirectAsync(workspace, approvedPlanPath, completedPlan, linkedCt);
+            var completionRecord = new ToolExecutionRecord
+            {
+                CallId = "complete-plan-" + Guid.NewGuid().ToString("N")[..12],
+                ToolName = "update_plan",
+                ArgumentsJson = JsonSerializer.Serialize(new { path = approvedPlanPath, status = "Complete" }),
+                Allowed = true,
+                Success = true,
+                DurationMs = 1,
+                ResultContent = $"Plan marked complete: `{approvedPlanPath}`."
+            };
+            executedTools.Add(completionRecord);
+            yield return new AgentStreamEvent("tool_start", Tool: completionRecord);
+            yield return new AgentStreamEvent("tool_result", Tool: completionRecord);
+            await _auditRepository.LogAsync(new AuditLogEntry
+            {
+                Category = "Planning",
+                Action = "PlanCompleted",
+                ModeId = mode.Id,
+                Allowed = true,
+                Details = approvedPlanPath
+            }, linkedCt);
         }
 
         turnStopwatch.Stop();
@@ -564,7 +948,10 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         {
             SessionId = session.Id,
             Role = "assistant",
-            Content = fullAssistantText.ToString(),
+            Content = fullAssistantText.ToString()
+                .Replace("[[PLAN_COMPLETE]]", string.Empty, StringComparison.Ordinal)
+                .Replace("[[PLAN_READY]]", string.Empty, StringComparison.Ordinal)
+                .TrimEnd(),
             ReasoningContent = fullReasoningText.Length > 0 ? fullReasoningText.ToString() : null,
             ModeId = mode.Id,
             ModelId = modelId,
@@ -576,12 +963,13 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             CreatedAtUtc = DateTime.UtcNow
         };
 
-        userMessagePersisted = await PersistTurnPairAsync(userMessage, userMessagePersisted, assistantMsg, linkedCt);
+        userMessagePersisted = await PersistTurnPairAsync(userMessage, userMessagePersisted, assistantMsg, CancellationToken.None);
+        assistantMessagePersisted = true;
 
         var telemetryLine =
-            $"setup={setupMs}ms ctx={contextBuildMs}ms llm={totalLlmMs}ms tools={totalToolMs}ms({executedTools.Count}) verify={verificationOutcome}({totalVerifyMs}ms,cycles={verificationFixCycles}) tok={totalPromptTokens}+{totalCompletionTokens}";
+            $"setup={setupMs}ms ctx={contextBuildMs}ms llm={totalLlmMs}ms tools={totalToolMs}ms({executedTools.Count}) verify={verificationOutcome}({totalVerifyMs}ms,cycles={verificationFixCycles}) loopStuck={stoppedByLoopGuard} tok={totalPromptTokens}+{totalCompletionTokens}";
 
-        var finalJobStatus = budgetExhausted
+        var finalJobStatus = (budgetExhausted || stoppedByLoopGuard)
             ? AgentTaskStatus.Paused
             : (lastVerificationFailed ? AgentTaskStatus.WaitingForApproval : AgentTaskStatus.Completed);
 
@@ -591,19 +979,23 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             j.TotalTokens = totalPromptTokens + totalCompletionTokens;
             j.CompletedAtUtc = DateTime.UtcNow;
             j.Logs.Add($"[Telemetry] {telemetryLine}");
-            j.ResultSummary = budgetExhausted
-                ? "[Budget Reached] " + TruncateShort(assistantMsg.Content, 160)
-                : (lastVerificationFailed
-                    ? "[Verification Failed] " + TruncateShort(assistantMsg.Content, 160)
-                    : TruncateShort(assistantMsg.Content, 200));
+            j.ResultSummary = stoppedByLoopGuard
+                ? $"[Loop Stopped] {loopGuard.StuckReason}"
+                : (budgetExhausted
+                    ? "[Budget Reached] " + TruncateShort(assistantMsg.Content, 160)
+                    : (lastVerificationFailed
+                        ? "[Verification Failed] " + TruncateShort(assistantMsg.Content, 160)
+                        : TruncateShort(assistantMsg.Content, 200)));
         });
 
         await _auditRepository.LogAsync(new AuditLogEntry
         {
             Category = "Telemetry",
-            Action = budgetExhausted
-                ? "TurnBudgetReached"
-                : (lastVerificationFailed ? "TurnUnverifiedChanges" : "TurnCompleted"),
+            Action = stoppedByLoopGuard
+                ? "TurnLoopGuardStopped"
+                : (budgetExhausted
+                    ? "TurnBudgetReached"
+                    : (lastVerificationFailed ? "TurnUnverifiedChanges" : "TurnCompleted")),
             ModeId = mode.Id,
             Allowed = true,
             Details = telemetryLine
@@ -616,6 +1008,223 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             CompletionTokens: totalCompletionTokens,
             MessageId: assistantMsg.Id);
         yield return new AgentStreamEvent("done", MessageId: assistantMsg.Id);
+        }
+        finally
+        {
+            // Guarantee no orphaned user message or lost tool/diff progress if stream/tool throws or disconnects mid-turn!
+            if (userMessagePersisted && !assistantMessagePersisted)
+            {
+                try
+                {
+                    turnStopwatch.Stop();
+                    var recoveryText = fullAssistantText.Length > 0
+                        ? fullAssistantText.ToString().TrimEnd() + "\n\n*(İşlem beklenmedik şekilde kesildi; o ana kadar yapılan değişiklikler korundu.)*"
+                        : "*(İşlem beklenmedik şekilde kesildi; o ana kadar yapılan araç işlemleri ve dosya değişiklikleri aşağıda korundu.)*";
+
+                    await _chatRepository.AppendMessageAsync(new ChatMessage
+                    {
+                        SessionId = session.Id,
+                        Role = "assistant",
+                        Content = recoveryText,
+                        ReasoningContent = fullReasoningText.Length > 0 ? fullReasoningText.ToString() : null,
+                        ModeId = mode.Id,
+                        ModelId = modelId,
+                        ToolCalls = executedTools,
+                        CreatedDiffs = createdDiffs,
+                        PromptTokens = totalPromptTokens,
+                        CompletionTokens = totalCompletionTokens,
+                        DurationSeconds = Math.Max(1, (int)Math.Round(turnStopwatch.Elapsed.TotalSeconds)),
+                        CreatedAtUtc = DateTime.UtcNow
+                    }, CancellationToken.None);
+                }
+                catch
+                {
+                    // Never mask original exception inside finally
+                }
+            }
+        }
+    }
+
+    private async Task<string?> TryFindUnfinishedSessionPlanPathAsync(
+        ChatSession session,
+        string workspace,
+        CancellationToken ct)
+    {
+        for (int i = session.Messages.Count - 1; i >= 0; i--)
+        {
+            var msg = session.Messages[i];
+            if (msg.ToolCalls is null) continue;
+
+            foreach (var tc in msg.ToolCalls.AsEnumerable().Reverse())
+            {
+                if (tc.ToolName is not ("save_plan" or "update_plan") || !tc.Success) continue;
+                try
+                {
+                    using var doc = JsonDocument.Parse(tc.ArgumentsJson);
+                    if (doc.RootElement.TryGetProperty("path", out var pProp) && pProp.ValueKind == JsonValueKind.String)
+                    {
+                        var candidate = pProp.GetString()?.Replace('\\', '/');
+                        if (!string.IsNullOrWhiteSpace(candidate) && candidate.StartsWith("plans/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var content = await _workspaceService.ReadFileAsync(workspace, candidate, ct);
+                            if (!Regex.IsMatch(content, @"(?im)^Status:\s*Complete\b"))
+                            {
+                                return candidate;
+                            }
+                            return null;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore missing/deleted plan file
+                }
+            }
+        }
+        return null;
+    }
+
+    private async Task<(ToolExecutionRecord Record, List<PendingDiffChange> Diffs)> ExecuteToolWithPlanGuardAndDiffCaptureAsync(
+        LlmToolCall call,
+        ToolExecutionContext context,
+        bool isApprovedPlanExecution,
+        string? approvedPlanPath,
+        CancellationToken ct)
+    {
+        if (!ModelCapabilityService.TryValidateToolArgumentsJson(call.ArgumentsJson, out var jsonError))
+        {
+            return (new ToolExecutionRecord
+            {
+                CallId = call.Id,
+                ToolName = call.Name,
+                ArgumentsJson = call.ArgumentsJson,
+                Allowed = false,
+                Success = false,
+                DurationMs = 1,
+                ResultContent = $"Invalid tool arguments for '{call.Name}': {jsonError} Re-send valid JSON object arguments."
+            }, new List<PendingDiffChange>());
+        }
+
+        // Hard Write-Guard: Prevent Agent from creating another plan file under `plans/` during Approved Plan Execution!
+        if (isApprovedPlanExecution &&
+            call.Name.Equals("write_file", StringComparison.OrdinalIgnoreCase) ||
+            (isApprovedPlanExecution && call.Name.Equals("edit_file", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (TargetsPlansFolder(call.ArgumentsJson))
+            {
+                return (new ToolExecutionRecord
+                {
+                    CallId = call.Id,
+                    ToolName = call.Name,
+                    ArgumentsJson = call.ArgumentsJson,
+                    Allowed = false,
+                    Success = false,
+                    DurationMs = 1,
+                    ResultContent = $"Plan Guard Blocked: The plan is ALREADY saved and approved at '{approvedPlanPath}'. Do NOT create or edit files inside 'plans/'! Immediately write the actual application source code files (e.g. package.json, src/..., etc.)!"
+                }, new List<PendingDiffChange>());
+            }
+        }
+        else if (isApprovedPlanExecution && call.Name.Equals("batch_write_files", StringComparison.OrdinalIgnoreCase))
+        {
+            if (AllBatchFilesTargetPlansFolder(call.ArgumentsJson))
+            {
+                return (new ToolExecutionRecord
+                {
+                    CallId = call.Id,
+                    ToolName = call.Name,
+                    ArgumentsJson = call.ArgumentsJson,
+                    Allowed = false,
+                    Success = false,
+                    DurationMs = 1,
+                    ResultContent = $"Plan Guard Blocked: Do NOT write plan files under 'plans/'! The plan at '{approvedPlanPath}' is ALREADY approved — write actual project source files now!"
+                }, new List<PendingDiffChange>());
+            }
+        }
+
+        var record = await _toolBroker.ExecuteToolAsync(call, context, ct);
+        var diffs = new List<PendingDiffChange>();
+
+        if (record.ResultContent.Contains("\"__diffs\":", StringComparison.Ordinal) ||
+            record.ResultContent.Contains("\"__diff\":", StringComparison.Ordinal))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(record.ResultContent);
+                if (doc.RootElement.TryGetProperty("__diffs", out var diffsElem) && diffsElem.ValueKind == JsonValueKind.Array)
+                {
+                    var parsedList = JsonSerializer.Deserialize<List<PendingDiffChange>>(diffsElem.GetRawText());
+                    if (parsedList is not null) diffs.AddRange(parsedList);
+                }
+                else if (doc.RootElement.TryGetProperty("__diff", out var diffElem))
+                {
+                    var single = JsonSerializer.Deserialize<PendingDiffChange>(diffElem.GetRawText());
+                    if (single is not null) diffs.Add(single);
+                }
+
+                if (doc.RootElement.TryGetProperty("message", out var msgElem))
+                {
+                    record.ResultContent = msgElem.GetString() ?? record.ResultContent;
+                }
+            }
+            catch
+            {
+                // Keep raw tool output
+            }
+        }
+
+        return (record, diffs);
+    }
+
+    private static bool TargetsPlansFolder(string argumentsJson)
+    {
+        if (string.IsNullOrWhiteSpace(argumentsJson)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(argumentsJson);
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Name is "path" or "file_path" or "filePath" or "filename" or "file" &&
+                    prop.Value.ValueKind == JsonValueKind.String)
+                {
+                    var p = (prop.Value.GetString() ?? string.Empty).Replace('\\', '/').TrimStart('.', '/');
+                    if (p.StartsWith("plans/", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool AllBatchFilesTargetPlansFolder(string argumentsJson)
+    {
+        if (string.IsNullOrWhiteSpace(argumentsJson)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(argumentsJson);
+            if (!doc.RootElement.TryGetProperty("files", out var arr) || arr.ValueKind != JsonValueKind.Array)
+                return false;
+
+            int total = 0, inPlans = 0;
+            foreach (var item in arr.EnumerateArray())
+            {
+                total++;
+                if (TargetsPlansFolder(item.GetRawText())) inPlans++;
+            }
+            return total > 0 && total == inPlans;
+        }
+        catch { }
+        return false;
+    }
+
+    private static string CleanHallucinatedPlanLines(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var cleaned = raw
+            .Replace("[[PLAN_READY]]", string.Empty, StringComparison.Ordinal)
+            .Replace("[[PLAN_COMPLETE]]", string.Empty, StringComparison.Ordinal);
+        cleaned = HallucinatedPlanFooterRegex.Replace(cleaned, string.Empty);
+        return cleaned.Trim();
     }
 
     private List<List<LlmToolCall>> PartitionIntoExecutionBatches(List<LlmToolCall> calls)
@@ -664,7 +1273,6 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
 
         int score = 0;
 
-        // Signal 1: Multi-layer / architectural scope keywords
         string[] archKeywords =
         {
             "backend", "frontend", "api", "database", "sqlite", "test", "unit test", "refactor",
@@ -675,14 +1283,12 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         else if (matchedScopes >= 2) score += 2;
         else if (matchedScopes == 1) score += 1;
 
-        // Signal 2: Multi-step / multi-deliverable structure (numbered items, bullets, conjunctions)
         if (Regex.IsMatch(clean, @"(\b1\.|\b2\.|\n-\s|\n\*\s)"))
             score += 2;
         if (Regex.IsMatch(clean, @"\b(and also|hem\b.*\bhem|ayrıca|ve aynı zamanda|birlikte|parallel)\b", RegexOptions.IgnoreCase) ||
             clean.Count(c => c == ',') >= 2)
             score += 1;
 
-        // Signal 3: Multiple explicit file / extension / @mention targets
         int fileMentions = Regex.Matches(clean, @"(@\w+|\.\b(cs|ts|tsx|js|py|sql|json)\b)", RegexOptions.IgnoreCase).Count;
         if (fileMentions >= 2) score += 2;
 
@@ -916,16 +1522,13 @@ Instruction:
             : (userDesiredMaxTokens > 0 ? userDesiredMaxTokens : 4096);
         int desired = userDesiredMaxTokens > 0 ? userDesiredMaxTokens : modelCap;
 
-        // Never exceed model's supported MaxOutputTokens (`Math.Min`), and reserve at least 60% of window for input + safety margin!
         int maxWindowShareForOut = Math.Max(128, (int)(window * 0.40));
         int maxOut = Math.Min(Math.Min(desired, modelCap), maxWindowShareForOut);
         maxOut = Math.Clamp(maxOut, Math.Min(128, window / 4), Math.Max(128, window - 256));
 
-        // 12% safety margin accounts for heuristic vs real BPE tokenizer variance
         int safetyReserve = Math.Clamp((int)(window * 0.12), 128, 2048);
         int availableInput = Math.Max(256, window - maxOut - safetyReserve);
 
-        // Strict guarantee: availableInput + maxOut <= window
         if (availableInput + maxOut > window)
         {
             availableInput = Math.Max(128, window - maxOut);
@@ -953,7 +1556,6 @@ Instruction:
         int protectedPrefixCount,
         int availableInputBudget)
     {
-        // Step 1: Cap any individual oversized tool output (including on iteration 1 right after a large read_file!)
         int maxSingleToolTokens = Math.Max(400, (int)(availableInputBudget * 0.42));
         for (int i = 0; i < messages.Count; i++)
         {
@@ -968,7 +1570,6 @@ Instruction:
             }
         }
 
-        // Step 2: Compact older consumed tool outputs while keeping initial KV-cache prefix untouched
         int currentTokens = EstimateMessagesTokens(messages);
         int softLimit = (int)(availableInputBudget * 0.85);
         if (currentTokens > softLimit)
@@ -987,12 +1588,9 @@ Instruction:
             }
         }
 
-        // Step 3: Final hard invariant — if total messages STILL exceed availableInputBudget (e.g. small 2k-4k context window),
-        // drop oldest prior history turns or clip the largest non-system message so we NEVER exceed model capacity!
         currentTokens = EstimateMessagesTokens(messages);
         while (currentTokens > availableInputBudget && messages.Count > 2)
         {
-            // Find earliest removable prior user/assistant message before the active turn
             int removeIdx = -1;
             for (int i = 1; i < Math.Min(protectedPrefixCount - 1, messages.Count - 1); i++)
             {
@@ -1011,7 +1609,6 @@ Instruction:
         currentTokens = EstimateMessagesTokens(messages);
         if (currentTokens > availableInputBudget && messages.Count >= 2)
         {
-            // Clip largest message proportionally to fit remaining window
             int largestIdx = 1;
             int largestLen = messages[1].Content.Length;
             for (int i = 2; i < messages.Count; i++)
@@ -1047,35 +1644,6 @@ Instruction:
             }
         }
         return sum;
-    }
-
-    private async Task<(ToolExecutionRecord Record, PendingDiffChange? Diff)> ExecuteToolWithDiffCaptureAsync(
-        LlmToolCall call,
-        ToolExecutionContext context,
-        CancellationToken ct)
-    {
-        var record = await _toolBroker.ExecuteToolAsync(call, context, ct);
-        PendingDiffChange? diff = null;
-        if (record.ResultContent.Contains("\"__diff\":", StringComparison.Ordinal))
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(record.ResultContent);
-                if (doc.RootElement.TryGetProperty("__diff", out var diffElem))
-                {
-                    diff = JsonSerializer.Deserialize<PendingDiffChange>(diffElem.GetRawText());
-                }
-                if (doc.RootElement.TryGetProperty("message", out var msgElem))
-                {
-                    record.ResultContent = msgElem.GetString() ?? record.ResultContent;
-                }
-            }
-            catch
-            {
-                // Keep raw tool output
-            }
-        }
-        return (record, diff);
     }
 
     private async Task<string> BuildFullSystemPromptAsync(
@@ -1119,6 +1687,147 @@ Instruction:
         return sb.ToString();
     }
 
+    private static string SetPlanStatus(string markdown, string status)
+    {
+        var statusPattern = new Regex("(?im)^Status:\\s*.*$");
+        if (statusPattern.IsMatch(markdown))
+        {
+            return statusPattern.Replace(markdown, $"Status: {status}", 1);
+        }
+
+        var content = markdown.TrimStart();
+        var firstLineBreak = content.IndexOf('\n');
+        return firstLineBreak >= 0
+            ? content.Insert(firstLineBreak + 1, $"\nStatus: {status}\n")
+            : $"{content}\n\nStatus: {status}\n";
+    }
+
+    private static string SetPlanComplete(string markdown)
+    {
+        var withoutOldTracking = Regex.Replace(
+            markdown,
+            @"(?ms)^## Execution tracking\s*\n.*$",
+            string.Empty).TrimEnd();
+        var checkedTasks = Regex.Replace(
+            withoutOldTracking,
+            @"(?m)^(\s*(?:[-*+]\s+|\d+[.)]\s+)\[)\s(\])",
+            "$1x$2");
+        return SetPlanStatus(checkedTasks, "Complete") +
+               "\n\n## Execution tracking\n\n- [x] Complete the approved tasks\n- [x] Run the listed verification steps\n- [x] Review the final changes\n";
+    }
+
+    private async Task<string> BuildPlanningDiscoveryContextAsync(
+        string workspace,
+        string userPrompt,
+        int maxTokens,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace) || maxTokens < 300)
+            return string.Empty;
+
+        var output = new StringBuilder();
+        int remaining = maxTokens;
+
+        void AddSection(string title, string body, int sectionCap)
+        {
+            if (remaining <= 120 || string.IsNullOrWhiteSpace(body)) return;
+            var clipped = _contextEngine.TruncateToTokenBudget(body, Math.Min(remaining, sectionCap));
+            output.AppendLine($"\n### {title}\n{clipped}");
+            remaining -= _contextEngine.EstimateTokens(clipped);
+        }
+
+        var paths = new List<string>();
+        try
+        {
+            var root = await _workspaceService.GetWorkspaceTreeAsync(workspace, ct);
+            void Collect(WorkspaceNode node)
+            {
+                if (!node.IsDirectory && !string.IsNullOrWhiteSpace(node.RelativePath)) paths.Add(node.RelativePath);
+                foreach (var child in node.Children) Collect(child);
+            }
+            Collect(root);
+
+            if (paths.Count == 0)
+            {
+                AddSection("Workspace inventory", "(Workspace is currently empty — design a clean greenfield structure)", 120);
+                return output.ToString().Trim();
+            }
+
+            var treeLines = paths.Take(140).Select(p => $"- {p}").ToList();
+            if (paths.Count > 140) treeLines.Add($"- … (+{paths.Count - 140} more files; use search_code or read_file if needed)");
+            AddSection("Workspace inventory", string.Join("\n", treeLines), Math.Min(1200, remaining));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AddSection("Workspace inventory", $"Could not enumerate tree: {ex.Message}", 200);
+        }
+
+        static int ReferencePriority(string path)
+        {
+            var name = Path.GetFileName(path);
+            if (name.Equals("AGENTS.md", StringComparison.OrdinalIgnoreCase)) return 0;
+            if (name.Equals("README.md", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (name.EndsWith(".sln", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (name.Equals("package.json", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("pyproject.toml", StringComparison.OrdinalIgnoreCase) || name.Equals("Cargo.toml", StringComparison.OrdinalIgnoreCase)) return 3;
+            return 10;
+        }
+
+        var referenceFiles = paths
+            .Where(p => ReferencePriority(p) < 10)
+            .OrderBy(ReferencePriority)
+            .ThenBy(p => p.Length)
+            .Take(4)
+            .ToList();
+
+        var stopWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "the", "and", "for", "with", "from", "that", "this", "into", "when", "where", "what", "how", "your", "project", "system", "feature",
+            "bir", "ve", "ile", "için", "olan", "olarak", "yap", "yaz", "ekle", "düzelt", "oluştur", "proje", "sistem", "özellik", "gibi"
+        };
+        var queries = PlanningKeywordRegex.Matches(userPrompt ?? string.Empty)
+            .Select(m => m.Value)
+            .Where(x => x.Length >= 4 && !stopWords.Contains(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(6)
+            .ToArray();
+
+        if (queries.Length > 0 && remaining > 400)
+        {
+            try
+            {
+                var hits = await _workspaceService.SearchManyInWorkspaceAsync(workspace, queries, maxResults: 18, ct);
+                var targetedPaths = hits.Select(h => h.RelativePath).Distinct(StringComparer.OrdinalIgnoreCase).Take(4);
+                referenceFiles.AddRange(targetedPaths);
+            }
+            catch
+            {
+                // Non-fatal
+            }
+        }
+
+        int fileBudget = Math.Min(2600, remaining);
+        foreach (var path in referenceFiles.Distinct(StringComparer.OrdinalIgnoreCase).Take(6))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (fileBudget <= 200) break;
+            try
+            {
+                var content = await _workspaceService.ReadFileAsync(workspace, path, ct);
+                int perFileBudget = Math.Min(750, Math.Max(220, fileBudget / 3));
+                var clipped = _contextEngine.TruncateToTokenBudget(content, perFileBudget);
+                AddSection($"Reference file: {path}", clipped, perFileBudget);
+                fileBudget -= _contextEngine.EstimateTokens(clipped);
+            }
+            catch
+            {
+                // Ignore oversized/missing file
+            }
+        }
+
+        return output.ToString().Trim();
+    }
+
     private async Task<List<LlmChatMessage>> BuildConversationHistoryAsync(
         ChatSession session,
         string workspace,
@@ -1126,6 +1835,7 @@ Instruction:
         string enrichedContext,
         string multitaskSynthesisContext,
         int availableInputBudget,
+        bool isApprovedPlanExecution,
         CancellationToken ct)
     {
         int usedTokens = _contextEngine.EstimateTokens(systemPrompt)
@@ -1136,10 +1846,9 @@ Instruction:
         usedTokens += _contextEngine.EstimateTokens(latestUser) + 64;
 
         int remainingBudget = Math.Max(1200, availableInputBudget - usedTokens);
-        int sessionFilesBudget = Math.Min(4500, remainingBudget / 2);
+        int sessionFilesBudget = Math.Min(4000, remainingBudget / 2);
         int chatHistoryBudget = Math.Max(800, remainingBudget - sessionFilesBudget);
 
-        // Collect all files touched in this session (oldest -> newest)
         var sessionTouchedFiles = new List<string>();
         var allPrior = session.Messages.Take(Math.Max(0, session.Messages.Count - 1)).ToList();
         foreach (var m in allPrior)
@@ -1154,7 +1863,6 @@ Instruction:
             }
         }
 
-        // Select recent history messages dynamically from newest backwards within chatHistoryBudget
         var selectedHistoryReversed = new List<LlmChatMessage>();
         int historyTokensUsed = 0;
         int omittedCount = 0;
@@ -1163,6 +1871,15 @@ Instruction:
         {
             var m = allPrior[i];
             if (m.Role is not ("user" or "assistant")) continue;
+
+            // When executing an approved plan, omit the verbose raw Plan-mode draft message from chat history
+            // because the authoritative cleaned plan Markdown is ALREADY in the system prompt (saves thousands of tokens & prevents re-planning!).
+            if (isApprovedPlanExecution && m.Role == "assistant" && string.Equals(m.ModeId, "plan", StringComparison.OrdinalIgnoreCase))
+            {
+                selectedHistoryReversed.Add(new LlmChatMessage("assistant", "[Drafted implementation plan; user approved execution.]"));
+                historyTokensUsed += 16;
+                continue;
+            }
 
             string formatted = FormatPriorMessageForContext(m);
             int msgTokens = _contextEngine.EstimateTokens(formatted) + 8;
@@ -1369,6 +2086,103 @@ Instruction:
         }
         var snippet = text.Substring(firstFence, secondFence - firstFence);
         return snippet.Count(c => c == '\n') >= 5;
+    }
+
+    private static readonly HashSet<string> KnownTechTermsNotFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "next.js", "node.js", "vue.js", "react.js", "nest.js", "nestjs.js", "express.js",
+        "socket.io", "three.js", "chart.js", "d3.js", "nuxt.js", "vite.js", "bun.js",
+        "deno.js", "angular.js", "electron.js", "tailwind.css", "asp.net", "ado.net", "ef.core"
+    };
+
+    private static readonly HashSet<string> DeliverableExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".css", ".scss", ".html",
+        ".cs", ".csproj", ".sln", ".py", ".go", ".rs", ".java", ".kt", ".vue", ".svelte",
+        ".astro", ".sql", ".prisma", ".graphql", ".yml", ".yaml", ".toml"
+    };
+
+    private static readonly Regex UncheckedPlanTaskLineRegex = new(
+        @"^\s*[-*+]\s+\[\s\]\s+(.+)$",
+        RegexOptions.Compiled | RegexOptions.Multiline);
+
+    private static readonly Regex BacktickedPathTokenRegex = new(
+        @"`([A-Za-z0-9_./\\@-]+\.[A-Za-z0-9]{1,8})`",
+        RegexOptions.Compiled);
+
+    private static List<string> FindMissingPlannedDeliverables(
+        string workspace,
+        string planMarkdown,
+        IReadOnlyList<PendingDiffChange> createdDiffs)
+    {
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(workspace) || string.IsNullOrWhiteSpace(planMarkdown))
+        {
+            return missing;
+        }
+
+        // Ignore generic boilerplate section "## Execution tracking"
+        var trackingHeadingIdx = planMarkdown.IndexOf("## Execution tracking", StringComparison.OrdinalIgnoreCase);
+        var planBody = trackingHeadingIdx >= 0 ? planMarkdown[..trackingHeadingIdx] : planMarkdown;
+
+        var diffPaths = new HashSet<string>(
+            createdDiffs.Select(d => d.RelativePath.Replace('\\', '/').TrimStart('/')),
+            StringComparer.OrdinalIgnoreCase);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (Match lineMatch in UncheckedPlanTaskLineRegex.Matches(planBody))
+        {
+            var taskText = lineMatch.Groups[1].Value;
+            foreach (Match tokenMatch in BacktickedPathTokenRegex.Matches(taskText))
+            {
+                var raw = tokenMatch.Groups[1].Value.Replace('\\', '/').Trim();
+                while (raw.StartsWith("./", StringComparison.Ordinal)) raw = raw[2..];
+                raw = raw.TrimStart('/');
+
+                if (string.IsNullOrWhiteSpace(raw) ||
+                    raw.StartsWith("plans/", StringComparison.OrdinalIgnoreCase) ||
+                    raw.StartsWith("node_modules/", StringComparison.OrdinalIgnoreCase) ||
+                    raw.StartsWith(".git/", StringComparison.OrdinalIgnoreCase) ||
+                    raw.Contains("..", StringComparison.Ordinal) ||
+                    raw.Contains(':', StringComparison.Ordinal) ||
+                    raw.IndexOfAny(['*', '?', '<', '>', '|', ' ']) >= 0 ||
+                    KnownTechTermsNotFiles.Contains(raw))
+                {
+                    continue;
+                }
+
+                var ext = Path.GetExtension(raw);
+                if (string.IsNullOrWhiteSpace(ext) || !DeliverableExtensions.Contains(ext))
+                {
+                    continue;
+                }
+
+                // Skip version numbers like `v1.0` or `18.2`
+                if (raw.All(c => char.IsDigit(c) || c is '.' or 'v' or 'V'))
+                {
+                    continue;
+                }
+
+                if (!seen.Add(raw))
+                {
+                    continue;
+                }
+
+                if (diffPaths.Contains(raw))
+                {
+                    continue;
+                }
+
+                var fullDiskPath = Path.Combine(workspace, raw.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.Exists(fullDiskPath))
+                {
+                    missing.Add(raw);
+                }
+            }
+        }
+
+        return missing;
     }
 
     private static string TruncateShort(string s, int max)

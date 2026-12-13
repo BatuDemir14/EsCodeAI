@@ -89,7 +89,15 @@ public sealed class DefaultDenyToolBroker : IToolBroker
                 ct);
 
             string payload = CapToolOutput(result.Output, maxChars: 22000);
-            if (result.CreatedDiff is not null)
+            if (result.CreatedDiffs is { Count: > 0 })
+            {
+                payload = JsonSerializer.Serialize(new
+                {
+                    message = CapToolOutput(result.Output, maxChars: 4000),
+                    __diffs = result.CreatedDiffs
+                });
+            }
+            else if (result.CreatedDiff is not null)
             {
                 payload = JsonSerializer.Serialize(new
                 {

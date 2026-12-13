@@ -48,7 +48,8 @@ public sealed record ToolExecutionResult(
     bool Allowed,
     bool Success,
     string Output,
-    PendingDiffChange? CreatedDiff = null);
+    PendingDiffChange? CreatedDiff = null,
+    List<PendingDiffChange>? CreatedDiffs = null);
 
 public sealed record ChatTurnRequest(
     string SessionId,
@@ -60,7 +61,9 @@ public sealed record ChatTurnRequest(
     string? ActiveFilePath = null,
     string? ActiveFileContent = null,
     string? SelectedCode = null,
-    List<string>? AttachedFiles = null);
+    List<string>? AttachedFiles = null,
+    string? PlanToExecute = null,
+    string? ApprovedPlanPath = null);
 
 public sealed record InlineEditRequest(
     string WorkspacePath,
@@ -77,12 +80,35 @@ public sealed record InlineEditResponse(
     string Explanation,
     string? Error = null);
 
+public sealed record PendingTerminalApprovalDto(
+    string ApprovalId,
+    string Command,
+    string WorkingDirectory,
+    string Reason);
+
+public enum VerificationStatus
+{
+    Passed = 0,
+    Failed = 1,
+    NotRun = 2,
+    NeedsApproval = 3,
+    TimedOut = 4
+}
+
+public enum TerminalApprovalDecision
+{
+    ApproveOnce = 0,
+    ApproveAndAllowAlways = 1,
+    Reject = 2
+}
+
 public sealed record AgentStreamEvent(
-    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, subagent, usage, error, done
+    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, error, done
     string? Text = null,
     ToolExecutionRecord? Tool = null,
     PendingDiffChange? Diff = null,
     AgentJob? SubAgent = null,
     int? PromptTokens = null,
     int? CompletionTokens = null,
-    string? MessageId = null);
+    string? MessageId = null,
+    PendingTerminalApprovalDto? Approval = null);

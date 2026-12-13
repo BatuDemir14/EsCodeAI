@@ -1,9 +1,25 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$backendProj = Join-Path $root "backend\EsCode.Api\EsCode.Api.csproj"
-$backendExe = Join-Path $root "backend\EsCode.Api\bin\Debug\net10.0\EsCode.Api.exe"
+$backendDir = Join-Path $root "backend"
+$backendSln = Join-Path $backendDir "EsCode.sln"
+$backendProj = Join-Path $backendDir "EsCode.Api\EsCode.Api.csproj"
+$backendExe = Join-Path $backendDir "EsCode.Api\bin\Debug\net10.0\EsCode.Api.exe"
 $desktopDir = Join-Path $root "desktop"
+$desktopNodeModules = Join-Path $desktopDir "node_modules"
+$desktopDistIndex = Join-Path $desktopDir "dist\index.html"
 $apiUrl = "http://127.0.0.1:5188"
+
+# 0. Prerequisite checks (for fresh clones on any PC)
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    Write-Host "[ERROR] .NET 10 SDK not found. Please install .NET 10 SDK from https://dotnet.microsoft.com/download" -ForegroundColor Red
+    Read-Host "Press Enter to exit"
+    exit 1
+}
+if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command npm -ErrorAction SilentlyContinue)) {
+    Write-Host "[ERROR] Node.js / npm not found. Please install Node.js 20+ from https://nodejs.org/" -ForegroundColor Red
+    Read-Host "Press Enter to exit"
+    exit 1
+}
 
 function Test-Backend {
     try {
@@ -14,6 +30,48 @@ function Test-Backend {
     }
 }
 
+# 1. Auto-build .NET backend if not built yet (fresh clone)
+if (-not (Test-Path $backendExe)) {
+    Write-Host "[Setup 1/3] Building .NET 10 Backend (first run)..." -ForegroundColor Yellow
+    Push-Location $backendDir
+    dotnet build $backendSln --nologo
+    if ($LASTEXITCODE -ne 0) {
+        Pop-Location
+        Write-Host "[ERROR] Backend build failed." -ForegroundColor Red
+        Read-Host "Press Enter to exit"
+        exit 1
+    }
+    Pop-Location
+}
+
+# 2. Auto-install Desktop npm dependencies if missing (fresh clone)
+if (-not (Test-Path $desktopNodeModules)) {
+    Write-Host "[Setup 2/3] Installing Desktop dependencies (npm install - first run)..." -ForegroundColor Yellow
+    Push-Location $desktopDir
+    npm install
+    if ($LASTEXITCODE -ne 0) {
+        Pop-Location
+        Write-Host "[ERROR] npm install failed." -ForegroundColor Red
+        Read-Host "Press Enter to exit"
+        exit 1
+    }
+    Pop-Location
+}
+
+# 3. Auto-build Desktop production bundle if missing (fresh clone)
+if (-not (Test-Path $desktopDistIndex)) {
+    Write-Host "[Setup 3/3] Building Desktop UI bundle (npm run build - first run)..." -ForegroundColor Yellow
+    Push-Location $desktopDir
+    npm run build
+    if ($LASTEXITCODE -ne 0) {
+        Pop-Location
+        Write-Host "[ERROR] Desktop build failed." -ForegroundColor Red
+        Read-Host "Press Enter to exit"
+        exit 1
+    }
+    Pop-Location
+}
+
 if (-not (Test-Backend)) {
     Write-Host "[1/2] Starting EsCode.Api (.NET 10 SOLID Backend) on $apiUrl..." -ForegroundColor Cyan
     if (Test-Path $backendExe) {
@@ -22,7 +80,7 @@ if (-not (Test-Backend)) {
         Start-Process -FilePath "dotnet" -ArgumentList "run", "--project", $backendProj, "--urls", $apiUrl -WorkingDirectory (Split-Path $backendProj) -WindowStyle Hidden
     }
 
-    for ($i = 0; $i -lt 30; $i++) {
+    for ($i = 0; $i -lt 40; $i++) {
         if (Test-Backend) { break }
         Start-Sleep -Milliseconds 400
     }

@@ -4,6 +4,7 @@ using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
 
 namespace EsCode.Tests;
 
@@ -175,7 +176,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
         }
 
         Assert.DoesNotContain(events, e => e.Type == "error");
-        Assert.Contains(events, e => e.Type == "tool_result" && e.Tool?.ToolName is "write_file" or "edit_file" && e.Tool.Success);
+        Assert.Contains(events, e => e.Type == "tool_result" && e.Tool?.ToolName is "write_file" or "edit_file" or "batch_write_files" && e.Tool.Success);
         Assert.Contains(events, e => e.Type == "tool_result" && e.Tool?.ToolName == "verify_changes");
         Assert.Contains(events, e => e.Type == "diff_created" && e.Diff != null);
         Assert.Contains(events, e => e.Type == "usage" && (e.PromptTokens ?? 0) > 0 && (e.CompletionTokens ?? 0) > 0);
@@ -381,6 +382,100 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task PlanWorkflow_SavesMarkdown_And_BuildsTheSelectedPlanFileToCompletion()
+    {
+        var workspace = Path.Combine(_tempDir, "ws_plan_workflow");
+        Directory.CreateDirectory(Path.Combine(workspace, "src"));
+        await File.WriteAllTextAsync(Path.Combine(workspace, "README.md"), "Repository overview for the Jira workflow project.");
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace, "src", "AuthService.cs"),
+            "// Authentication pattern: AuthServicePolicyMarker\npublic class AuthService { public void Search() {} }");
+
+        var services = new ServiceCollection();
+        services.AddEsCodeCore(Path.Combine(_tempDir, "plan-workflow.db"));
+        var scriptedLlm = new ScriptedMockLlmClient();
+        services.AddSingleton<ILlmClient>(scriptedLlm);
+        services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
+
+        using var sp = services.BuildServiceProvider();
+        var orchestrator = sp.GetRequiredService<IAgentOrchestrator>();
+        var jobManager = sp.GetRequiredService<IMultiAgentManager>();
+
+        scriptedLlm.EnqueueToolCall("read_file", "{\"path\":\"src/AuthService.cs\"}");
+        scriptedLlm.EnqueueText("""
+# Implementation Plan
+
+## Evidence and scope
+- Reuse the existing AuthService pattern.
+
+## Tasks
+- [ ] Add a Feature class in `src/Feature.cs`.
+- [ ] Verify the implementation.
+
+## Acceptance criteria
+- Feature.Run executes without syntax errors.
+""");
+
+        var planEvents = new List<AgentStreamEvent>();
+        await foreach (var evt in orchestrator.RunChatTurnAsync(new ChatTurnRequest(
+            "sess-plan-create",
+            "Extend AuthService workflow",
+            "plan",
+            "local-lmstudio",
+            "mock-model",
+            workspace)))
+        {
+            planEvents.Add(evt);
+        }
+
+        var savePlanRecord = Assert.Single(planEvents
+            .Where(e => e.Type == "tool_result" && e.Tool?.ToolName == "save_plan")
+            .Select(e => e.Tool!));
+        var planPath = JsonDocument.Parse(savePlanRecord.ArgumentsJson).RootElement.GetProperty("path").GetString();
+        Assert.NotNull(planPath);
+        Assert.StartsWith("plans/plan-", planPath, StringComparison.Ordinal);
+        var fullPlanPath = Path.Combine(workspace, planPath!.Replace('/', Path.DirectorySeparatorChar));
+        Assert.True(File.Exists(fullPlanPath));
+        var planMarkdown = await File.ReadAllTextAsync(fullPlanPath);
+        Assert.Contains("Status: Draft - awaiting approval", planMarkdown);
+        Assert.Contains("AuthService", planMarkdown);
+        Assert.Contains("- [ ] Add a Feature class", planMarkdown);
+        Assert.Contains(
+            "AuthServicePolicyMarker",
+            string.Join("\n", scriptedLlm.Requests[0].Messages.Select(m => m.Content)));
+
+        scriptedLlm.EnqueueToolCall("write_file", "{\"path\":\"src/Feature.cs\",\"content\":\"public class Feature { public void Run() {} }\"}");
+        scriptedLlm.EnqueueText("All tasks in the approved Markdown plan are implemented and verified. [[PLAN_COMPLETE]]");
+
+        var buildEvents = new List<AgentStreamEvent>();
+        await foreach (var evt in orchestrator.RunChatTurnAsync(new ChatTurnRequest(
+            SessionId: "sess-plan-build",
+            UserPrompt: $"Build selected plan {planPath}",
+            ModeId: "agent",
+            ProviderId: "local-lmstudio",
+            ModelId: "mock-model",
+            WorkspacePath: workspace,
+            ApprovedPlanPath: planPath)))
+        {
+            buildEvents.Add(evt);
+        }
+
+        Assert.True(File.Exists(Path.Combine(workspace, "src", "Feature.cs")));
+        Assert.Contains(
+            "Implementation Plan",
+            scriptedLlm.Requests.Last().Messages[0].Content);
+        Assert.Contains(
+            "Add a Feature class",
+            scriptedLlm.Requests.Last().Messages[0].Content);
+        var completedPlan = await File.ReadAllTextAsync(fullPlanPath);
+        Assert.Contains("Status: Complete", completedPlan);
+        Assert.Contains("- [x] Add a Feature class", completedPlan);
+        Assert.Contains("- [x] Run the listed verification steps", completedPlan);
+        Assert.Contains(buildEvents, e => e.Type == "tool_result" && e.Tool?.ToolName == "update_plan" && e.Tool.Success);
+        Assert.Equal(AgentTaskStatus.Completed, jobManager.GetJobs().First(j => j.SessionId == "sess-plan-build").Status);
+    }
+
+    [Fact]
     public async Task SearchManyInWorkspace_RunsSinglePass_And_ReadFilePaginatesLargeFiles_And_MultitaskScoresComplexity()
     {
         var wsService = _provider.GetRequiredService<IWorkspaceService>();
@@ -417,6 +512,354 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
             workspace));
     }
 
+    [Fact]
+    public async Task ToolLoopGuard_ExtendsProductiveMultiFileBuilds_And_BreaksInfiniteLoops()
+    {
+        var workspace = Path.Combine(_tempDir, "ws_loop_guard");
+        Directory.CreateDirectory(workspace);
+
+        var services = new ServiceCollection();
+        services.AddEsCodeCore(Path.Combine(_tempDir, "loop-guard.db"));
+        var scriptedLlm = new ScriptedMockLlmClient();
+        services.AddSingleton<ILlmClient>(scriptedLlm);
+        services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
+
+        using var sp = services.BuildServiceProvider();
+        var settingsSvc = sp.GetRequiredService<ISettingsService>();
+        await settingsSvc.SaveSettingsAsync(new AppSettings
+        {
+            ActiveWorkspacePath = workspace,
+            MaxToolIterations = 4 // Tiny initial ceiling — must dynamically extend while productive!
+        });
+
+        var orchestrator = sp.GetRequiredService<IAgentOrchestrator>();
+        var jobMgr = sp.GetRequiredService<IMultiAgentManager>();
+
+        // 1. Productive 10-step multi-file build MUST NOT stop at iteration 4!
+        for (int i = 1; i <= 10; i++)
+        {
+            scriptedLlm.EnqueueToolCall("write_file", $"{{\"path\":\"src/Module{i}.cs\",\"content\":\"public class Module{i} {{}}\"}}");
+        }
+        scriptedLlm.EnqueueText("Completed all 10 modules cleanly.");
+
+        var okEvents = new List<AgentStreamEvent>();
+        await foreach (var evt in orchestrator.RunChatTurnAsync(new ChatTurnRequest(
+            "sess-productive-10", "Create 10 modules", "agent", "local-lmstudio", "mock-model", workspace)))
+        {
+            okEvents.Add(evt);
+        }
+
+        Assert.True(File.Exists(Path.Combine(workspace, "src", "Module10.cs")));
+        Assert.Equal(AgentTaskStatus.Completed, jobMgr.GetJobs().First(j => j.SessionId == "sess-productive-10").Status);
+
+        // 2. Stuck infinite loop (exact same read_file call 3 times) MUST break immediately!
+        scriptedLlm.EnqueueToolCall("read_file", "{\"path\":\"src/Module1.cs\"}");
+        scriptedLlm.EnqueueToolCall("read_file", "{\"path\":\"src/Module1.cs\"}");
+        scriptedLlm.EnqueueToolCall("read_file", "{\"path\":\"src/Module1.cs\"}");
+        scriptedLlm.EnqueueToolCall("read_file", "{\"path\":\"src/Module1.cs\"}");
+
+        var loopEvents = new List<AgentStreamEvent>();
+        await foreach (var evt in orchestrator.RunChatTurnAsync(new ChatTurnRequest(
+            "sess-stuck-loop", "Inspect module", "agent", "local-lmstudio", "mock-model", workspace)))
+        {
+            loopEvents.Add(evt);
+        }
+
+        var stuckJob = jobMgr.GetJobs().First(j => j.SessionId == "sess-stuck-loop");
+        Assert.Equal(AgentTaskStatus.Paused, stuckJob.Status);
+        Assert.Contains("döngü koruması", string.Join("", loopEvents.Where(e => e.Type == "delta").Select(e => e.Text)));
+    }
+
+    [Fact]
+    public async Task ApprovedPlanExecution_BlocksWritingSecondPlan_AutoContinuesMidPhasePauses_WithoutMagicToken()
+    {
+        var workspace = Path.Combine(_tempDir, "ws_no_double_approval");
+        Directory.CreateDirectory(workspace);
+
+        var services = new ServiceCollection();
+        services.AddEsCodeCore(Path.Combine(_tempDir, "no-double-approval.db"));
+        var scriptedLlm = new ScriptedMockLlmClient();
+        services.AddSingleton<ILlmClient>(scriptedLlm);
+        services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
+
+        using var sp = services.BuildServiceProvider();
+        var orchestrator = sp.GetRequiredService<IAgentOrchestrator>();
+        var jobMgr = sp.GetRequiredService<IMultiAgentManager>();
+
+        // Step A: Plan mode response includes hallucinated "Plan saved under plans/jira_clone.md. Please approve..."
+        scriptedLlm.EnqueueText("""
+# Jira Clone Architecture Plan
+
+## Phase 1
+- [ ] Create `apps/api/main.ts`
+## Phase 2
+- [ ] Create `apps/web/page.tsx` and `apps/web/board.tsx`
+
+Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Phase 1.
+""");
+
+        var planEvts = new List<AgentStreamEvent>();
+        await foreach (var evt in orchestrator.RunChatTurnAsync(new ChatTurnRequest(
+            "sess-jira", "Design Jira app", "plan", "local-lmstudio", "mock-model", workspace)))
+        {
+            planEvts.Add(evt);
+        }
+
+        var savePlan = Assert.Single(planEvts.Where(e => e.Type == "tool_result" && e.Tool?.ToolName == "save_plan").Select(e => e.Tool!));
+        var planPath = JsonDocument.Parse(savePlan.ArgumentsJson).RootElement.GetProperty("path").GetString()!;
+        var savedMd = await File.ReadAllTextAsync(Path.Combine(workspace, planPath.Replace('/', Path.DirectorySeparatorChar)));
+        Assert.DoesNotContain("jira_clone_architecture.md", savedMd);
+        Assert.DoesNotContain("Please approve to begin Phase 1", savedMd);
+
+        // Step B: Build Plan execution:
+        // 1) Model mistakenly tries to write `plans/jira_clone_architecture.md` -> blocked by Plan Guard!
+        scriptedLlm.EnqueueToolCall("write_file", "{\"path\":\"plans/jira_clone_architecture.md\",\"content\":\"# Duplicate plan\"}");
+        // 2) Model writes Phase 1 file
+        scriptedLlm.EnqueueToolCall("write_file", "{\"path\":\"apps/api/main.ts\",\"content\":\"export function bootstrap() { return true; }\"}");
+        // 3) Model prematurely stops after Phase 1 asking user to continue!
+        scriptedLlm.EnqueueText("Phase 1 done.\nRemaining tasks include:\n1. Phase 2 Frontend.\nPlease let me know when you would like me to continue!");
+        // 4) Orchestrator auto-continues -> Model batch-writes Phase 2 files + root manifests & finishes WITHOUT [[PLAN_COMPLETE]]!
+        scriptedLlm.EnqueueToolCall("batch_write_files", "{\"files\":[{\"path\":\"package.json\",\"content\":\"{\\\"name\\\":\\\"jira-clone\\\",\\\"version\\\":\\\"1.0.0\\\"}\"},{\"path\":\"tsconfig.json\",\"content\":\"{\\\"compilerOptions\\\":{\\\"strict\\\":true}}\"},{\"path\":\"apps/web/page.tsx\",\"content\":\"export const Page = () => 1;\"},{\"path\":\"apps/web/board.tsx\",\"content\":\"export const Board = () => 2;\"}]}");
+        scriptedLlm.EnqueueText("All phases of the Jira application are now completely implemented.");
+
+        var buildEvts = new List<AgentStreamEvent>();
+        await foreach (var evt in orchestrator.RunChatTurnAsync(new ChatTurnRequest(
+            SessionId: "sess-jira",
+            UserPrompt: $"Build plan {planPath}",
+            ModeId: "agent",
+            ProviderId: "local-lmstudio",
+            ModelId: "mock-model",
+            WorkspacePath: workspace,
+            ActiveFilePath: planPath, // Even when open as active tab, must be deduplicated!
+            ApprovedPlanPath: planPath)))
+        {
+            buildEvts.Add(evt);
+        }
+
+        Assert.False(File.Exists(Path.Combine(workspace, "plans", "jira_clone_architecture.md")));
+        Assert.True(File.Exists(Path.Combine(workspace, "apps", "api", "main.ts")));
+        Assert.True(File.Exists(Path.Combine(workspace, "apps", "web", "page.tsx")));
+        Assert.True(File.Exists(Path.Combine(workspace, "apps", "web", "board.tsx")));
+
+        var updatedPlanMd = await File.ReadAllTextAsync(Path.Combine(workspace, planPath.Replace('/', Path.DirectorySeparatorChar)));
+        Assert.Contains("Status: Complete", updatedPlanMd);
+        Assert.Equal(AgentTaskStatus.Completed, jobMgr.GetJobs().First(j => j.SessionId == "sess-jira" && j.ModeId == "agent").Status);
+    }
+
+    [Fact]
+    public async Task BatchWriteFiles_ParameterAliases_And_IndentationTolerantMultiEdit_Succeed()
+    {
+        var broker = _provider.GetRequiredService<IToolBroker>();
+        var modeSvc = _provider.GetRequiredService<IModePolicyService>();
+        var workspace = Path.Combine(_tempDir, "ws_efficiency_tools");
+        Directory.CreateDirectory(workspace);
+
+        var agentMode = await modeSvc.GetModeAsync("agent");
+        var ctx = new ToolExecutionContext(workspace, agentMode, new AppSettings { ActiveWorkspacePath = workspace });
+
+        // 1. Parameter alias tolerance (`file_path` + `code` instead of `path` + `content`)
+        var aliasWrite = await broker.ExecuteToolAsync(
+            new LlmToolCall("a1", "write_file", "{\"file_path\":\"src/App.js\",\"code\":\"function greet() {\\n    const msg = 'hi';\\n    return msg;\\n}\\nfunction bye() {\\n    return 'bye';\\n}\"}"),
+            ctx);
+        Assert.True(aliasWrite.Success);
+        Assert.True(File.Exists(Path.Combine(workspace, "src", "App.js")));
+
+        // 2. Multi-hunk edit_file with different leading indentation (`  const msg` vs `    const msg`)
+        var multiEdit = await broker.ExecuteToolAsync(
+            new LlmToolCall("a2", "edit_file", "{\"path\":\"src/App.js\",\"edits\":[{\"old_str\":\"  const msg = 'hi';\\n  return msg;\",\"new_str\":\"    const msg = 'hello world';\\n    return msg;\"},{\"target\":\"return 'bye';\",\"replacement\":\"return 'goodbye';\"}]}"),
+            ctx);
+        Assert.True(multiEdit.Success);
+        var editedJs = await File.ReadAllTextAsync(Path.Combine(workspace, "src", "App.js"));
+        Assert.Contains("hello world", editedJs);
+        Assert.Contains("goodbye", editedJs);
+    }
+
+    [Fact]
+    public async Task Verifier_DetectsMissingProjectManifests_And_UndeclaredNpmDependencies_InOrphanReactProjects()
+    {
+        var verifier = _provider.GetRequiredService<ICodeVerificationService>();
+        var workspace = Path.Combine(_tempDir, "ws_orphan_nextjs");
+        Directory.CreateDirectory(workspace);
+
+        var settings = new AppSettings
+        {
+            ActiveWorkspacePath = workspace,
+            AllowAgentTerminal = false, // Pure manifest + dependency static verification
+            ApplyChangesImmediatelyWithCheckpoint = true
+        };
+
+        // 1. Orphan Next.js TSX file WITHOUT package.json or tsconfig.json MUST FAIL verification!
+        var orphanTsx = new PendingDiffChange
+        {
+            WorkspacePath = workspace,
+            RelativePath = "src/app/page.tsx",
+            ProposedContent = "import { Kanban } from 'lucide-react';\nexport default function Page() { return <div>Board</div>; }"
+        };
+
+        var res1 = await verifier.VerifyChangesAsync(workspace, new[] { orphanTsx }, settings);
+        Assert.False(res1.Passed);
+        Assert.Contains("MISSING MANIFESTS", res1.Summary);
+        Assert.Contains("package.json", res1.Summary);
+        Assert.Contains("tsconfig.json", res1.Summary);
+
+        // 2. Adding package.json + tsconfig.json WITHOUT declaring `lucide-react` MUST FAIL with MISSING NPM DEPENDENCIES!
+        var incompletePkg = new PendingDiffChange
+        {
+            WorkspacePath = workspace,
+            RelativePath = "package.json",
+            ProposedContent = "{\"name\":\"jira-ui\",\"version\":\"0.1.0\",\"dependencies\":{\"next\":\"15.0.0\",\"react\":\"19.0.0\"}}"
+        };
+        var tsConfig = new PendingDiffChange
+        {
+            WorkspacePath = workspace,
+            RelativePath = "tsconfig.json",
+            ProposedContent = "{\"compilerOptions\":{\"jsx\":\"preserve\",\"strict\":true}}"
+        };
+
+        var res2 = await verifier.VerifyChangesAsync(workspace, new[] { orphanTsx, incompletePkg, tsConfig }, settings);
+        Assert.False(res2.Passed);
+        Assert.Contains("MISSING NPM DEPENDENCIES", res2.Summary);
+        Assert.Contains("lucide-react", res2.Summary);
+
+        // 3. Declaring `lucide-react` in package.json PASSES verification!
+        var completePkg = new PendingDiffChange
+        {
+            WorkspacePath = workspace,
+            RelativePath = "package.json",
+            ProposedContent = "{\"name\":\"jira-ui\",\"version\":\"0.1.0\",\"dependencies\":{\"next\":\"15.0.0\",\"react\":\"19.0.0\",\"lucide-react\":\"0.460.0\"}}"
+        };
+
+        var res3 = await verifier.VerifyChangesAsync(workspace, new[] { orphanTsx, completePkg, tsConfig }, settings);
+        Assert.True(res3.Passed);
+    }
+
+    [Fact]
+    public async Task TerminalApprovalGate_EnforcesAskAutoBuildAutoAllPolicies_And_LiveSessionApprovalResolution()
+    {
+        var services = new ServiceCollection();
+        services.AddEsCodeCore(Path.Combine(_tempDir, "term-approval.db"));
+        using var sp = services.BuildServiceProvider();
+
+        var approvalSvc = sp.GetRequiredService<ITerminalApprovalService>();
+        var settingsSvc = sp.GetRequiredService<ISettingsService>();
+        var broker = sp.GetRequiredService<IToolBroker>();
+        var modeSvc = sp.GetRequiredService<IModePolicyService>();
+
+        var workspace = Path.Combine(_tempDir, "ws_term_approval");
+        Directory.CreateDirectory(workspace);
+        var agentMode = await modeSvc.GetModeAsync("agent");
+
+        // 1. Policy matrix verification: "ask" vs "auto_build" vs "auto_all" vs CommandAllowlist
+        var askSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "ask" };
+        Assert.False(approvalSvc.RequiresApproval("git status", askSettings)); // Read-only never needs approval
+        Assert.True(approvalSvc.RequiresApproval("npm install", askSettings));
+        Assert.True(approvalSvc.RequiresApproval("dotnet build", askSettings));
+
+        var autoBuildSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "auto_build" };
+        Assert.False(approvalSvc.RequiresApproval("dotnet build --nologo", autoBuildSettings));
+        Assert.False(approvalSvc.RequiresApproval("npm run build", autoBuildSettings));
+        Assert.True(approvalSvc.RequiresApproval("npm install", autoBuildSettings)); // Mutating install still asks!
+
+        var allowlistSettings = new AppSettings
+        {
+            ActiveWorkspacePath = workspace,
+            TerminalApprovalPolicy = "ask",
+            CommandAllowlist = new List<string> { "npm install" }
+        };
+        Assert.False(approvalSvc.RequiresApproval("npm install --no-audit", allowlistSettings));
+
+        var autoAllSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "auto_all" };
+        Assert.False(approvalSvc.RequiresApproval("npm install", autoAllSettings));
+
+        // 2. Live interactive approval flow via RunTerminalTool: Reject blocks, ApproveAndAllowAlways runs & updates settings!
+        await settingsSvc.SaveSettingsAsync(askSettings);
+        const string sessionId = "sess-live-term-1";
+
+        PendingTerminalApprovalDto? capturedPrompt = null;
+        TerminalApprovalDecision nextDecision = TerminalApprovalDecision.Reject;
+
+        using var sub = approvalSvc.RegisterSessionListener(sessionId, prompt =>
+        {
+            capturedPrompt = prompt;
+            approvalSvc.ResolveApproval(prompt.ApprovalId, nextDecision);
+        });
+
+        var rejectedCall = await broker.ExecuteToolAsync(
+            new LlmToolCall("t1", "run_terminal", "{\"command\":\"Write-Host 'install step'\"}"),
+            new ToolExecutionContext(workspace, agentMode, askSettings, sessionId));
+        Assert.NotNull(capturedPrompt);
+        Assert.False(rejectedCall.Success);
+        Assert.Contains("User declined terminal command", rejectedCall.ResultContent);
+
+        nextDecision = TerminalApprovalDecision.ApproveAndAllowAlways;
+        var approvedCall = await broker.ExecuteToolAsync(
+            new LlmToolCall("t2", "run_terminal", "{\"command\":\"Write-Host 'build verified'\"}"),
+            new ToolExecutionContext(workspace, agentMode, askSettings, sessionId));
+        Assert.True(approvedCall.Success);
+
+        var persistedSettings = await settingsSvc.GetSettingsAsync();
+        Assert.Equal("auto_all", persistedSettings.TerminalApprovalPolicy);
+    }
+
+    [Fact]
+    public async Task ApprovedPlanExecution_ChecksPlannedDeliverableFiles_And_PromptsBeforeCompletingIfMissing()
+    {
+        var workspace = Path.Combine(_tempDir, "ws_planned_deliverables");
+        Directory.CreateDirectory(Path.Combine(workspace, "plans"));
+
+        var planRelPath = "plans/plan-kanban.md";
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace, "plans", "plan-kanban.md"),
+            """
+            # Kanban Implementation Plan
+
+            Status: Draft - awaiting approval
+
+            ## Tasks
+            - [ ] Create `index.html` entry page
+            - [ ] Create `modal.js` issue detail modal script
+            """);
+
+        var services = new ServiceCollection();
+        services.AddEsCodeCore(Path.Combine(_tempDir, "deliverables.db"));
+        var scriptedLlm = new ScriptedMockLlmClient();
+        services.AddSingleton<ILlmClient>(scriptedLlm);
+        services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
+
+        using var sp = services.BuildServiceProvider();
+        var settingsSvc = sp.GetRequiredService<ISettingsService>();
+        await settingsSvc.SaveSettingsAsync(new AppSettings
+        {
+            ActiveWorkspacePath = workspace,
+            AllowAgentTerminal = false
+        });
+
+        var orchestrator = sp.GetRequiredService<IAgentOrchestrator>();
+
+        // 1. Model writes `index.html` and tries to stop while `modal.js` from `- [ ] Create modal.js` is STILL MISSING!
+        scriptedLlm.EnqueueToolCall("write_file", "{\"path\":\"index.html\",\"content\":\"<!DOCTYPE html><html><body><h1>Kanban</h1><script src='modal.js'></script></body></html>\"}");
+        scriptedLlm.EnqueueText("Kanban board is ready!");
+        // 2. Orchestrator detects missing planned deliverable `modal.js` and prompts model -> model creates `modal.js`!
+        scriptedLlm.EnqueueToolCall("write_file", "{\"path\":\"modal.js\",\"content\":\"function openIssueModal() { return true; }\"}");
+        scriptedLlm.EnqueueText("Created modal.js as well. All planned deliverables are now complete.");
+
+        await foreach (var _ in orchestrator.RunChatTurnAsync(new ChatTurnRequest(
+            SessionId: "sess-deliverables",
+            UserPrompt: "Build plan",
+            ModeId: "agent",
+            ProviderId: "local-lmstudio",
+            ModelId: "mock-model",
+            WorkspacePath: workspace,
+            ApprovedPlanPath: planRelPath)))
+        {
+        }
+
+        Assert.True(File.Exists(Path.Combine(workspace, "index.html")));
+        Assert.True(File.Exists(Path.Combine(workspace, "modal.js")));
+        var finalPlan = await File.ReadAllTextAsync(Path.Combine(workspace, "plans", "plan-kanban.md"));
+        Assert.Contains("Status: Complete", finalPlan);
+    }
+
     private sealed class SingleMockClientFactory : ILlmClientFactory
     {
         private readonly ILlmClient _client;
@@ -427,6 +870,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
     private sealed class ScriptedMockLlmClient : ILlmClient
     {
         private readonly Queue<LlmStreamChunk> _script = new();
+        public List<LlmCompletionRequest> Requests { get; } = new();
         public LlmProviderKind SupportedKind => LlmProviderKind.OpenAiCompatible;
 
         public void EnqueueToolCall(string name, string argsJson) =>
@@ -439,6 +883,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
             LlmCompletionRequest request,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
         {
+            Requests.Add(request);
             await Task.Yield();
             if (_script.TryDequeue(out var next))
             {

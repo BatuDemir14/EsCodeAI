@@ -14,6 +14,7 @@ public sealed class ChatController : ControllerBase
 {
     private readonly IAgentOrchestrator _orchestrator;
     private readonly IChatRepository _chatRepository;
+    private readonly ITerminalApprovalService _terminalApprovalService;
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -21,10 +22,14 @@ public sealed class ChatController : ControllerBase
 
     private const long MicroBatchWindowMs = 25;
 
-    public ChatController(IAgentOrchestrator orchestrator, IChatRepository chatRepository)
+    public ChatController(
+        IAgentOrchestrator orchestrator,
+        IChatRepository chatRepository,
+        ITerminalApprovalService terminalApprovalService)
     {
         _orchestrator = orchestrator;
         _chatRepository = chatRepository;
+        _terminalApprovalService = terminalApprovalService;
     }
 
     [HttpGet("sessions")]
@@ -62,11 +67,18 @@ public sealed class ChatController : ControllerBase
         Response.Headers.CacheControl = "no-cache";
         Response.Headers.Connection = "keep-alive";
 
+        var ensuredSessionId = string.IsNullOrWhiteSpace(request.SessionId)
+            ? Guid.NewGuid().ToString("N")
+            : request.SessionId;
+        request = request with { SessionId = ensuredSessionId };
+
+        using var writeLock = new SemaphoreSlim(1, 1);
         var pendingDelta = new StringBuilder();
         var pendingReasoning = new StringBuilder();
         var batchClock = Stopwatch.StartNew();
+        bool streamClosed = false;
 
-        async Task FlushPendingTextBuffersAsync(CancellationToken token)
+        async Task FlushPendingTextBuffersLockedAsync(CancellationToken token)
         {
             bool wrote = false;
             if (pendingReasoning.Length > 0)
@@ -90,49 +102,117 @@ public sealed class ChatController : ControllerBase
             }
         }
 
+        async Task EmitImmediateEventAsync(AgentStreamEvent streamEvt, CancellationToken token)
+        {
+            await writeLock.WaitAsync(token);
+            try
+            {
+                if (streamClosed) return;
+                await FlushPendingTextBuffersLockedAsync(token);
+                var evtJson = JsonSerializer.Serialize(streamEvt, JsonOpts);
+                await Response.WriteAsync($"data: {evtJson}\n\n", token);
+                await Response.Body.FlushAsync(token);
+            }
+            finally
+            {
+                writeLock.Release();
+            }
+        }
+
+        using var approvalSubscription = _terminalApprovalService.RegisterSessionListener(
+            ensuredSessionId,
+            approval =>
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await EmitImmediateEventAsync(
+                            new AgentStreamEvent("terminal_approval", Approval: approval),
+                            ct);
+                    }
+                    catch
+                    {
+                        // Ignore if HTTP response stream disconnected
+                    }
+                }, CancellationToken.None);
+            });
+
         try
         {
             await foreach (var evt in _orchestrator.RunChatTurnAsync(request, ct))
             {
                 if (evt.Type == "reasoning" && !string.IsNullOrEmpty(evt.Text))
                 {
-                    pendingReasoning.Append(evt.Text);
-                    if (batchClock.ElapsedMilliseconds >= MicroBatchWindowMs || pendingReasoning.Length >= 180)
+                    await writeLock.WaitAsync(ct);
+                    try
                     {
-                        await FlushPendingTextBuffersAsync(ct);
+                        pendingReasoning.Append(evt.Text);
+                        if (batchClock.ElapsedMilliseconds >= MicroBatchWindowMs || pendingReasoning.Length >= 180)
+                        {
+                            await FlushPendingTextBuffersLockedAsync(ct);
+                        }
+                    }
+                    finally
+                    {
+                        writeLock.Release();
                     }
                     continue;
                 }
 
                 if (evt.Type == "delta" && !string.IsNullOrEmpty(evt.Text))
                 {
-                    pendingDelta.Append(evt.Text);
-                    if (batchClock.ElapsedMilliseconds >= MicroBatchWindowMs || pendingDelta.Length >= 180)
+                    await writeLock.WaitAsync(ct);
+                    try
                     {
-                        await FlushPendingTextBuffersAsync(ct);
+                        pendingDelta.Append(evt.Text);
+                        if (batchClock.ElapsedMilliseconds >= MicroBatchWindowMs || pendingDelta.Length >= 180)
+                        {
+                            await FlushPendingTextBuffersLockedAsync(ct);
+                        }
+                    }
+                    finally
+                    {
+                        writeLock.Release();
                     }
                     continue;
                 }
 
                 // Lifecycle/state events always flush buffered text first, then send immediately
-                await FlushPendingTextBuffersAsync(ct);
-                var json = JsonSerializer.Serialize(evt, JsonOpts);
-                await Response.WriteAsync($"data: {json}\n\n", ct);
-                await Response.Body.FlushAsync(ct);
+                await EmitImmediateEventAsync(evt, ct);
             }
 
-            await FlushPendingTextBuffersAsync(ct);
+            await writeLock.WaitAsync(ct);
+            try
+            {
+                await FlushPendingTextBuffersLockedAsync(ct);
+                streamClosed = true;
+            }
+            finally
+            {
+                writeLock.Release();
+            }
         }
         catch (OperationCanceledException)
         {
             // Client cancelled stream via Stop button
+            streamClosed = true;
         }
         catch (Exception ex)
         {
-            var errEvt = new AgentStreamEvent("error", Text: ex.Message);
-            var json = JsonSerializer.Serialize(errEvt, JsonOpts);
-            await Response.WriteAsync($"data: {json}\n\n", CancellationToken.None);
-            await Response.Body.FlushAsync(CancellationToken.None);
+            await writeLock.WaitAsync(CancellationToken.None);
+            try
+            {
+                streamClosed = true;
+                var errEvt = new AgentStreamEvent("error", Text: ex.Message);
+                var json = JsonSerializer.Serialize(errEvt, JsonOpts);
+                await Response.WriteAsync($"data: {json}\n\n", CancellationToken.None);
+                await Response.Body.FlushAsync(CancellationToken.None);
+            }
+            finally
+            {
+                writeLock.Release();
+            }
         }
     }
 

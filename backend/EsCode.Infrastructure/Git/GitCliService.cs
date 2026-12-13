@@ -151,6 +151,12 @@ public sealed class GitCliService : IGitService
     public async Task<(bool Success, string Output)> PushAsync(string workspaceRoot, CancellationToken ct = default)
     {
         var res = await RunGitAsync(workspaceRoot, "push", ct);
+        if (res.ExitCode != 0 &&
+            (res.StdErr.Contains("no upstream branch", StringComparison.OrdinalIgnoreCase) ||
+             res.StdErr.Contains("set-upstream", StringComparison.OrdinalIgnoreCase)))
+        {
+            res = await RunGitAsync(workspaceRoot, "push -u origin HEAD", ct);
+        }
         return (res.ExitCode == 0, (res.StdOut + "\n" + res.StdErr).Trim());
     }
 
@@ -160,9 +166,75 @@ public sealed class GitCliService : IGitService
         return (res.ExitCode == 0, (res.StdOut + "\n" + res.StdErr).Trim());
     }
 
+    public async Task<(bool Success, string Output)> FetchAsync(string workspaceRoot, CancellationToken ct = default)
+    {
+        var res = await RunGitAsync(workspaceRoot, "fetch --all --prune", ct);
+        return (res.ExitCode == 0, (res.StdOut + "\n" + res.StdErr).Trim());
+    }
+
+    public async Task<string> GetRemoteUrlAsync(string workspaceRoot, CancellationToken ct = default)
+    {
+        var res = await RunGitAsync(workspaceRoot, "remote get-url origin", ct);
+        return res.ExitCode == 0 ? res.StdOut.Trim() : string.Empty;
+    }
+
+    public async Task<(bool Success, string Output)> SetRemoteAsync(string workspaceRoot, string remoteUrl, CancellationToken ct = default)
+    {
+        var clean = (remoteUrl ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(clean))
+            return (false, "Remote URL is required.");
+
+        var existing = await GetRemoteUrlAsync(workspaceRoot, ct);
+        var args = string.IsNullOrWhiteSpace(existing)
+            ? $"remote add origin \"{clean}\""
+            : $"remote set-url origin \"{clean}\"";
+        var res = await RunGitAsync(workspaceRoot, args, ct);
+        return (res.ExitCode == 0, res.ExitCode == 0 ? $"Remote origin set to {clean}" : (res.StdOut + "\n" + res.StdErr).Trim());
+    }
+
+    public async Task<(bool Success, string Output)> StashAsync(string workspaceRoot, string? message = null, CancellationToken ct = default)
+    {
+        var args = string.IsNullOrWhiteSpace(message)
+            ? "stash push -u"
+            : $"stash push -u -m \"{message.Trim().Replace("\"", "\\\"")}\"";
+        var res = await RunGitAsync(workspaceRoot, args, ct);
+        return (res.ExitCode == 0, (res.StdOut + "\n" + res.StdErr).Trim());
+    }
+
+    public async Task<(bool Success, string Output)> StashPopAsync(string workspaceRoot, CancellationToken ct = default)
+    {
+        var res = await RunGitAsync(workspaceRoot, "stash pop", ct);
+        return (res.ExitCode == 0, (res.StdOut + "\n" + res.StdErr).Trim());
+    }
+
     public async Task<(bool Success, string Output)> InitRepoAsync(string workspaceRoot, CancellationToken ct = default)
     {
         var res = await RunGitAsync(workspaceRoot, "init", ct);
+        return (res.ExitCode == 0, (res.StdOut + "\n" + res.StdErr).Trim());
+    }
+
+    public async Task<(bool Success, string Output)> CreateWorktreeAsync(
+        string workspaceRoot,
+        string worktreePath,
+        string branchName,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(worktreePath) || string.IsNullOrWhiteSpace(branchName))
+            return (false, "Worktree path and branch name are required.");
+
+        var res = await RunGitAsync(workspaceRoot, $"worktree add -b \"{branchName.Trim()}\" \"{worktreePath.Trim()}\"", ct);
+        return (res.ExitCode == 0, (res.StdOut + "\n" + res.StdErr).Trim());
+    }
+
+    public async Task<(bool Success, string Output)> RemoveWorktreeAsync(
+        string workspaceRoot,
+        string worktreePath,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(worktreePath))
+            return (false, "Worktree path is required.");
+
+        var res = await RunGitAsync(workspaceRoot, $"worktree remove --force \"{worktreePath.Trim()}\"", ct);
         return (res.ExitCode == 0, (res.StdOut + "\n" + res.StdErr).Trim());
     }
 

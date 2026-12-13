@@ -1,4 +1,5 @@
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Domain.Models;
@@ -17,6 +18,7 @@ public sealed class OperationsController : ControllerBase
     private readonly IRulesSkillsService _rulesSkillsService;
     private readonly IMultiAgentManager _multiAgentManager;
     private readonly IAgentOrchestrator _orchestrator;
+    private readonly ITerminalApprovalService _terminalApprovalService;
 
     public OperationsController(
         IDiffReviewService diffReviewService,
@@ -25,7 +27,8 @@ public sealed class OperationsController : ControllerBase
         ISettingsService settingsService,
         IRulesSkillsService rulesSkillsService,
         IMultiAgentManager multiAgentManager,
-        IAgentOrchestrator orchestrator)
+        IAgentOrchestrator orchestrator,
+        ITerminalApprovalService terminalApprovalService)
     {
         _diffReviewService = diffReviewService;
         _gitService = gitService;
@@ -34,6 +37,7 @@ public sealed class OperationsController : ControllerBase
         _rulesSkillsService = rulesSkillsService;
         _multiAgentManager = multiAgentManager;
         _orchestrator = orchestrator;
+        _terminalApprovalService = terminalApprovalService;
     }
 
     // Diff Review & Checkpoints
@@ -156,6 +160,42 @@ public sealed class OperationsController : ControllerBase
         return success ? Ok(new { success, output }) : BadRequest(new { error = output });
     }
 
+    [HttpPost("git/fetch")]
+    public async Task<IActionResult> Fetch([FromBody] BulkWorkspaceDto dto, CancellationToken ct)
+    {
+        var (success, output) = await _gitService.FetchAsync(dto.WorkspacePath, ct);
+        return success ? Ok(new { success, output }) : BadRequest(new { error = output });
+    }
+
+    public sealed record GitRemoteDto(string WorkspacePath, string RemoteUrl);
+
+    [HttpGet("git/remote")]
+    public async Task<IActionResult> GetRemote([FromQuery] string workspacePath, CancellationToken ct)
+        => Ok(new { remoteUrl = await _gitService.GetRemoteUrlAsync(workspacePath, ct) });
+
+    [HttpPost("git/remote")]
+    public async Task<IActionResult> SetRemote([FromBody] GitRemoteDto dto, CancellationToken ct)
+    {
+        var (success, output) = await _gitService.SetRemoteAsync(dto.WorkspacePath, dto.RemoteUrl, ct);
+        return success ? Ok(new { success, output }) : BadRequest(new { error = output });
+    }
+
+    public sealed record GitStashDto(string WorkspacePath, string? Message = null);
+
+    [HttpPost("git/stash")]
+    public async Task<IActionResult> Stash([FromBody] GitStashDto dto, CancellationToken ct)
+    {
+        var (success, output) = await _gitService.StashAsync(dto.WorkspacePath, dto.Message, ct);
+        return success ? Ok(new { success, output }) : BadRequest(new { error = output });
+    }
+
+    [HttpPost("git/stash-pop")]
+    public async Task<IActionResult> StashPop([FromBody] BulkWorkspaceDto dto, CancellationToken ct)
+    {
+        var (success, output) = await _gitService.StashPopAsync(dto.WorkspacePath, ct);
+        return success ? Ok(new { success, output }) : BadRequest(new { error = output });
+    }
+
     [HttpPost("git/init")]
     public async Task<IActionResult> Init([FromBody] BulkWorkspaceDto dto, CancellationToken ct)
     {
@@ -165,6 +205,21 @@ public sealed class OperationsController : ControllerBase
 
     // Integrated Terminal
     public sealed record TerminalRunDto(string WorkspacePath, string Command, int TimeoutSeconds = 60);
+    public sealed record TerminalApprovalDecisionDto(string Decision);
+
+    [HttpPost("terminal/approvals/{approvalId}")]
+    public IActionResult ResolveTerminalApproval(string approvalId, [FromBody] TerminalApprovalDecisionDto dto)
+    {
+        var decision = (dto.Decision ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "approve" or "approve_once" => TerminalApprovalDecision.ApproveOnce,
+            "allow_always" or "approve_always" => TerminalApprovalDecision.ApproveAndAllowAlways,
+            _ => TerminalApprovalDecision.Reject
+        };
+
+        var resolved = _terminalApprovalService.ResolveApproval(approvalId, decision);
+        return Ok(new { resolved, decision = decision.ToString() });
+    }
 
     [HttpPost("terminal/run")]
     public async Task<ActionResult<TerminalCommandResult>> RunTerminal([FromBody] TerminalRunDto dto, CancellationToken ct)
@@ -183,6 +238,81 @@ public sealed class OperationsController : ControllerBase
         catch (Exception ex)
         {
             return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpPost("terminal/stream")]
+    public async Task StreamTerminal([FromBody] TerminalRunDto dto, CancellationToken ct)
+    {
+        Response.Headers.ContentType = "text/event-stream";
+        Response.Headers.CacheControl = "no-cache";
+        Response.Headers.Connection = "keep-alive";
+
+        var settings = await _settingsService.GetSettingsAsync(ct);
+        if (_terminalService.IsDeniedCommand(dto.Command, settings))
+        {
+            var deniedJson = System.Text.Json.JsonSerializer.Serialize(new { type = "stderr", text = "Command blocked by Security Denylist." });
+            await Response.WriteAsync($"data: {deniedJson}\n\n", ct);
+            await Response.Body.FlushAsync(ct);
+            return;
+        }
+
+        var isWindows = System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows);
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = isWindows ? "powershell.exe" : "/bin/sh",
+            WorkingDirectory = string.IsNullOrWhiteSpace(dto.WorkspacePath) ? Environment.CurrentDirectory : dto.WorkspacePath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8
+        };
+        if (isWindows)
+        {
+            psi.ArgumentList.Add("-NoProfile");
+            psi.ArgumentList.Add("-NonInteractive");
+            psi.ArgumentList.Add("-Command");
+            psi.ArgumentList.Add(dto.Command);
+        }
+        else
+        {
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(dto.Command);
+        }
+
+        using var writeLock = new SemaphoreSlim(1, 1);
+        async Task SendChunkAsync(string type, string text, int? exitCode = null)
+        {
+            await writeLock.WaitAsync(CancellationToken.None);
+            try
+            {
+                var payload = System.Text.Json.JsonSerializer.Serialize(new { type, text, exitCode });
+                await Response.WriteAsync($"data: {payload}\n\n", CancellationToken.None);
+                await Response.Body.FlushAsync(CancellationToken.None);
+            }
+            catch { }
+            finally { writeLock.Release(); }
+        }
+
+        using var proc = new System.Diagnostics.Process { StartInfo = psi, EnableRaisingEvents = true };
+        proc.OutputDataReceived += (_, e) => { if (e.Data is not null) _ = SendChunkAsync("stdout", e.Data + "\n"); };
+        proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) _ = SendChunkAsync("stderr", e.Data + "\n"); };
+
+        proc.Start();
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
+
+        try
+        {
+            await proc.WaitForExitAsync(ct);
+            await SendChunkAsync("exit", string.Empty, proc.ExitCode);
+        }
+        catch (OperationCanceledException)
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { }
+            await SendChunkAsync("exit", "\n[Stopped by user (Ctrl+C)]\n", -1);
         }
     }
 

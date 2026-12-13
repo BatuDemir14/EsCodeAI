@@ -119,7 +119,7 @@ public sealed class VerificationCoordinator : IVerificationCoordinator
             }
 
             bool summaryAdded = false;
-            await foreach (var evt in LlmTurnStreamer.StreamFollowUpAsync(state, 600))
+            await foreach (var evt in _llmTurnStreamer.StreamFollowUpAsync(state, 600))
             {
                 summaryAdded = true;
                 yield return evt;

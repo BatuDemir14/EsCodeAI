@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { apiClient } from '../../services/apiClient';
 import { errorMessage, isAbortError } from '../../shared/helpers/errors';
+import { terminalLabels } from '../../shared/helpers/platform';
 import { readJson, writeJson } from '../../shared/helpers/storage';
 import { useWorkspaceStore } from '../explorer/store';
 
@@ -53,7 +54,7 @@ export function selectActiveTerminal(s: Pick<TerminalState, 'instances' | 'activ
 }
 
 export const useTerminalStore = create<TerminalState>((set, get) => ({
-  instances: [{ id: 'term-1', name: 'powershell 1', output: '', running: false }],
+  instances: [{ id: 'term-1', name: `${terminalLabels().instanceName} 1`, output: '', running: false }],
   activeTermId: 'term-1',
   cmdHistory: loadHistory(),
 
@@ -86,7 +87,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
         ...t,
         running: true,
         abortCtrl: ctrl,
-        output: t.output + `PS ${workspacePath || '.'}> ${cmd}\n`
+        output: t.output + terminalLabels().promptLine(workspacePath || '.', cmd)
       }))
     }));
 
@@ -127,7 +128,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     const nextNum = get().instances.length + 1;
     const newTerm: TerminalInstance = {
       id: `term-${Date.now()}`,
-      name: `powershell ${nextNum}`,
+      name: `${terminalLabels().instanceName} ${nextNum}`,
       output: '',
       running: false
     };

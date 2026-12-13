@@ -1,5 +1,6 @@
 import React from 'react';
 import { Check, CheckCheck, FileDiff, Play, Save, Wand2, X } from 'lucide-react';
+import { shortcutLabel } from '../../../shared/helpers/platform';
 import { useChatStore } from '../../chat/store';
 import { detectLanguage } from '../language';
 import { useEditorStore } from '../store';
@@ -92,17 +93,17 @@ export const BreadcrumbBar: React.FC<BreadcrumbBarProps> = ({
               className="btn"
               style={{ padding: '3px 8px' }}
               onClick={() => onToggleInlineBar()}
-              title="AI Inline Edit (Ctrl+K)"
-              aria-label="AI Inline Edit (Ctrl+K)"
+              title={shortcutLabel('AI Inline Edit (Ctrl+K)')}
+              aria-label={shortcutLabel('AI Inline Edit (Ctrl+K)')}
             >
-              <Wand2 size={12} color="var(--purple)" /> Inline Edit (Ctrl+K)
+              <Wand2 size={12} color="var(--purple)" /> {shortcutLabel('Inline Edit (Ctrl+K)')}
             </button>
             <button
               className="btn"
               style={{ padding: '3px 8px' }}
               onClick={() => editor.saveFile(activeFile.relativePath)}
-              title="Save File (Ctrl+S)"
-              aria-label="Save File (Ctrl+S)"
+              title={shortcutLabel('Save File (Ctrl+S)')}
+              aria-label={shortcutLabel('Save File (Ctrl+S)')}
             >
               <Save size={12} /> Save
             </button>

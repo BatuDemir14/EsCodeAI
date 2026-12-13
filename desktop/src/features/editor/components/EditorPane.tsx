@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useCallback, useState } from 'react';
 import { Sparkles } from 'lucide-react';
+import { shortcutLabel } from '../../../shared/helpers/platform';
 import { useSettingsStore } from '../../settings/store';
 import { BottomDock } from '../../terminal/components/BottomDock';
 import { useEditorStore } from '../store';
@@ -17,11 +18,11 @@ const EmptyEditor: React.FC = () => (
   <div className="empty-editor">
     <Sparkles size={36} color="var(--accent)" style={{ opacity: 0.9 }} />
     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginTop: 6 }}>
-      <span className="chip">Ctrl+P Quick Open</span>
+      <span className="chip">{shortcutLabel('Ctrl+P')} Quick Open</span>
       <span className="chip">F12 Go to Definition</span>
       <span className="chip">Shift+F12 References</span>
-      <span className="chip">Ctrl+K Inline AI Edit</span>
-      <span className="chip">Ctrl+S Save</span>
+      <span className="chip">{shortcutLabel('Ctrl+K')} Inline AI Edit</span>
+      <span className="chip">{shortcutLabel('Ctrl+S')} Save</span>
     </div>
   </div>
 );

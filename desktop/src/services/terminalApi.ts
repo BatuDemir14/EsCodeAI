@@ -1,5 +1,5 @@
 import type { TerminalCommandResult } from '../types/api';
-import { BASE_URL, requestJson } from './http';
+import { apiFetch, requestJson } from './http';
 import { readSseStream } from './sse';
 
 export interface TerminalStreamChunk {
@@ -20,9 +20,8 @@ export const terminalApi = {
     onChunk: (evt: TerminalStreamChunk) => void,
     signal?: AbortSignal
   ): Promise<void> {
-    const res = await fetch(`${BASE_URL}/terminal/stream`, {
+    const res = await apiFetch('/terminal/stream', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ workspacePath, command }),
       signal
     });

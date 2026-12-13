@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { shortcutLabel } from '../../../shared/helpers/platform';
 import type { AgentSkill } from '../../../types/api';
 import {
   buildOutgoingPrompt,
@@ -86,7 +87,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             maxHeight: COMPOSER_MAX_HEIGHT,
             resize: 'none'
           }}
-          placeholder="Ask anything, @ to mention, / for actions (Ctrl+V ile görsel yapıştır)"
+          placeholder={`Ask anything, @ to mention, / for actions (${shortcutLabel('Ctrl+V')} ile görsel yapıştır)`}
           aria-label="Agent'a mesaj yaz"
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value)}

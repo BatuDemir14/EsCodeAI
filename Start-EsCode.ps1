@@ -21,6 +21,23 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command 
     exit 1
 }
 
+# Per-launch API session token shared by the backend and the desktop app (the API rejects requests
+# without it). It travels only through the environment: never on a command line, never printed.
+if (-not $env:ESCODE_API_TOKEN) {
+    $tokenBytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($tokenBytes)
+    $env:ESCODE_API_TOKEN = -join ($tokenBytes | ForEach-Object { $_.ToString("x2") })
+}
+
+function Test-BackendAcceptsToken {
+    try {
+        $resp = Invoke-RestMethod -Uri "$apiUrl/api/health" -TimeoutSec 2 -Headers @{ Authorization = "Bearer $($env:ESCODE_API_TOKEN)" }
+        return ($resp.authorized -eq $true)
+    } catch {
+        return $false
+    }
+}
+
 function Test-Backend {
     try {
         $resp = Invoke-RestMethod -Uri "$apiUrl/api/health" -TimeoutSec 2
@@ -84,6 +101,12 @@ if (-not (Test-Backend)) {
         if (Test-Backend) { break }
         Start-Sleep -Milliseconds 400
     }
+}
+
+if (-not (Test-BackendAcceptsToken)) {
+    Write-Host "[ERROR] The backend on $apiUrl is not running or was started with a different session token. Stop any other EsCode.Api process and try again." -ForegroundColor Red
+    Read-Host "Press Enter to exit"
+    exit 1
 }
 
 Write-Host "[2/2] Launching EsCode Electron Desktop IDE..." -ForegroundColor Green

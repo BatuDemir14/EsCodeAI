@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Services;
 using EsCode.Domain.Entities;
@@ -83,36 +81,12 @@ public sealed class ProcessTerminalService : ITerminalService
             ? 8 // 8-second startup smoke-probe so foreground dev servers never hang the Agent loop!
             : Math.Clamp(timeoutSeconds, 2, 300);
 
-        bool isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-        var psi = new ProcessStartInfo
-        {
-            FileName = isWindows ? "powershell.exe" : "/bin/sh",
-            WorkingDirectory = validDir,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
+        var psi = PlatformShell.CreateStartInfo(commandLine, validDir);
 
         // Force non-interactive CI mode so CLI wizards / test runners never hang waiting for keyboard input
         psi.Environment["CI"] = "true";
         psi.Environment["npm_config_yes"] = "true";
         psi.Environment["NEXT_TELEMETRY_DISABLED"] = "1";
-
-        if (isWindows)
-        {
-            psi.ArgumentList.Add("-NoProfile");
-            psi.ArgumentList.Add("-NonInteractive");
-            psi.ArgumentList.Add("-Command");
-            psi.ArgumentList.Add(commandLine);
-        }
-        else
-        {
-            psi.ArgumentList.Add("-c");
-            psi.ArgumentList.Add(commandLine);
-        }
 
         using var proc = new Process { StartInfo = psi };
         proc.Start();

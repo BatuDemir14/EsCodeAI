@@ -4,6 +4,7 @@ import { useChatStore } from '../store';
 import { ApprovalPrompt } from './ApprovalPrompt';
 import { DiffCard } from './DiffCard';
 import { MessageContentRenderer } from './MessageContent';
+import { retryStatusText } from './retryStatusText';
 import { WorkTraceCollapsible } from './WorkTrace';
 
 /** Seconds since streaming started (at least 1), ticking once per second. */
@@ -26,6 +27,7 @@ export const LiveTurn: React.FC = () => {
   const streamingReasoning = useChatStore((s) => s.streamingReasoning);
   const streamingDiffs = useChatStore((s) => s.streamingDiffs);
   const pendingTerminalApprovals = useChatStore((s) => s.pendingTerminalApprovals);
+  const retryStatus = useChatStore((s) => s.retryStatus);
   const chat = useChatStore.getState();
   const editor = useEditorStore.getState();
   const openFile = (path: string) => void editor.openFile(path);
@@ -36,12 +38,14 @@ export const LiveTurn: React.FC = () => {
     <div className="assistant-turn">
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 11.5, color: '#aeaeb2' }}>
         <span className="live-pulse-dot" />
-        <span>
-          {streamingTools.length > 0 && !streamingText
-            ? 'Araç çalıştırılıyor…'
-            : streamingText
-              ? 'Yanıt yazılıyor…'
-              : 'Düşünüyor…'}
+        <span role="status" data-retrying={retryStatus ? 'true' : undefined}>
+          {retryStatus
+            ? retryStatusText(retryStatus)
+            : streamingTools.length > 0 && !streamingText
+              ? 'Araç çalıştırılıyor…'
+              : streamingText
+                ? 'Yanıt yazılıyor…'
+                : 'Düşünüyor…'}
         </span>
       </div>
       <WorkTraceCollapsible isLive elapsedSec={liveElapsedSec} reasoning={streamingReasoning} tools={streamingTools} />

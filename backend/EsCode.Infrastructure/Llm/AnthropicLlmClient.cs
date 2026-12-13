@@ -10,11 +10,11 @@ namespace EsCode.Infrastructure.Llm;
 
 public sealed class AnthropicLlmClient : ILlmClient
 {
-    private readonly HttpClient _httpClient;
+    private readonly LlmHttpSender _sender;
 
-    public AnthropicLlmClient(HttpClient httpClient)
+    public AnthropicLlmClient(HttpClient httpClient, LlmRetryPolicy? retryPolicy = null)
     {
-        _httpClient = httpClient;
+        _sender = new LlmHttpSender(httpClient, retryPolicy);
     }
 
     public LlmProviderKind SupportedKind => LlmProviderKind.Anthropic;
@@ -94,20 +94,33 @@ public sealed class AnthropicLlmClient : ILlmClient
             }).ToArray();
         }
 
-        using var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        var body = JsonSerializer.Serialize(payload);
+        HttpRequestMessage CreateRequest()
         {
-            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
-        };
-        httpReq.Headers.Add("x-api-key", request.ApiKeyPlaintext);
-        httpReq.Headers.Add("anthropic-version", "2023-06-01");
-
-        using var resp = await _httpClient.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!resp.IsSuccessStatusCode)
-        {
-            var err = await resp.Content.ReadAsStringAsync(ct);
-            throw new HttpRequestException($"Anthropic API Error ({(int)resp.StatusCode}): {err}");
+            var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
+            httpReq.Headers.Add("x-api-key", request.ApiKeyPlaintext);
+            httpReq.Headers.Add("anthropic-version", "2023-06-01");
+            return httpReq;
         }
 
+        HttpResponseMessage? response = null;
+        await foreach (var step in _sender.SendAsync(CreateRequest, ct))
+        {
+            if (step.Retry is not null)
+            {
+                yield return new LlmStreamChunk(Retry: step.Retry);
+            }
+            if (step.Error is not null)
+            {
+                throw step.Error;
+            }
+            response = step.Response ?? response;
+        }
+
+        using var resp = response ?? throw new InvalidOperationException("LLM request finished without a response or an error.");
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream, Encoding.UTF8);
 
@@ -119,7 +132,7 @@ public sealed class AnthropicLlmClient : ILlmClient
 
         while (!ct.IsCancellationRequested)
         {
-            var line = await reader.ReadLineAsync(ct);
+            var line = await LlmHttpSender.ReadLineAsync(reader, ct);
             if (line is null) break;
             if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
             var data = line["data:".Length..].Trim();

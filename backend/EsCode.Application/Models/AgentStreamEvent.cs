@@ -5,7 +5,7 @@ using EsCode.Domain.Models;
 namespace EsCode.Application.Models;
 
 public sealed record AgentStreamEvent(
-    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, error, done
+    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, retrying, error, done
     string? Text = null,
     ToolExecutionRecord? Tool = null,
     PendingDiffChange? Diff = null,
@@ -13,4 +13,6 @@ public sealed record AgentStreamEvent(
     int? PromptTokens = null,
     int? CompletionTokens = null,
     string? MessageId = null,
-    PendingTerminalApprovalDto? Approval = null);
+    PendingTerminalApprovalDto? Approval = null,
+    AgentErrorInfo? Error = null,
+    AgentRetryInfo? Retry = null);

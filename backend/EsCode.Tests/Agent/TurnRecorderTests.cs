@@ -1,4 +1,5 @@
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using EsCode.Application.Services.Agent;
 using EsCode.Domain.Enums;
 
@@ -56,17 +57,19 @@ public sealed class TurnRecorderTests : IDisposable
     public async Task StreamError_PersistsPartialWork_ButNothingForAnEmptyTurn()
     {
         var empty = await _host.CreateStateAsync();
-        await Recorder.RecordStreamErrorAsync(empty, "boom");
+        var error = new AgentErrorInfo("RateLimit", "Limit doldu.", "{\"error\":{\"code\":429}}");
+        await Recorder.RecordStreamErrorAsync(empty, error);
         Assert.Empty(await PersistedAsync(empty));
         Assert.Equal(AgentTaskStatus.Failed, empty.MainJob.Status);
-        Assert.Equal("boom", empty.MainJob.ResultSummary);
+        Assert.Equal("Limit doldu.", empty.MainJob.ResultSummary);
+        Assert.DoesNotContain(empty.MainJob.Logs, l => l.Contains("429"));
 
         var partial = await _host.CreateStateAsync("agent", "Do it");
         partial.FullAssistantText.Append("Started working");
-        await Recorder.RecordStreamErrorAsync(partial, "boom");
+        await Recorder.RecordStreamErrorAsync(partial, error);
 
         Assert.Equal(
-            new[] { ("user", "Do it"), ("assistant", "Started working\n\n*(Hata nedeniyle durdu: boom)*") },
+            new[] { ("user", "Do it"), ("assistant", "Started working\n\n*(Hata nedeniyle durdu: Limit doldu.)*") },
             await PersistedAsync(partial));
     }
 

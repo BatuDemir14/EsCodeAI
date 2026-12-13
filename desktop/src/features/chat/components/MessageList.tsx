@@ -5,6 +5,7 @@ import { useChatStore } from '../store';
 import { ChatWelcome } from './ChatWelcome';
 import { LiveTurn } from './LiveTurn';
 import { MessageItem } from './MessageItem';
+import { StreamErrorCard } from './StreamErrorCard';
 
 const NO_MESSAGES: ChatMessage[] = [];
 
@@ -21,12 +22,13 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
   const streamingDiffCount = useChatStore((s) => s.streamingDiffs.length);
   const approvalCount = useChatStore((s) => s.pendingTerminalApprovals.length);
   const queuedPrompts = useChatStore((s) => s.queuedPrompts);
+  const streamError = useChatStore((s) => s.streamError);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' });
-  }, [messages.length, isStreaming, streamingToolCount, streamingDiffCount, approvalCount]);
+  }, [messages.length, isStreaming, streamingToolCount, streamingDiffCount, approvalCount, streamError]);
 
   return (
     <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -48,6 +50,10 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
 
         {/* Live Streaming Turn (with macOS pulse status indicator) */}
         {isStreaming && <LiveTurn />}
+
+        {!isStreaming && streamError && (
+          <StreamErrorCard error={streamError} onRetry={() => useChatStore.getState().retryLastTurn()} />
+        )}
 
         {queuedPrompts.length > 0 && (
           <div className="work-trace-drawer" style={{ borderColor: 'rgba(234, 179, 8, 0.35)' }}>

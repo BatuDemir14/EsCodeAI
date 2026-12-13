@@ -97,11 +97,11 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                     yield break;
                 }
 
-                if (turn.StreamError is not null)
+                if (turn.Error is not null)
                 {
-                    await _turnRecorder.RecordStreamErrorAsync(state, turn.StreamError);
+                    await _turnRecorder.RecordStreamErrorAsync(state, turn.Error);
                     yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
-                    yield return new AgentStreamEvent("error", Text: turn.StreamError);
+                    yield return new AgentStreamEvent("error", Text: turn.Error.UserMessage, Error: turn.Error);
                     yield break;
                 }
 

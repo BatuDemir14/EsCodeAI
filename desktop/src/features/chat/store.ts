@@ -14,6 +14,7 @@ import {
   initialStreamState,
   reduceStreamEvent,
   resolveActiveSession,
+  toErrorInfo,
   type ChatStreamState
 } from './streamReducer';
 import type { TerminalApprovalDecision } from './types';
@@ -23,6 +24,14 @@ const PLAN_PATH_PATTERN = /^plans\/.+\.md$/i;
 /** Controller of the turn that is currently streaming (not serialisable, so kept outside the store). */
 let activeAbortController: AbortController | null = null;
 
+type TurnArgs = [
+  userPrompt: string,
+  attachedFiles: string[],
+  overrideModeId?: string,
+  planToExecute?: string,
+  approvedPlanPath?: string
+];
+
 export interface ChatState extends ChatStreamState {
   sessions: ChatSession[];
   activeSession: ChatSession | null;
@@ -30,6 +39,8 @@ export interface ChatState extends ChatStreamState {
   isStreaming: boolean;
   queuedPrompts: string[];
   externalPromptInsert: string;
+  /** Arguments of the most recent turn, so a failed turn can be sent again unchanged. */
+  lastTurn: TurnArgs | null;
 
   setSelectedModeId: (modeId: string) => void;
   /** Reveals the chat pane and hands a snippet / @reference / slash command to the composer. */
@@ -54,6 +65,9 @@ export interface ChatState extends ChatStreamState {
     planToExecute?: string,
     approvedPlanPath?: string
   ) => Promise<void>;
+  /** Re-sends the user message of the turn that failed. No-op while streaming or when nothing was sent. */
+  retryLastTurn: () => void;
+  dismissStreamError: () => void;
   /** Starts the next queued prompt; returns false when the queue is empty or a turn is running. */
   drainQueue: () => boolean;
   stopStream: () => void;
@@ -69,6 +83,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   isStreaming: false,
   queuedPrompts: [],
   externalPromptInsert: '',
+  lastTurn: null,
 
   setSelectedModeId: (selectedModeId) => set({ selectedModeId }),
   insertIntoPrompt: (text) => {
@@ -79,9 +94,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   selectSession: async (id) => {
     const full = await apiClient.getChatSession(id);
-    set({ activeSession: full, selectedModeId: full.activeModeId || 'agent' });
+    set({ activeSession: full, selectedModeId: full.activeModeId || 'agent', streamError: null });
   },
-  newSession: () => set({ activeSession: null }),
+  newSession: () => set({ activeSession: null, streamError: null }),
   deleteSession: async (id) => {
     await apiClient.deleteChatSession(id);
     const list = await apiClient.getChatSessions(useWorkspaceStore.getState().workspacePath);
@@ -104,6 +119,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     void get().executeTurn(prompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath);
   },
 
+  retryLastTurn: () => {
+    const { isStreaming, lastTurn } = get();
+    if (isStreaming || !lastTurn) return;
+    void get().executeTurn(...lastTurn);
+  },
+  dismissStreamError: () => set({ streamError: null }),
+
   drainQueue: () => {
     const { isStreaming, queuedPrompts } = get();
     if (isStreaming || queuedPrompts.length === 0) return false;
@@ -116,7 +138,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
   executeTurn: async (userPrompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath) => {
     const modeToUse = overrideModeId || get().selectedModeId;
     const sessionId = get().activeSession?.id || '';
-    set((s) => ({ ...beginStream(s, sessionId), isStreaming: true }));
+    set((s) => ({
+      ...beginStream(s, sessionId),
+      isStreaming: true,
+      lastTurn: [userPrompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath]
+    }));
 
     const controller = new AbortController();
     activeAbortController = controller;
@@ -158,9 +184,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (workspacePath) void workspace.refresh(workspacePath);
       } else if (evt.type === 'subagent' && evt.subAgent) {
         useAgentsStore.getState().upsertJob(evt.subAgent);
-      } else if (evt.type === 'error' && evt.text) {
-        showToast(`Agent Error: ${evt.text}`);
       }
+      // `error` events are rendered as a card in the chat (see StreamErrorCard), never as a raw toast.
     };
 
     try {
@@ -184,10 +209,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
       );
     } catch (err: unknown) {
       if (!isAbortError(err)) {
-        showToast(`Stream Error: ${errorMessage(err)}`);
+        set({
+          streamError: {
+            ...toErrorInfo(errorMessage(err), 'Network'),
+            userMessage: 'EsCode arka ucuyla bağlantı kesildi. Tekrar deneyebilirsiniz.'
+          }
+        });
       }
     } finally {
-      set({ isStreaming: false, pendingTerminalApprovals: [] });
+      set({ isStreaming: false, pendingTerminalApprovals: [], retryStatus: null });
       activeAbortController = null;
       const resolvedSessionId = get().resolvedSessionId;
       if (resolvedSessionId) {

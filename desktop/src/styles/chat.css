@@ -284,3 +284,72 @@
   color: #d4d4d8;
   background: rgba(255, 255, 255, 0.06);
 }
+
+/* Failed turn: short message, collapsed raw detail, retry button */
+.stream-error-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 69, 58, 0.35);
+  border-radius: 13px;
+  background: rgba(255, 69, 58, 0.08);
+  font-size: 12.5px;
+  color: var(--text-primary, #f4f4f5);
+}
+.stream-error-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  line-height: 1.45;
+}
+.stream-error-head svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #ff6961;
+}
+.stream-error-detail summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  color: #aeaeb2;
+  user-select: none;
+}
+.stream-error-detail pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #c7c7cc;
+}
+.stream-error-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.stream-error-retry:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+[data-theme='light'] .stream-error-detail pre {
+  background: rgba(0, 0, 0, 0.06);
+  color: #3a3a3c;
+}
+[data-theme='light'] .stream-error-retry {
+  border-color: rgba(0, 0, 0, 0.14);
+  background: rgba(0, 0, 0, 0.04);
+}
+[data-theme='light'] .stream-error-retry:hover {
+  background: rgba(0, 0, 0, 0.09);
+}

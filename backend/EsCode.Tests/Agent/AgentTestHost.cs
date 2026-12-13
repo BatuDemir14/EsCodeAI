@@ -21,7 +21,8 @@ public sealed class AgentTestHost : IDisposable
     public ScriptedLlm Llm { get; } = new();
     public ScriptedVerifier Verifier { get; } = new();
 
-    public AgentTestHost(bool useScriptedVerifier = false)
+    /// <param name="llmClient">Replaces the scripted LLM, e.g. a real HTTP client over a fake handler.</param>
+    public AgentTestHost(bool useScriptedVerifier = false, ILlmClient? llmClient = null)
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "EsCodeAgentUnit_" + Guid.NewGuid().ToString("N")[..10]);
         Workspace = Path.Combine(_tempDir, "ws");
@@ -29,8 +30,8 @@ public sealed class AgentTestHost : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "state.db"));
-        services.AddSingleton<ILlmClient>(Llm);
-        services.AddSingleton<ILlmClientFactory>(new SingleClientFactory(Llm));
+        services.AddSingleton<ILlmClient>(llmClient ?? Llm);
+        services.AddSingleton<ILlmClientFactory>(new SingleClientFactory(llmClient ?? Llm));
         if (useScriptedVerifier)
         {
             services.AddSingleton<ICodeVerificationService>(Verifier);

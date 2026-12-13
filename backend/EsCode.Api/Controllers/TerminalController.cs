@@ -16,12 +16,15 @@ public sealed class TerminalController : ControllerBase
     private readonly ITerminalService _terminalService;
     private readonly ISettingsService _settingsService;
     private readonly ITerminalApprovalService _terminalApprovalService;
+    private readonly ITerminalStreamService _terminalStreamService;
 
     public TerminalController(
         ITerminalService terminalService,
         ISettingsService settingsService,
-        ITerminalApprovalService terminalApprovalService)
+        ITerminalApprovalService terminalApprovalService,
+        ITerminalStreamService terminalStreamService)
     {
+        _terminalStreamService = terminalStreamService;
         _terminalService = terminalService;
         _settingsService = settingsService;
         _terminalApprovalService = terminalApprovalService;
@@ -71,31 +74,6 @@ public sealed class TerminalController : ControllerBase
             return;
         }
 
-        var isWindows = System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows);
-        var psi = new System.Diagnostics.ProcessStartInfo
-        {
-            FileName = isWindows ? "powershell.exe" : "/bin/sh",
-            WorkingDirectory = string.IsNullOrWhiteSpace(dto.WorkspacePath) ? Environment.CurrentDirectory : dto.WorkspacePath,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = System.Text.Encoding.UTF8,
-            StandardErrorEncoding = System.Text.Encoding.UTF8
-        };
-        if (isWindows)
-        {
-            psi.ArgumentList.Add("-NoProfile");
-            psi.ArgumentList.Add("-NonInteractive");
-            psi.ArgumentList.Add("-Command");
-            psi.ArgumentList.Add(dto.Command);
-        }
-        else
-        {
-            psi.ArgumentList.Add("-c");
-            psi.ArgumentList.Add(dto.Command);
-        }
-
         using var writeLock = new SemaphoreSlim(1, 1);
         async Task SendChunkAsync(string type, string text, int? exitCode = null)
         {
@@ -110,23 +88,14 @@ public sealed class TerminalController : ControllerBase
             finally { writeLock.Release(); }
         }
 
-        using var proc = new System.Diagnostics.Process { StartInfo = psi, EnableRaisingEvents = true };
-        proc.OutputDataReceived += (_, e) => { if (e.Data is not null) _ = SendChunkAsync("stdout", e.Data + "\n"); };
-        proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) _ = SendChunkAsync("stderr", e.Data + "\n"); };
-
-        proc.Start();
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
-
-        try
+        var exitCode = await _terminalStreamService.RunAsync(dto.WorkspacePath, dto.Command, (type, text) => SendChunkAsync(type, text), ct);
+        if (exitCode is null)
         {
-            await proc.WaitForExitAsync(ct);
-            await SendChunkAsync("exit", string.Empty, proc.ExitCode);
-        }
-        catch (OperationCanceledException)
-        {
-            try { proc.Kill(entireProcessTree: true); } catch { }
             await SendChunkAsync("exit", "\n[Stopped by user (Ctrl+C)]\n", -1);
+        }
+        else
+        {
+            await SendChunkAsync("exit", string.Empty, exitCode);
         }
     }
 }

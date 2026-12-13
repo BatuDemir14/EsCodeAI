@@ -51,6 +51,7 @@ public static class DependencyInjection
         services.AddSingleton<IContextEngine, ContextEngine>();
         services.AddSingleton<IDiffReviewService, DiffReviewService>();
         services.AddSingleton<ITerminalService, ProcessTerminalService>();
+        services.AddSingleton<ITerminalStreamService, ProcessTerminalStreamService>();
         services.AddSingleton<ITerminalApprovalService, TerminalApprovalService>();
         services.AddSingleton<ICodeVerificationService, WorkspaceCodeVerifier>();
         services.AddSingleton<IMultiAgentManager, MultiAgentManager>();

@@ -1,0 +1,135 @@
+import type {
+  AgentSkill,
+  AppSettings,
+  ChatSession,
+  LlmModelInfo,
+  ModeProfile,
+  PendingDiffChange,
+  PendingTerminalApproval,
+  ProviderViewDto,
+  ToolExecutionRecord
+} from '../types/api';
+
+export function makeTool(overrides: Partial<ToolExecutionRecord> = {}): ToolExecutionRecord {
+  return {
+    callId: 'call-1',
+    toolName: 'read_file',
+    argumentsJson: '{"path":"src/app.ts"}',
+    resultContent: '',
+    allowed: true,
+    success: true,
+    durationMs: 0,
+    ...overrides
+  };
+}
+
+export function makeDiff(overrides: Partial<PendingDiffChange> = {}): PendingDiffChange {
+  return {
+    id: 'diff-1',
+    sessionId: 's1',
+    workspacePath: '/ws',
+    relativePath: 'src/app.ts',
+    isNewFile: false,
+    originalContent: 'a',
+    proposedContent: 'b',
+    originalSha256: 'x',
+    proposedSha256: 'y',
+    unifiedDiff: '',
+    addedLines: 1,
+    removedLines: 1,
+    status: 0,
+    createdAtUtc: '2026-01-01T00:00:00Z',
+    ...overrides
+  } as PendingDiffChange;
+}
+
+export function makeApproval(overrides: Partial<PendingTerminalApproval> = {}): PendingTerminalApproval {
+  return { approvalId: 'ap-1', command: 'npm test', workingDirectory: '/ws', reason: 'mutating', ...overrides };
+}
+
+export function makeModel(id: string, overrides: Partial<LlmModelInfo> = {}): LlmModelInfo {
+  return {
+    id,
+    displayName: id,
+    providerId: 'p',
+    contextWindow: 8000,
+    maxOutputTokens: 1000,
+    defaultTemperature: 0.2,
+    supportsTools: true,
+    supportsStreaming: true,
+    supportsVision: false,
+    ...overrides
+  } as LlmModelInfo;
+}
+
+export function makeProvider(overrides: Partial<ProviderViewDto> = {}): ProviderViewDto {
+  return {
+    id: 'local',
+    name: 'Local',
+    kind: 0,
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    hasApiKey: false,
+    maskedApiKey: '',
+    isLocal: true,
+    isEnabled: true,
+    defaultModel: '',
+    models: [],
+    ...overrides
+  };
+}
+
+export function makeMode(id: string, name: string): ModeProfile {
+  return {
+    id,
+    name,
+    description: '',
+    modeType: 0,
+    permissions: 0,
+    systemPrompt: '',
+    isBuiltIn: true,
+    shortcut: ''
+  } as ModeProfile;
+}
+
+export function makeSkill(overrides: Partial<AgentSkill> = {}): AgentSkill {
+  return {
+    id: 'sk-1',
+    slashCommand: 'review',
+    name: 'Code Review',
+    description: '',
+    instructionsMarkdown: '',
+    isEnabled: true,
+    ...overrides
+  };
+}
+
+export function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
+  return {
+    id: 's1',
+    title: 'Session',
+    workspacePath: '/ws',
+    activeModeId: 'agent',
+    providerId: 'local',
+    modelId: 'm',
+    createdAtUtc: '2026-01-01T00:00:00Z',
+    updatedAtUtc: '2026-01-01T00:00:00Z',
+    messages: [],
+    ...overrides
+  } as ChatSession;
+}
+
+export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings {
+  return {
+    activeWorkspacePath: '/ws',
+    defaultProviderId: 'local',
+    defaultModelId: 'm',
+    defaultModeId: 'agent',
+    theme: 'dark',
+    showStatusBar: true,
+    terminalApprovalPolicy: 'ask',
+    commandAllowlist: [],
+    commandDenylist: [],
+    ignoredDirectories: [],
+    ...overrides
+  } as AppSettings;
+}

@@ -1,0 +1,28 @@
+import { useLayoutStore } from '../app/layoutStore';
+import { useAgentsStore } from '../features/agents/store';
+import { useChatStore } from '../features/chat/store';
+import { useEditorStore } from '../features/editor/store';
+import { useWorkspaceStore } from '../features/explorer/store';
+import { useGitStore } from '../features/git/store';
+import { useSettingsStore } from '../features/settings/store';
+import { useTerminalStore } from '../features/terminal/store';
+import { useToastStore } from '../shared/stores/toastStore';
+
+const stores = [
+  useLayoutStore,
+  useAgentsStore,
+  useChatStore,
+  useEditorStore,
+  useWorkspaceStore,
+  useGitStore,
+  useSettingsStore,
+  useTerminalStore,
+  useToastStore
+];
+
+/** Restores every Zustand store to its initial state so tests stay independent. */
+export function resetStores(): void {
+  for (const store of stores) {
+    (store as { setState: (state: unknown, replace: true) => void }).setState(store.getInitialState(), true);
+  }
+}

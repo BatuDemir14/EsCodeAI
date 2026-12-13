@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useEditorStore } from '../../features/editor/store';
 import { listWorkspaceFiles, useWorkspaceStore } from '../../features/explorer/store';
 import { pressable } from '../../shared/helpers/a11y';
+import { shortcutLabel } from '../../shared/helpers/platform';
 
 const MAX_MATCHES = 30;
 
@@ -50,7 +51,7 @@ export const QuickOpenPalette: React.FC = () => {
           className="quick-open-input"
           autoFocus
           aria-label="Quick open file"
-          placeholder="Dosya adına göre hızlı aç (Ctrl+P)..."
+          placeholder={`Dosya adına göre hızlı aç (${shortcutLabel('Ctrl+P')})...`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {

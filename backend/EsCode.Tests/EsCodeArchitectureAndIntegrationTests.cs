@@ -431,7 +431,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
         var savePlanRecord = Assert.Single(planEvents
             .Where(e => e.Type == "tool_result" && e.Tool?.ToolName == "save_plan")
             .Select(e => e.Tool!));
-        var planPath = JsonDocument.Parse(savePlanRecord.ArgumentsJson).RootElement.GetProperty("path").GetString();
+        var planPath = JsonElement.Parse(savePlanRecord.ArgumentsJson).GetProperty("path").GetString();
         Assert.NotNull(planPath);
         Assert.StartsWith("plans/plan-", planPath, StringComparison.Ordinal);
         var fullPlanPath = Path.Combine(workspace, planPath!.Replace('/', Path.DirectorySeparatorChar));
@@ -606,7 +606,7 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
         }
 
         var savePlan = Assert.Single(planEvts.Where(e => e.Type == "tool_result" && e.Tool?.ToolName == "save_plan").Select(e => e.Tool!));
-        var planPath = JsonDocument.Parse(savePlan.ArgumentsJson).RootElement.GetProperty("path").GetString()!;
+        var planPath = JsonElement.Parse(savePlan.ArgumentsJson).GetProperty("path").GetString()!;
         var savedMd = await File.ReadAllTextAsync(Path.Combine(workspace, planPath.Replace('/', Path.DirectorySeparatorChar)));
         Assert.DoesNotContain("jira_clone_architecture.md", savedMd);
         Assert.DoesNotContain("Please approve to begin Phase 1", savedMd);
@@ -784,8 +784,10 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
             approvalSvc.ResolveApproval(prompt.ApprovalId, nextDecision);
         });
 
+        // "echo a; echo b" runs unchanged in PowerShell (Windows) and /bin/sh (macOS/Linux). The ';' matters:
+        // a bare "echo ..." is classified read-only and would skip the approval gate this test exercises.
         var rejectedCall = await broker.ExecuteToolAsync(
-            new LlmToolCall("t1", "run_terminal", "{\"command\":\"Write-Host 'install step'\"}"),
+            new LlmToolCall("t1", "run_terminal", "{\"command\":\"echo install-step; echo done\"}"),
             new ToolExecutionContext(workspace, agentMode, askSettings, sessionId));
         Assert.NotNull(capturedPrompt);
         Assert.False(rejectedCall.Success);
@@ -793,9 +795,10 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
 
         nextDecision = TerminalApprovalDecision.ApproveAndAllowAlways;
         var approvedCall = await broker.ExecuteToolAsync(
-            new LlmToolCall("t2", "run_terminal", "{\"command\":\"Write-Host 'build verified'\"}"),
+            new LlmToolCall("t2", "run_terminal", "{\"command\":\"echo build-verified; echo done\"}"),
             new ToolExecutionContext(workspace, agentMode, askSettings, sessionId));
         Assert.True(approvedCall.Success);
+        Assert.Contains("build-verified", approvedCall.ResultContent);
 
         var persistedSettings = await settingsSvc.GetSettingsAsync();
         Assert.Equal("auto_all", persistedSettings.TerminalApprovalPolicy);

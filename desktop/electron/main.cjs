@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const { spawn } = require('child_process');
+const { resolveBackendCommand } = require('./backendLauncher.cjs');
 
 const BACKEND_URL = process.env.ESCODE_API_URL || 'http://127.0.0.1:5188';
 let backendProcess = null;
@@ -26,24 +27,18 @@ async function ensureBackendStarted() {
   if (alreadyUp) return;
 
   const backendRoot = path.resolve(__dirname, '..', '..', 'backend', 'EsCode.Api');
-  const builtExe = path.join(backendRoot, 'bin', 'Debug', 'net10.0', 'EsCode.Api.exe');
+  const launch = resolveBackendCommand({ backendRoot, backendUrl: BACKEND_URL });
 
-  if (fs.existsSync(builtExe)) {
-    backendProcess = spawn(builtExe, ['--urls', BACKEND_URL], {
+  if (launch) {
+    backendProcess = spawn(launch.command, launch.args, {
       cwd: backendRoot,
+      env: { ...process.env, ...launch.env },
       windowsHide: true,
       stdio: 'ignore'
     });
-  } else if (fs.existsSync(path.join(backendRoot, 'EsCode.Api.csproj'))) {
-    backendProcess = spawn(
-      'dotnet',
-      ['run', '--project', path.join(backendRoot, 'EsCode.Api.csproj'), '--urls', BACKEND_URL],
-      {
-        cwd: backendRoot,
-        windowsHide: true,
-        stdio: 'ignore'
-      }
-    );
+    backendProcess.on('error', () => {
+      backendProcess = null;
+    });
   }
 
   for (let i = 0; i < 30; i++) {
@@ -53,7 +48,12 @@ async function ensureBackendStarted() {
 }
 
 function createMainWindow() {
-  Menu.setApplicationMenu(null);
+  // macOS routes Cmd+C / Cmd+V / Cmd+Q through the application menu, so it needs a minimal one.
+  Menu.setApplicationMenu(
+    process.platform === 'darwin'
+      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+      : null
+  );
 
   mainWindow = new BrowserWindow({
     width: 1520,
@@ -113,7 +113,6 @@ app.on('window-all-closed', () => {
     } catch {}
     backendProcess = null;
   }
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  // There is no dock "activate" handler that reopens a window, so the app also quits on macOS.
+  app.quit();
 });

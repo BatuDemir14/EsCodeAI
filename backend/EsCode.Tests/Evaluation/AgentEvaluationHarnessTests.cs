@@ -188,7 +188,7 @@ public sealed class AgentEvaluationHarnessTests : IDisposable
         Directory.CreateDirectory(ws);
 
         var llm = new EvalMockLlmClient();
-        llm.EnqueueToolCall("run_terminal", "{\"command\":\"Write-Host 'eval-ok'\"}");
+        llm.EnqueueToolCall("run_terminal", "{\"command\":\"echo eval-ok; echo done\"}");
         llm.EnqueueText("Terminal command executed.");
 
         using var sp = BuildEvalProvider("eval_term.db", llm, ws, allowTerminal: true, approvalPolicy: "ask");

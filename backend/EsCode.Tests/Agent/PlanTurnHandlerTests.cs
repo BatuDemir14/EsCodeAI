@@ -83,7 +83,7 @@ public sealed class PlanTurnHandlerTests : IDisposable
     public async Task SaveGeneratedPlan_DoesNothing_OutsidePlanMode_OrForShortAnswers()
     {
         var agentState = await _host.CreateStateAsync("agent", "Design");
-        agentState.FullAssistantText.Append(new string('x', 300));
+        agentState.FullAssistantText.Append('x', 300);
         var shortPlan = await _host.CreateStateAsync("plan", "Design");
         shortPlan.FullAssistantText.Append("Too short.");
 

@@ -31,12 +31,12 @@ public sealed class TerminalStreamTests : IClassFixture<EsCodeApiFactory>
     [Fact]
     public async Task Service_ReturnsNullAndStopsProcess_WhenCancelled()
     {
-        if (OperatingSystem.IsWindows()) return; // uses POSIX sleep
+        var sleepCommand = OperatingSystem.IsWindows() ? "Start-Sleep -Seconds 30" : "sleep 30";
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
         var service = new ProcessTerminalStreamService();
 
         var started = DateTime.UtcNow;
-        var exitCode = await service.RunAsync(Path.GetTempPath(), "sleep 30", (_, _) => Task.CompletedTask, cts.Token);
+        var exitCode = await service.RunAsync(Path.GetTempPath(), sleepCommand, (_, _) => Task.CompletedTask, cts.Token);
 
         Assert.Null(exitCode);
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(10));

@@ -4,6 +4,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
+using EsCode.Infrastructure.Terminal;
 
 namespace EsCode.Infrastructure.Tools;
 
@@ -27,7 +28,7 @@ public sealed class RunTerminalTool : IToolHandler
     }
 
     public string Name => "run_terminal";
-    public string Description => "Execute a PowerShell / CLI command inside the active workspace directory (e.g., npm install, npm run build, dotnet build, dotnet test).";
+    public string Description => $"Execute a CLI command inside the active workspace directory (e.g., npm install, npm run build, dotnet build, dotnet test). Commands run in {PlatformShell.DisplayName}; use that shell's syntax.";
     public ToolPermissionFlags RequiredPermissions => ToolPermissionFlags.RunReadOnlyTerminal;
     public object ParametersSchema => new
     {

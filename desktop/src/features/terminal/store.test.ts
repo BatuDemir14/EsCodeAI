@@ -10,10 +10,18 @@ import {
   useTerminalStore
 } from './store';
 
+// The terminal wording follows the host OS; pin it so the assertions hold on every CI runner.
+const host = vi.hoisted(() => ({ platform: 'windows' as 'windows' | 'mac' | 'linux' }));
+vi.mock('../../shared/helpers/platform', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../shared/helpers/platform')>();
+  return { ...actual, terminalLabels: () => actual.terminalLabels(host.platform) };
+});
+
 const active = () => selectActiveTerminal(useTerminalStore.getState());
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  host.platform = 'windows';
   resetStores();
   useWorkspaceStore.setState({ workspacePath: '/ws' });
 });
@@ -79,6 +87,18 @@ describe('terminalStore', () => {
 
     useTerminalStore.getState().closeTerminal(first.id);
     expect(useTerminalStore.getState().instances).toHaveLength(1);
+  });
+
+  it('uses the generic shell wording instead of PowerShell on macOS', async () => {
+    host.platform = 'mac';
+    vi.spyOn(apiClient, 'streamTerminal').mockResolvedValue(undefined);
+
+    await useTerminalStore.getState().runCommand('ls');
+    useTerminalStore.getState().addTerminal();
+
+    const [first, second] = useTerminalStore.getState().instances;
+    expect(first.output).toBe('/ws $ ls\n');
+    expect(second.name).toBe('terminal 2');
   });
 
   it('stopActive aborts the running command and marks the terminal idle', () => {

@@ -19,6 +19,7 @@ internal sealed class OpenAiStreamParser
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public StringBuilder Arguments { get; } = new();
+        public string? ExtraContentJson { get; set; }
     }
 
     /// <summary>Parses one JSON payload (the text after <c>data:</c>). Malformed payloads are skipped.</summary>
@@ -94,7 +95,7 @@ internal sealed class OpenAiStreamParser
             if (string.IsNullOrWhiteSpace(acc.Name)) continue;
             var callId = string.IsNullOrWhiteSpace(acc.Id) ? Guid.NewGuid().ToString("N")[..12] : acc.Id;
             var argsJson = acc.Arguments.Length == 0 ? "{}" : acc.Arguments.ToString();
-            chunks.Add(new LlmStreamChunk(CompletedToolCall: new LlmToolCall(callId, acc.Name, argsJson)));
+            chunks.Add(new LlmStreamChunk(CompletedToolCall: new LlmToolCall(callId, acc.Name, argsJson, acc.ExtraContentJson)));
         }
 
         if (_promptTokens.HasValue || _completionTokens.HasValue)
@@ -121,12 +122,8 @@ internal sealed class OpenAiStreamParser
 
     private void AccumulateStreamedToolCall(JsonElement tc)
     {
-        int idx = tc.TryGetProperty("index", out var idxProp) && idxProp.TryGetInt32(out var iv) ? iv : 0;
-        if (!_toolCalls.TryGetValue(idx, out var acc))
-        {
-            acc = new ToolCallAccumulator();
-            _toolCalls[idx] = acc;
-        }
+        var acc = ResolveAccumulator(tc);
+        CaptureExtraContent(tc, acc);
 
         if (tc.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
         {
@@ -157,6 +154,57 @@ internal sealed class OpenAiStreamParser
         var args = fn.TryGetProperty("arguments", out var ap) ? ap.GetString() ?? "{}" : "{}";
         var acc = new ToolCallAccumulator { Id = id, Name = name };
         acc.Arguments.Append(args);
+        CaptureExtraContent(tc, acc);
         _toolCalls[index] = acc;
+    }
+
+    /// <summary>
+    /// OpenAI streams tool-call fragments keyed by <c>index</c>. Some compatible endpoints (Gemini) omit it and
+    /// send each call whole; there a fragment that starts a new call (new id, or a name when the last call
+    /// already has one) opens a new slot instead of being glued onto the previous call.
+    /// </summary>
+    private ToolCallAccumulator ResolveAccumulator(JsonElement tc)
+    {
+        if (tc.TryGetProperty("index", out var idxProp) && idxProp.TryGetInt32(out var index))
+        {
+            if (!_toolCalls.TryGetValue(index, out var indexed))
+            {
+                indexed = new ToolCallAccumulator();
+                _toolCalls[index] = indexed;
+            }
+            return indexed;
+        }
+
+        if (_toolCalls.Count > 0)
+        {
+            var last = _toolCalls[_toolCalls.Keys.Max()];
+            if (!StartsNewCall(tc, last)) return last;
+        }
+
+        var created = new ToolCallAccumulator();
+        _toolCalls[_toolCalls.Count == 0 ? 0 : _toolCalls.Keys.Max() + 1] = created;
+        return created;
+    }
+
+    private static bool StartsNewCall(JsonElement tc, ToolCallAccumulator last)
+    {
+        if (tc.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
+        {
+            var id = idProp.GetString();
+            if (!string.IsNullOrEmpty(id) && last.Id.Length > 0 && id != last.Id) return true;
+        }
+
+        return last.Name.Length > 0 &&
+               tc.TryGetProperty("function", out var fn) && fn.ValueKind == JsonValueKind.Object &&
+               fn.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String &&
+               !string.IsNullOrEmpty(name.GetString());
+    }
+
+    private static void CaptureExtraContent(JsonElement tc, ToolCallAccumulator acc)
+    {
+        if (tc.TryGetProperty("extra_content", out var extra) && extra.ValueKind == JsonValueKind.Object)
+        {
+            acc.ExtraContentJson = extra.GetRawText();
+        }
     }
 }

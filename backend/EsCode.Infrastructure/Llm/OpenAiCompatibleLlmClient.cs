@@ -6,18 +6,31 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EsCode.Infrastructure.Llm;
 
 public sealed class OpenAiCompatibleLlmClient : ILlmClient
 {
+    /// <summary>Longest wait for a chat request to start answering before it fails with a Network error.</summary>
+    public static readonly TimeSpan DefaultFirstByteTimeout = TimeSpan.FromSeconds(60);
+
+    private const int MaxLoggedBodyLength = 2000;
+
     private readonly HttpClient _httpClient;
     private readonly LlmHttpSender _sender;
+    private readonly ILogger<OpenAiCompatibleLlmClient> _logger;
 
-    public OpenAiCompatibleLlmClient(HttpClient httpClient, LlmRetryPolicy? retryPolicy = null)
+    public OpenAiCompatibleLlmClient(
+        HttpClient httpClient,
+        LlmRetryPolicy? retryPolicy = null,
+        ILogger<OpenAiCompatibleLlmClient>? logger = null,
+        TimeSpan? firstByteTimeout = null)
     {
         _httpClient = httpClient;
-        _sender = new LlmHttpSender(httpClient, retryPolicy);
+        _sender = new LlmHttpSender(httpClient, retryPolicy, firstByteTimeout ?? DefaultFirstByteTimeout);
+        _logger = logger ?? NullLogger<OpenAiCompatibleLlmClient>.Instance;
     }
 
     public LlmProviderKind SupportedKind => LlmProviderKind.OpenAiCompatible;
@@ -26,7 +39,8 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         LlmCompletionRequest request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
-        var endpoint = NormalizeBaseUrl(request.Provider.BaseUrl) + "/chat/completions";
+        var dialect = OpenAiDialects.ForBaseUrl(request.Provider.BaseUrl);
+        var endpoint = dialect.ResolveApiRoot(request.Provider.BaseUrl) + "/chat/completions";
         var attempt = new RequestShape(request, IncludeTools: true, IncludeStreamOptions: true);
         var fallbackUsed = false;
         HttpResponseMessage? response = null;
@@ -36,7 +50,7 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             LlmApiException? error = null;
             var shape = attempt;
             await foreach (var step in _sender.SendAsync(
-                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions), ct))
+                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect), ct))
             {
                 if (step.Retry is not null)
                 {
@@ -49,20 +63,31 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             if (response is not null) break;
             if (error is null) throw new InvalidOperationException("LLM request finished without a response or an error.");
 
-            if (error.StatusCode != 400 || fallbackUsed)
+            if (error.StatusCode != 400)
+            {
+                throw error;
+            }
+
+            // A 400 is never swallowed silently: the body says which part of the request was rejected.
+            LogBadRequest(endpoint, dialect, request, shape, error);
+
+            if (fallbackUsed)
             {
                 throw error;
             }
 
             fallbackUsed = true;
-            if (error.ProviderMessage.Contains("stream_options", StringComparison.OrdinalIgnoreCase))
+            if (OpenAiFallbackRules.IsStreamOptionsRejection(error.ProviderMessage))
             {
                 // Fallback 1: a strict local/custom server rejects `stream_options`; retry without it.
+                LogFallback("stream_options rejected; retrying without it", endpoint, request.ModelId);
                 attempt = new RequestShape(request, IncludeTools: true, IncludeStreamOptions: false);
             }
-            else if (request.Tools is { Count: > 0 })
+            else if (request.Tools is { Count: > 0 } && OpenAiFallbackRules.IsToolsUnsupported(error.ProviderMessage))
             {
-                // Fallback 2: model/endpoint does not support native OpenAI `tools`; use the text protocol.
+                // Fallback 2: the endpoint said it cannot do native tool calling; use the text protocol.
+                LogFallback("native tool calling unsupported; falling back to the <tool_call> text protocol", endpoint, request.ModelId);
+                yield return new LlmStreamChunk(Notice: LlmStreamNotice.TextToolProtocolFallback);
                 var fallbackMessages = XmlToolProtocol.InjectInstructions(request.Messages, request.Tools);
                 attempt = new RequestShape(
                     request with { Messages = fallbackMessages, Tools = null },
@@ -111,12 +136,41 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
 
     private sealed record RequestShape(LlmCompletionRequest Request, bool IncludeTools, bool IncludeStreamOptions);
 
+    private void LogBadRequest(
+        string endpoint,
+        IOpenAiDialect dialect,
+        LlmCompletionRequest request,
+        RequestShape shape,
+        LlmApiException error)
+    {
+        if (!_logger.IsEnabled(LogLevel.Warning)) return;
+
+        _logger.LogWarning(
+            "LLM endpoint {Endpoint} ({Dialect} dialect, model {Model}) rejected the request with 400 (tools sent: {ToolsSent}, stream_options sent: {StreamOptionsSent}): {Body}",
+            endpoint,
+            dialect.Name,
+            dialect.NormalizeModelId(request.ModelId),
+            shape.IncludeTools && request.Tools is { Count: > 0 },
+            shape.IncludeStreamOptions && dialect.SupportsStreamOptions,
+            Truncate(error.ProviderMessage));
+    }
+
+    private void LogFallback(string reason, string endpoint, string modelId)
+    {
+        if (!_logger.IsEnabled(LogLevel.Warning)) return;
+        _logger.LogWarning("LLM fallback for model {Model} at {Endpoint}: {Reason}", modelId, endpoint, reason);
+    }
+
+    private static string Truncate(string body) =>
+        body.Length <= MaxLoggedBodyLength ? body : body[..MaxLoggedBodyLength] + "...";
+
     public async Task<List<LlmModelInfo>> DiscoverModelsAsync(
         LlmProviderConfig provider,
         string apiKey,
         CancellationToken ct = default)
     {
-        var endpoint = NormalizeBaseUrl(provider.BaseUrl) + "/models";
+        var dialect = OpenAiDialects.ForBaseUrl(provider.BaseUrl);
+        var endpoint = dialect.ResolveApiRoot(provider.BaseUrl) + "/models";
         using var req = new HttpRequestMessage(HttpMethod.Get, endpoint);
         if (!string.IsNullOrWhiteSpace(apiKey))
         {
@@ -135,7 +189,7 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             {
                 if (item.TryGetProperty("id", out var idProp))
                 {
-                    var id = idProp.GetString() ?? string.Empty;
+                    var id = dialect.NormalizeModelId(idProp.GetString() ?? string.Empty);
                     if (!string.IsNullOrWhiteSpace(id) &&
                         !id.Contains("embed", StringComparison.OrdinalIgnoreCase))
                     {
@@ -170,6 +224,7 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             var targetModel = !string.IsNullOrWhiteSpace(modelId) ? modelId : provider.DefaultModel;
             if (models.Count > 0)
             {
+                targetModel = OpenAiDialects.ForBaseUrl(provider.BaseUrl).NormalizeModelId(targetModel ?? string.Empty);
                 var found = models.Any(m => string.Equals(m.Id, targetModel, StringComparison.OrdinalIgnoreCase));
                 var msg = found
                     ? $"Connected ({models.Count} model(s) online, '{targetModel}' ready)"
@@ -183,17 +238,5 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             sw.Stop();
             return (false, $"Connection failed: {ex.Message}", sw.ElapsedMilliseconds);
         }
-    }
-
-    private static string NormalizeBaseUrl(string url)
-    {
-        var trimmed = (url ?? string.Empty).Trim().TrimEnd('/');
-        if (!trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase) &&
-            !trimmed.Contains("/v1/", StringComparison.OrdinalIgnoreCase) &&
-            !trimmed.Contains("/api/", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed += "/v1";
-        }
-        return trimmed;
     }
 }

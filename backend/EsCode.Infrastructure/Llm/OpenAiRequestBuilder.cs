@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using EsCode.Application.Models;
 
 namespace EsCode.Infrastructure.Llm;
@@ -12,18 +13,19 @@ internal static class OpenAiRequestBuilder
         string endpoint,
         LlmCompletionRequest request,
         bool includeTools,
-        bool includeStreamOptions)
+        bool includeStreamOptions,
+        IOpenAiDialect dialect)
     {
         var payload = new Dictionary<string, object?>
         {
-            ["model"] = request.ModelId,
+            ["model"] = dialect.NormalizeModelId(request.ModelId),
             ["messages"] = BuildMessages(request.Messages, includeTools),
             ["temperature"] = request.Temperature,
             ["max_tokens"] = request.MaxTokens,
             ["stream"] = true
         };
 
-        if (includeStreamOptions)
+        if (includeStreamOptions && dialect.SupportsStreamOptions)
         {
             payload["stream_options"] = new { include_usage = true };
         }
@@ -37,7 +39,7 @@ internal static class OpenAiRequestBuilder
                 {
                     name = t.Name,
                     description = t.Description,
-                    parameters = t.ParametersSchema
+                    parameters = dialect.SanitizeToolSchema(t.ParametersSchema)
                 }
             }).ToArray();
         }
@@ -64,13 +66,8 @@ internal static class OpenAiRequestBuilder
                 payload.Add(new
                 {
                     role = "assistant",
-                    content = string.IsNullOrEmpty(m.Content) ? null : m.Content,
-                    tool_calls = m.ToolCalls.Select(tc => new
-                    {
-                        id = tc.Id,
-                        type = "function",
-                        function = new { name = tc.Name, arguments = tc.ArgumentsJson }
-                    }).ToArray()
+                    content = string.IsNullOrWhiteSpace(m.Content) ? null : m.Content,
+                    tool_calls = m.ToolCalls.Select(BuildToolCall).ToArray()
                 });
             }
             else if (m.Role == "tool" && includeTools)
@@ -99,6 +96,34 @@ internal static class OpenAiRequestBuilder
                 });
             }
         }
+        return payload;
+    }
+
+    /// <summary>
+    /// Provider data that arrived with the call (<c>extra_content</c>, e.g. Gemini's thought signature) is echoed
+    /// back unchanged: Gemini 3+ rejects a follow-up request whose function call lost its signature.
+    /// </summary>
+    private static Dictionary<string, object?> BuildToolCall(LlmToolCall call)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["id"] = call.Id,
+            ["type"] = "function",
+            ["function"] = new { name = call.Name, arguments = call.ArgumentsJson }
+        };
+
+        if (!string.IsNullOrWhiteSpace(call.ProviderExtraJson))
+        {
+            try
+            {
+                payload["extra_content"] = JsonNode.Parse(call.ProviderExtraJson);
+            }
+            catch (JsonException)
+            {
+                // Not valid JSON: nothing meaningful to echo.
+            }
+        }
+
         return payload;
     }
 }

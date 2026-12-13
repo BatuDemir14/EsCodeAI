@@ -1,0 +1,108 @@
+using System.Diagnostics;
+using System.Text;
+using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
+using EsCode.Domain.Entities;
+
+namespace EsCode.Application.Services.Agent;
+
+/// <summary>
+/// Mutable state of a single chat turn. The orchestrator creates one instance per turn and hands it
+/// to the collaborators (context assembly, LLM streaming, tool loop, verification, finalisation),
+/// which read and update it instead of sharing dozens of local variables.
+/// </summary>
+public sealed class AgentTurnState
+{
+    public const int HardMaxToolIterationsCeiling = 120;
+    public const int MaxVerificationFixCycles = 4;
+
+    // ---- Resolved inputs (set once during initialisation) ----
+    public required ChatTurnRequest Request { get; init; }
+    public required AppSettings Settings { get; init; }
+    public required string UserPromptText { get; init; }
+    public required string Workspace { get; init; }
+    public required ModeProfile Mode { get; init; }
+    public required LlmProviderConfig Provider { get; init; }
+    public required string ApiKey { get; init; }
+    public required string ModelId { get; init; }
+    public required int AvailableInputBudget { get; init; }
+    public required int MaxOutputTokens { get; init; }
+    public required ChatSession Session { get; init; }
+    public Stopwatch TurnStopwatch { get; init; } = Stopwatch.StartNew();
+
+    // ---- Approved plan execution ----
+    public string? ApprovedPlanPath { get; set; }
+    public string? ApprovedPlanContent { get; set; }
+    public bool IsApprovedPlanExecution { get; set; }
+    public bool ApprovedPlanCreated { get; set; }
+    public string? GeneratedPlanPath { get; set; }
+
+    // ---- Prompt / context ----
+    public string EnrichedContext { get; set; } = string.Empty;
+    public string SystemPrompt { get; set; } = string.Empty;
+    public ChatMessage UserMessage { get; set; } = new();
+    public List<LlmChatMessage> LlmMessages { get; set; } = new();
+    public int InitialMessageCount { get; set; }
+    public List<LlmToolDefinition> PermittedTools { get; set; } = new();
+
+    // ---- Runtime collaborators ----
+    public AgentJob MainJob { get; set; } = null!;
+    public CancellationToken LinkedCt { get; set; }
+    public ILlmClient LlmClient { get; set; } = null!;
+    public ToolLoopGuard LoopGuard { get; } = new();
+
+    // ---- Accumulated output ----
+    public StringBuilder FullAssistantText { get; } = new();
+    public StringBuilder FullReasoningText { get; } = new();
+    public List<ToolExecutionRecord> ExecutedTools { get; } = new();
+    public List<PendingDiffChange> CreatedDiffs { get; } = new();
+
+    // ---- Counters and telemetry ----
+    public int TotalPromptTokens { get; set; }
+    public int TotalCompletionTokens { get; set; }
+    public long SetupMs { get; set; }
+    public long ContextBuildMs { get; set; }
+    public long TotalLlmMs { get; set; }
+    public long TotalToolMs { get; set; }
+    public long TotalVerifyMs { get; set; }
+    public string VerificationOutcome { get; set; } = "not-run";
+    public int MaxIterations { get; set; }
+
+    // ---- Loop flags ----
+    public bool RetriedMissingWriteTool { get; set; }
+    public bool PendingUnverifiedDiffs { get; set; }
+    public int VerificationFixCycles { get; set; }
+    public bool LastVerificationFailed { get; set; }
+    public bool BudgetExhausted { get; set; }
+    public bool StoppedByLoopGuard { get; set; }
+    /// <summary>Set by verification when it failed and asked the model for a repair round.</summary>
+    public bool VerificationRepairRequested { get; set; }
+    public bool WasCancelled { get; set; }
+    public int PlanNoCodeWriteAttempts { get; set; }
+    public int PrematurePauseContinuations { get; set; }
+    public int DiffsCountAtLastContinuation { get; set; }
+    public int MissingPlanDeliverableReminders { get; set; }
+
+    // ---- Persistence flags ----
+    public bool UserMessagePersisted { get; set; }
+    public bool AssistantMessagePersisted { get; set; }
+
+    public bool CanWriteFiles =>
+        Mode.Permissions.HasFlag(Domain.Enums.ToolPermissionFlags.WriteFiles) && Settings.AllowAgentFileWrite;
+
+    /// <summary>Raises the iteration ceiling when the current iteration is the last allowed one.</summary>
+    public void ExtendIterationsIfAtLimit(int iteration, int extraIterations)
+    {
+        if (iteration + 1 >= MaxIterations)
+        {
+            MaxIterations = Math.Min(HardMaxToolIterationsCeiling, MaxIterations + extraIterations);
+        }
+    }
+
+    /// <summary>Appends text to the assistant answer and returns the matching SSE delta event.</summary>
+    public AgentStreamEvent AppendDelta(string text)
+    {
+        FullAssistantText.Append(text);
+        return new AgentStreamEvent("delta", Text: text);
+    }
+}

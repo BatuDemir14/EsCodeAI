@@ -184,6 +184,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (workspacePath) void workspace.refresh(workspacePath);
       } else if (evt.type === 'subagent' && evt.subAgent) {
         useAgentsStore.getState().upsertJob(evt.subAgent);
+      } else if (evt.type === 'notice' && evt.text) {
+        // One-off information from the backend (e.g. the model fell back to the text tool protocol).
+        showToast(evt.text);
       }
       // `error` events are rendered as a card in the chat (see StreamErrorCard), never as a raw toast.
     };

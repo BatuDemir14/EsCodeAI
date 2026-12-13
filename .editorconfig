@@ -60,6 +60,8 @@ dotnet_diagnostic.CA1305.severity = suggestion
 dotnet_diagnostic.CA1310.severity = suggestion
 # LoggerMessage source generation is not worth it at this log volume.
 dotnet_diagnostic.CA1848.severity = suggestion
+# Injected services keep instance methods even when one does not touch instance state, so callers depend on the object, not on statics.
+dotnet_diagnostic.CA1822.severity = suggestion
 # Public names kept for compatibility: IToolBroker.ExecuteToolAsync(call), ToolPermissionFlags.
 dotnet_diagnostic.CA1716.severity = none
 dotnet_diagnostic.CA1711.severity = none

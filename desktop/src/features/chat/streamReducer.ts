@@ -1,0 +1,138 @@
+import type {
+  AgentStreamEvent,
+  ChatSession,
+  PendingDiffChange,
+  PendingTerminalApproval,
+  ToolExecutionRecord
+} from '../../types/api';
+
+/** UI state derived from the SSE events of one agent turn. */
+export interface ChatStreamState {
+  /** Session id the backend assigned to (or confirmed for) the running turn; '' until known. */
+  resolvedSessionId: string;
+  streamingReasoning: string;
+  streamingText: string;
+  streamingTools: ToolExecutionRecord[];
+  streamingDiffs: PendingDiffChange[];
+  pendingTerminalApprovals: PendingTerminalApproval[];
+  /** Prompt + completion tokens accumulated over the app session (not reset per turn). */
+  sessionTokenTotal: number;
+  streamError: string | null;
+  streamDone: boolean;
+}
+
+export const initialStreamState: ChatStreamState = {
+  resolvedSessionId: '',
+  streamingReasoning: '',
+  streamingText: '',
+  streamingTools: [],
+  streamingDiffs: [],
+  pendingTerminalApprovals: [],
+  sessionTokenTotal: 0,
+  streamError: null,
+  streamDone: false
+};
+
+/** Resets the per-turn fields before a new turn starts; the token total carries over. */
+export function beginStream<S extends ChatStreamState>(state: S, sessionId: string): S {
+  return {
+    ...state,
+    resolvedSessionId: sessionId,
+    streamingReasoning: '',
+    streamingText: '',
+    streamingTools: [],
+    streamingDiffs: [],
+    pendingTerminalApprovals: [],
+    streamError: null,
+    streamDone: false
+  };
+}
+
+function upsertBy<T>(list: T[], item: T, same: (a: T) => boolean): T[] {
+  const idx = list.findIndex(same);
+  if (idx < 0) return [...list, item];
+  const copy = [...list];
+  copy[idx] = item;
+  return copy;
+}
+
+/**
+ * Pure SSE event reducer: (state, event) -> next state. Events with a missing payload are ignored.
+ * Tolerates out-of-order delivery: a `tool_result` without a preceding `tool_start` is appended, and a late
+ * or duplicate `tool_start` never overwrites a record that is already present.
+ */
+export function reduceStreamEvent<S extends ChatStreamState>(state: S, evt: AgentStreamEvent): S {
+  switch (evt.type) {
+    case 'session':
+      return evt.text ? { ...state, resolvedSessionId: evt.text } : state;
+    case 'reasoning':
+      return evt.text ? { ...state, streamingReasoning: state.streamingReasoning + evt.text } : state;
+    case 'delta':
+      return evt.text ? { ...state, streamingText: state.streamingText + evt.text } : state;
+    case 'tool_start': {
+      const tool = evt.tool;
+      if (!tool || state.streamingTools.some((t) => t.callId === tool.callId)) return state;
+      return { ...state, streamingTools: [...state.streamingTools, tool] };
+    }
+    case 'tool_result': {
+      const tool = evt.tool;
+      if (!tool) return state;
+      return { ...state, streamingTools: upsertBy(state.streamingTools, tool, (t) => t.callId === tool.callId) };
+    }
+    case 'diff_created': {
+      const diff = evt.diff;
+      if (!diff) return state;
+      return { ...state, streamingDiffs: upsertBy(state.streamingDiffs, diff, (d) => d.id === diff.id) };
+    }
+    case 'terminal_approval': {
+      const approval = evt.approval;
+      if (!approval || state.pendingTerminalApprovals.some((a) => a.approvalId === approval.approvalId)) return state;
+      return { ...state, pendingTerminalApprovals: [...state.pendingTerminalApprovals, approval] };
+    }
+    case 'usage':
+      return {
+        ...state,
+        sessionTokenTotal: state.sessionTokenTotal + (evt.promptTokens ?? 0) + (evt.completionTokens ?? 0)
+      };
+    case 'error':
+      return evt.text ? { ...state, streamError: evt.text } : state;
+    case 'done':
+      return { ...state, streamDone: true };
+    case 'subagent':
+    default:
+      // Sub-agent jobs live in the agents store (see upsertAgentJob); nothing to change here.
+      return state;
+  }
+}
+
+export interface PlaceholderSessionMeta {
+  userPrompt: string;
+  workspacePath: string;
+  modeId: string;
+  providerId: string;
+  modelId: string;
+  nowIso: string;
+}
+
+/**
+ * Returns the active session for a `session` event: the existing one when ids match, otherwise a
+ * placeholder titled after the prompt that keeps the messages already on screen.
+ */
+export function resolveActiveSession(
+  prev: ChatSession | null,
+  sessionId: string,
+  meta: PlaceholderSessionMeta
+): ChatSession {
+  if (prev && prev.id === sessionId) return prev;
+  return {
+    id: sessionId,
+    title: meta.userPrompt.slice(0, 44),
+    workspacePath: meta.workspacePath,
+    activeModeId: meta.modeId,
+    providerId: meta.providerId,
+    modelId: meta.modelId,
+    createdAtUtc: meta.nowIso,
+    updatedAtUtc: meta.nowIso,
+    messages: prev?.messages ?? []
+  };
+}

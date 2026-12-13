@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/agentchatpane.tsx","./src/components/editoranddiffpane.tsx","./src/components/settingsmodal.tsx","./src/components/sidebarpane.tsx","./src/services/apiclient.ts","./src/types/api.ts"],"version":"5.7.3"}

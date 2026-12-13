@@ -1,0 +1,247 @@
+import { create } from 'zustand';
+import { useLayoutStore } from '../../app/layoutStore';
+import { apiClient } from '../../services/apiClient';
+import { errorMessage, isAbortError } from '../../shared/helpers/errors';
+import { showToast } from '../../shared/stores/toastStore';
+import type { AgentStreamEvent, ChatSession } from '../../types/api';
+import { useAgentsStore } from '../agents/store';
+import { useEditorStore } from '../editor/store';
+import { useWorkspaceStore } from '../explorer/store';
+import { useSettingsStore } from '../settings/store';
+import { createStreamTextBatcher } from './streamBatcher';
+import {
+  beginStream,
+  initialStreamState,
+  reduceStreamEvent,
+  resolveActiveSession,
+  type ChatStreamState
+} from './streamReducer';
+import type { TerminalApprovalDecision } from './types';
+
+const PLAN_PATH_PATTERN = /^plans\/.+\.md$/i;
+
+/** Controller of the turn that is currently streaming (not serialisable, so kept outside the store). */
+let activeAbortController: AbortController | null = null;
+
+export interface ChatState extends ChatStreamState {
+  sessions: ChatSession[];
+  activeSession: ChatSession | null;
+  selectedModeId: string;
+  isStreaming: boolean;
+  queuedPrompts: string[];
+  externalPromptInsert: string;
+
+  setSelectedModeId: (modeId: string) => void;
+  /** Reveals the chat pane and hands a snippet / @reference / slash command to the composer. */
+  insertIntoPrompt: (text: string) => void;
+  clearExternalPromptInsert: () => void;
+  selectSession: (id: string) => Promise<void>;
+  newSession: () => void;
+  deleteSession: (id: string) => Promise<void>;
+  deleteAllSessions: () => Promise<void>;
+  /** Sends a prompt, or queues it when a turn is already streaming. */
+  sendMessage: (
+    prompt: string,
+    attachedFiles: string[],
+    overrideModeId?: string,
+    planToExecute?: string,
+    approvedPlanPath?: string
+  ) => void;
+  executeTurn: (
+    userPrompt: string,
+    attachedFiles: string[],
+    overrideModeId?: string,
+    planToExecute?: string,
+    approvedPlanPath?: string
+  ) => Promise<void>;
+  /** Starts the next queued prompt; returns false when the queue is empty or a turn is running. */
+  drainQueue: () => boolean;
+  stopStream: () => void;
+  resolveTerminalApproval: (approvalId: string, decision: TerminalApprovalDecision) => Promise<void>;
+  buildPlan: (relativePath: string) => Promise<void>;
+}
+
+export const useChatStore = create<ChatState>((set, get) => ({
+  ...initialStreamState,
+  sessions: [],
+  activeSession: null,
+  selectedModeId: 'agent',
+  isStreaming: false,
+  queuedPrompts: [],
+  externalPromptInsert: '',
+
+  setSelectedModeId: (selectedModeId) => set({ selectedModeId }),
+  insertIntoPrompt: (text) => {
+    useLayoutStore.getState().setShowChatPane(true);
+    set({ externalPromptInsert: text });
+  },
+  clearExternalPromptInsert: () => set({ externalPromptInsert: '' }),
+
+  selectSession: async (id) => {
+    const full = await apiClient.getChatSession(id);
+    set({ activeSession: full, selectedModeId: full.activeModeId || 'agent' });
+  },
+  newSession: () => set({ activeSession: null }),
+  deleteSession: async (id) => {
+    await apiClient.deleteChatSession(id);
+    const list = await apiClient.getChatSessions(useWorkspaceStore.getState().workspacePath);
+    set({ sessions: list });
+    if (get().activeSession?.id === id) {
+      set({ activeSession: list.length > 0 ? await apiClient.getChatSession(list[0].id) : null });
+    }
+  },
+  deleteAllSessions: async () => {
+    await Promise.all(get().sessions.map((s) => apiClient.deleteChatSession(s.id)));
+    set({ sessions: [], activeSession: null });
+    showToast('Tüm sohbet geçmişi silindi');
+  },
+
+  sendMessage: (prompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath) => {
+    if (get().isStreaming) {
+      set((s) => ({ queuedPrompts: [...s.queuedPrompts, prompt] }));
+      return;
+    }
+    void get().executeTurn(prompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath);
+  },
+
+  drainQueue: () => {
+    const { isStreaming, queuedPrompts } = get();
+    if (isStreaming || queuedPrompts.length === 0) return false;
+    const [nextPrompt, ...rest] = queuedPrompts;
+    set({ queuedPrompts: rest });
+    void get().executeTurn(nextPrompt, []);
+    return true;
+  },
+
+  executeTurn: async (userPrompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath) => {
+    const modeToUse = overrideModeId || get().selectedModeId;
+    const sessionId = get().activeSession?.id || '';
+    set((s) => ({ ...beginStream(s, sessionId), isStreaming: true }));
+
+    const controller = new AbortController();
+    activeAbortController = controller;
+
+    const workspace = useWorkspaceStore.getState();
+    const workspacePath = workspace.workspacePath;
+    const { selectedProviderId, selectedModelId } = useSettingsStore.getState();
+    const { activeFilePath, openFiles, selectedCode } = useEditorStore.getState();
+    const activeOpenFile = activeFilePath ? openFiles.find((f) => f.relativePath === activeFilePath) : undefined;
+
+    const apply = (evt: AgentStreamEvent) => set((s) => reduceStreamEvent(s, evt));
+    const batcher = createStreamTextBatcher(apply);
+
+    const onEvent = (evt: AgentStreamEvent) => {
+      if (evt.type === 'reasoning' || evt.type === 'delta') {
+        if (evt.text) batcher.push(evt);
+        return;
+      }
+      if (evt.type === 'tool_start' || evt.type === 'tool_result' || evt.type === 'terminal_approval') {
+        batcher.flush();
+      }
+      apply(evt);
+
+      if (evt.type === 'session' && evt.text) {
+        const id = evt.text;
+        set((s) => ({
+          activeSession: resolveActiveSession(s.activeSession, id, {
+            userPrompt,
+            workspacePath,
+            modeId: modeToUse,
+            providerId: selectedProviderId,
+            modelId: selectedModelId,
+            nowIso: new Date().toISOString()
+          })
+        }));
+      } else if (evt.type === 'diff_created' && evt.diff) {
+        // Refresh workspace state without navigating the editor. The user can open a change
+        // explicitly from the change list or the Review action.
+        if (workspacePath) void workspace.refresh(workspacePath);
+      } else if (evt.type === 'subagent' && evt.subAgent) {
+        useAgentsStore.getState().upsertJob(evt.subAgent);
+      } else if (evt.type === 'error' && evt.text) {
+        showToast(`Agent Error: ${evt.text}`);
+      }
+    };
+
+    try {
+      await apiClient.streamChatTurn(
+        {
+          sessionId,
+          userPrompt,
+          modeId: modeToUse,
+          providerId: selectedProviderId,
+          modelId: selectedModelId,
+          workspacePath,
+          activeFilePath,
+          activeFileContent: activeOpenFile?.content ?? null,
+          selectedCode: selectedCode || null,
+          attachedFiles,
+          planToExecute,
+          approvedPlanPath
+        },
+        onEvent,
+        controller.signal
+      );
+    } catch (err: unknown) {
+      if (!isAbortError(err)) {
+        showToast(`Stream Error: ${errorMessage(err)}`);
+      }
+    } finally {
+      set({ isStreaming: false, pendingTerminalApprovals: [] });
+      activeAbortController = null;
+      const resolvedSessionId = get().resolvedSessionId;
+      if (resolvedSessionId) {
+        try {
+          const fullSession = await apiClient.getChatSession(resolvedSessionId);
+          set({ activeSession: fullSession });
+          set({ sessions: await apiClient.getChatSessions(workspacePath) });
+        } catch {
+          // session reload is best-effort; the streamed turn stays on screen
+        }
+      }
+      if (workspacePath) {
+        await workspace.refresh(workspacePath);
+      }
+    }
+  },
+
+  stopStream: () => activeAbortController?.abort(),
+
+  resolveTerminalApproval: async (approvalId, decision) => {
+    try {
+      await apiClient.resolveTerminalApproval(approvalId, decision);
+      set((s) => ({
+        pendingTerminalApprovals: s.pendingTerminalApprovals.filter((a) => a.approvalId !== approvalId)
+      }));
+      if (decision === 'allow_always') {
+        await useSettingsStore.getState().reloadSettings();
+        showToast('Terminal onay politikası "Her Zaman İzin Ver" olarak güncellendi.');
+      }
+    } catch (err: unknown) {
+      showToast(errorMessage(err));
+    }
+  },
+
+  buildPlan: async (relativePath) => {
+    const normalizedPath = relativePath.replace(/\\/g, '/');
+    if (!PLAN_PATH_PATTERN.test(normalizedPath)) {
+      showToast('Yalnızca plans/ içindeki Markdown planları build edilebilir.');
+      return;
+    }
+
+    const editor = useEditorStore.getState();
+    const selectedPlan = editor.openFiles.find((file) => file.relativePath.replace(/\\/g, '/') === normalizedPath);
+    if (selectedPlan && selectedPlan.content !== selectedPlan.savedContent) {
+      await editor.saveFile(normalizedPath);
+    }
+
+    set({ selectedModeId: 'agent' });
+    void get().executeTurn(
+      `Planı onayladım (${normalizedPath}). Yeniden plan oluşturmadan ve tekrar onay istemeden doğrudan proje kaynak kod dosyalarını oluşturarak tüm görevleri eksiksiz tamamla.`,
+      [],
+      'agent',
+      undefined,
+      normalizedPath
+    );
+  }
+}));

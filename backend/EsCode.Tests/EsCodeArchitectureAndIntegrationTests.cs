@@ -784,8 +784,10 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
             approvalSvc.ResolveApproval(prompt.ApprovalId, nextDecision);
         });
 
+        // "echo a; echo b" runs unchanged in PowerShell (Windows) and /bin/sh (macOS/Linux). The ';' matters:
+        // a bare "echo ..." is classified read-only and would skip the approval gate this test exercises.
         var rejectedCall = await broker.ExecuteToolAsync(
-            new LlmToolCall("t1", "run_terminal", "{\"command\":\"Write-Host 'install step'\"}"),
+            new LlmToolCall("t1", "run_terminal", "{\"command\":\"echo install-step; echo done\"}"),
             new ToolExecutionContext(workspace, agentMode, askSettings, sessionId));
         Assert.NotNull(capturedPrompt);
         Assert.False(rejectedCall.Success);
@@ -793,9 +795,10 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
 
         nextDecision = TerminalApprovalDecision.ApproveAndAllowAlways;
         var approvedCall = await broker.ExecuteToolAsync(
-            new LlmToolCall("t2", "run_terminal", "{\"command\":\"Write-Host 'build verified'\"}"),
+            new LlmToolCall("t2", "run_terminal", "{\"command\":\"echo build-verified; echo done\"}"),
             new ToolExecutionContext(workspace, agentMode, askSettings, sessionId));
         Assert.True(approvedCall.Success);
+        Assert.Contains("build-verified", approvedCall.ResultContent);
 
         var persistedSettings = await settingsSvc.GetSettingsAsync();
         Assert.Equal("auto_all", persistedSettings.TerminalApprovalPolicy);

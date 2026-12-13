@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
 using EsCode.Application.Interfaces;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Models;
@@ -29,6 +27,8 @@ public sealed class ProcessTerminalService : ITerminalService
         "npm run dev", "npm start", "yarn dev", "pnpm dev", "npx next dev", "next dev",
         "npx vite", "dotnet watch", "python -m http.server", "uvicorn ", "flask run"
     };
+
+    private static readonly char[] ShellControlCharacters = { ';', '&', '|', '>', '<', '`', '\n', '\r' };
 
     public ProcessTerminalService(IWorkspaceService workspaceService)
     {
@@ -84,36 +84,12 @@ public sealed class ProcessTerminalService : ITerminalService
             ? 8 // 8-second startup smoke-probe so foreground dev servers never hang the Agent loop!
             : Math.Clamp(timeoutSeconds, 2, 300);
 
-        bool isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-        var psi = new ProcessStartInfo
-        {
-            FileName = isWindows ? "powershell.exe" : "/bin/sh",
-            WorkingDirectory = validDir,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
+        var psi = PlatformShell.CreateStartInfo(commandLine, validDir);
 
         // Force non-interactive CI mode so CLI wizards / test runners never hang waiting for keyboard input
         psi.Environment["CI"] = "true";
         psi.Environment["npm_config_yes"] = "true";
         psi.Environment["NEXT_TELEMETRY_DISABLED"] = "1";
-
-        if (isWindows)
-        {
-            psi.ArgumentList.Add("-NoProfile");
-            psi.ArgumentList.Add("-NonInteractive");
-            psi.ArgumentList.Add("-Command");
-            psi.ArgumentList.Add(commandLine);
-        }
-        else
-        {
-            psi.ArgumentList.Add("-c");
-            psi.ArgumentList.Add(commandLine);
-        }
 
         using var proc = new Process { StartInfo = psi };
         proc.Start();
@@ -170,8 +146,13 @@ public sealed class ProcessTerminalService : ITerminalService
         };
     }
 
+    /// <summary>
+    /// True when the command can run more than the single program it starts with: sequencing, pipes,
+    /// redirection, background jobs, command substitution or an embedded line break. Covers both
+    /// PowerShell and POSIX shell syntax, so a "read-only" prefix can never smuggle a second command.
+    /// </summary>
     private static bool ContainsShellChaining(string cmd)
-        => cmd.Contains(';') || cmd.Contains("&&") || cmd.Contains("||") || cmd.Contains('|') || cmd.Contains('>');
+        => cmd.IndexOfAny(ShellControlCharacters) >= 0 || cmd.Contains("$(", StringComparison.Ordinal);
 
     private static string Truncate(string input, int maxChars)
     {

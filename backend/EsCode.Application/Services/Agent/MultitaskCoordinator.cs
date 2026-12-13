@@ -67,7 +67,7 @@ public sealed class MultitaskCoordinator
             clean.Count(c => c == ',') >= 2)
             score += 1;
 
-        int fileMentions = Regex.Matches(clean, @"(@\w+|\.\b(cs|ts|tsx|js|py|sql|json)\b)", RegexOptions.IgnoreCase).Count;
+        int fileMentions = Regex.Count(clean, @"(@\w+|\.\b(cs|ts|tsx|js|py|sql|json)\b)", RegexOptions.IgnoreCase);
         if (fileMentions >= 2) score += 2;
 
         return score >= 3;

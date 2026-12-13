@@ -92,7 +92,9 @@ public sealed class TurnSetupTests : IDisposable
         var settings = await settingsService.GetSettingsAsync();
         await settingsService.SaveProviderAsync(new LlmProviderConfig
         {
-            Id = "second", Name = "Second", DefaultModel = "second-default",
+            Id = "second",
+            Name = "Second",
+            DefaultModel = "second-default",
             Models = { new LlmModelInfo { Id = "special-model" } }
         }, null);
         var resolver = _host.Get<IProviderModelResolver>();

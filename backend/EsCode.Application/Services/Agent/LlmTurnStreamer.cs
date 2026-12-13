@@ -111,7 +111,7 @@ public sealed class LlmTurnStreamer
     }
 
     /// <summary>A tool-less follow-up call (delivery summary, wrap-up) whose text goes straight to the answer.</summary>
-    public async IAsyncEnumerable<AgentStreamEvent> StreamFollowUpAsync(AgentTurnState state, int maxTokens)
+    public static async IAsyncEnumerable<AgentStreamEvent> StreamFollowUpAsync(AgentTurnState state, int maxTokens)
     {
         var request = new LlmCompletionRequest(
             state.Provider, state.ApiKey, state.ModelId, state.LlmMessages, Tools: null, 0.2, maxTokens);

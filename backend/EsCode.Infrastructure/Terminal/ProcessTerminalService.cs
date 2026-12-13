@@ -28,8 +28,6 @@ public sealed class ProcessTerminalService : ITerminalService
         "npx vite", "dotnet watch", "python -m http.server", "uvicorn ", "flask run"
     };
 
-    private static readonly char[] ShellControlCharacters = { ';', '&', '|', '>', '<', '`', '\n', '\r' };
-
     public ProcessTerminalService(IWorkspaceService workspaceService)
     {
         _workspaceService = workspaceService;
@@ -147,12 +145,14 @@ public sealed class ProcessTerminalService : ITerminalService
     }
 
     /// <summary>
-    /// True when the command can run more than the single program it starts with: sequencing, pipes,
-    /// redirection, background jobs, command substitution or an embedded line break. Covers both
-    /// PowerShell and POSIX shell syntax, so a "read-only" prefix can never smuggle a second command.
+    /// Conservative screen shared by the read-only and safe-build checks: true when the command line
+    /// uses sequencing, pipes, redirection, background jobs, command substitution or a line break, in
+    /// PowerShell or POSIX syntax. Such a command always goes through approval. This is not a complete
+    /// shell parser; it is kept in this one method so a stricter analyzer can replace it.
     /// </summary>
     private static bool ContainsShellChaining(string cmd)
-        => cmd.IndexOfAny(ShellControlCharacters) >= 0 || cmd.Contains("$(", StringComparison.Ordinal);
+        => cmd.Any(c => c is ';' or '&' or '|' or '>' or '<' or '`' or '\n' or '\r')
+           || cmd.Contains("$(", StringComparison.Ordinal);
 
     private static string Truncate(string input, int maxChars)
     {

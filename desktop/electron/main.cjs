@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -10,15 +10,30 @@ const {
   isTrustedRendererUrl,
   isLoopbackHttpUrl
 } = require('./sessionToken.cjs');
-const { resolveBackendCommand } = require('./backendLauncher.cjs');
+const { resolveBackendCommand, resolvePackagedBackend } = require('./backendLauncher.cjs');
+const { pickBackendPort, LOOPBACK } = require('./backendPort.cjs');
+const { startBackend, stopBackend, killBackendNow } = require('./backendProcess.cjs');
+const { mainWindowWebPreferences, isPermissionAllowed, isNavigationAllowed } = require('./windowSecurity.cjs');
+const { userDataOverride } = require('./appPaths.cjs');
 const { createPtyManager, loadNodePty } = require('./ptyManager.cjs');
 const { registerPtyIpc } = require('./ptyIpc.cjs');
 const { fetchWorkspaceRoots, resolveAllowedCwd } = require('./workspaceRoots.cjs');
+const { setUpUpdates } = require('./updater/setUpUpdates.cjs');
 
-const BACKEND_URL = process.env.ESCODE_API_URL || 'http://127.0.0.1:5188';
-if (!isLoopbackHttpUrl(BACKEND_URL)) {
+// ESCODE_DATA_DIR moves the backend's data; Electron's own profile and logs follow it (must happen before `ready`).
+const userDataDir = userDataOverride(process.env);
+if (userDataDir) {
+  app.setPath('userData', userDataDir);
+  app.setAppLogsPath(path.join(userDataDir, 'logs'));
+}
+
+// A packaged app always starts its own bundled backend on a port it chooses; ESCODE_API_URL (reuse a backend a
+// launcher script started) is a source-checkout feature only.
+const IS_PACKAGED = app.isPackaged;
+let backendUrl = IS_PACKAGED ? null : process.env.ESCODE_API_URL || 'http://127.0.0.1:5188';
+if (backendUrl && !isLoopbackHttpUrl(backendUrl)) {
   // The session token must never leave this machine.
-  throw new Error(`ESCODE_API_URL must be an http loopback address, got: ${BACKEND_URL}`);
+  throw new Error(`ESCODE_API_URL must be an http loopback address, got: ${backendUrl}`);
 }
 const DEV_SERVER_URL = 'http://127.0.0.1:5175';
 const DEV_SERVER_ORIGINS = [DEV_SERVER_URL, 'http://localhost:5175'];
@@ -27,21 +42,23 @@ const DIST_INDEX = path.join(__dirname, '..', 'dist', 'index.html');
 // Per-launch API token. A launcher script that already started the backend passes the same value in
 // ESCODE_API_TOKEN; otherwise it is generated here and handed to the backend we spawn. It is kept in memory
 // only and removed from our own environment so nothing else we start inherits it.
-const API_TOKEN = resolveSessionToken(process.env);
+const API_TOKEN = resolveSessionToken(IS_PACKAGED ? {} : process.env);
 delete process.env[TOKEN_ENV];
 
 let backendProcess = null;
 let mainWindow = null;
+let updates = null;
 
 // Interactive terminal sessions of this launch. They live only in this process's memory and die with it.
 const nodePty = loadNodePty();
 const ptyManager = nodePty.pty ? createPtyManager({ pty: nodePty.pty }) : null;
-let quitAfterTerminalsClosed = false;
+let shutdownDone = false;
 
 /** GET a JSON document from our own backend with the session token. */
 function backendGetJson(apiPath) {
   return new Promise((resolve, reject) => {
-    const req = http.get(`${BACKEND_URL}${apiPath}`, { headers: { Authorization: `Bearer ${API_TOKEN}` } }, (res) => {
+    if (!backendUrl) return reject(new Error('backend not started'));
+    const req = http.get(`${backendUrl}${apiPath}`, { headers: { Authorization: `Bearer ${API_TOKEN}` } }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => (body += chunk));
@@ -62,8 +79,9 @@ function backendGetJson(apiPath) {
 const trustedPageOptions = () => ({
   distIndexPath: DIST_INDEX,
   devServerOrigins: DEV_SERVER_ORIGINS,
-  isPackaged: app.isPackaged
+  isPackaged: IS_PACKAGED
 });
+const isTrustedUrl = (url) => isTrustedRendererUrl(url, trustedPageOptions());
 
 /** True only for the top frame of our own window while it shows our own page. */
 function isTrustedSender(event) {
@@ -73,49 +91,31 @@ function isTrustedSender(event) {
     !mainWindow.isDestroyed() &&
     event.sender === mainWindow.webContents &&
     frame === mainWindow.webContents.mainFrame &&
-    isTrustedRendererUrl(frame.url, trustedPageOptions())
+    isTrustedUrl(frame.url)
   );
 }
 
 /** Resolves to { up, authorized }: is a backend listening, and does it accept our token? */
 function probeBackend() {
-  return new Promise((resolve) => {
-    const down = { up: false, authorized: false };
-    const req = http.get(`${BACKEND_URL}/api/health`, { headers: { Authorization: `Bearer ${API_TOKEN}` } }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => (body += chunk));
-      res.on('end', () => {
-        if (res.statusCode !== 200) return resolve(down);
-        try {
-          resolve({ up: true, authorized: JSON.parse(body).authorized === true });
-        } catch {
-          resolve({ up: true, authorized: false });
-        }
-      });
-    });
-    req.on('error', () => resolve(down));
-    req.setTimeout(1500, () => {
-      req.destroy();
-      resolve(down);
-    });
-  });
+  return backendGetJson('/api/health')
+    .then((health) => ({ up: true, authorized: health && health.authorized === true }))
+    .catch((err) => ({ up: /^HTTP /.test(err.message) || err instanceof SyntaxError, authorized: false }));
 }
 
-/** Starts the backend unless one that accepts our token is already running. Returns false if the API is unusable. */
-async function ensureBackendStarted() {
+/** Source checkout: reuse a backend that accepts our token, or start one with `dotnet`. False if the API is unusable. */
+async function ensureDevBackendStarted() {
   const existing = await probeBackend();
   if (existing.up) return existing.authorized;
 
   const backendRoot = path.resolve(__dirname, '..', '..', 'backend', 'EsCode.Api');
-  const launch = resolveBackendCommand({ backendRoot, backendUrl: BACKEND_URL });
+  const launch = resolveBackendCommand({ backendRoot, backendUrl });
 
   if (launch) {
     backendProcess = spawn(launch.command, launch.args, {
       cwd: backendRoot,
       windowsHide: true,
       stdio: 'ignore',
-      env: backendEnv({ ...process.env, ...launch.env }, API_TOKEN)
+      env: backendEnv({ ...process.env, ...launch.env, ESCODE_PARENT_PID: String(process.pid) }, API_TOKEN)
     });
     backendProcess.on('error', () => {
       backendProcess = null;
@@ -131,14 +131,70 @@ async function ensureBackendStarted() {
   return true;
 }
 
-function createMainWindow() {
-  // macOS routes Cmd+C / Cmd+V / Cmd+Q through the application menu, so it needs a minimal one.
+/** Output of the bundled backend goes to `<logs>/backend.log`, readable by this user only. */
+function openBackendLog() {
+  try {
+    const dir = app.getPath('logs');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = path.join(dir, 'backend.log');
+    return { file, fd: fs.openSync(file, 'w', 0o600) };
+  } catch {
+    return { file: null, fd: null };
+  }
+}
+
+/**
+ * Packaged app: start the bundled self-contained backend on 5188, or on another free loopback port when 5188 is
+ * taken, with a fresh token, packaged-only CORS and our pid (it stops itself if we die). Throws with a message for
+ * the error dialog when it cannot be started.
+ */
+async function startPackagedBackend() {
+  const log = openBackendLog();
+  const stdio = log.fd === null ? 'ignore' : ['ignore', log.fd, log.fd];
+  let lastError = null;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const port = await pickBackendPort({ preferred: attempt === 0 ? 5188 : 0 });
+      const url = `http://${LOOPBACK}:${port}`;
+      const launch = resolvePackagedBackend({ resourcesPath: process.resourcesPath, backendUrl: url });
+      if (!launch) throw new Error(`Paketteki backend bulunamadı: ${path.join(process.resourcesPath, 'backend')}`);
+      backendUrl = url;
+      const env = backendEnv(
+        {
+          ...process.env,
+          ESCODE_PACKAGED_APP: '1',
+          ESCODE_PARENT_PID: String(process.pid),
+          ASPNETCORE_ENVIRONMENT: 'Production'
+        },
+        API_TOKEN
+      );
+      try {
+        backendProcess = await startBackend({ launch, env, spawn, probe: probeBackend, stdio });
+        backendProcess.once('exit', () => (backendProcess = null));
+        return;
+      } catch (err) {
+        lastError = err;
+        if (!err.retryable) break;
+      }
+    }
+  } finally {
+    if (log.fd !== null) fs.closeSync(log.fd);
+  }
+  backendUrl = null;
+  const where = log.file ? `\n\nAyrıntılar: ${log.file}` : '';
+  throw new Error(`${lastError ? lastError.message : 'Backend başlatılamadı.'}${where}`);
+}
+
+function installApplicationMenu() {
+  // macOS routes Cmd+C / Cmd+V / Cmd+Q through the application menu, so it needs a standard one.
   Menu.setApplicationMenu(
     process.platform === 'darwin'
       ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
       : null
   );
+}
 
+function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1520,
     height: 940,
@@ -146,42 +202,35 @@ function createMainWindow() {
     minHeight: 680,
     backgroundColor: '#0e1116',
     title: 'EsCode AI IDE',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+    webPreferences: mainWindowWebPreferences(path.join(__dirname, 'preload.cjs'))
   });
 
-  // Terminal output is untrusted text: nothing it prints (or anything else) may open another window.
+  // Terminal output is untrusted text: nothing it prints (or anything else) may open another window or replace
+  // the app page.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isNavigationAllowed(url, isTrustedUrl)) event.preventDefault();
+  });
+  mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
   // Sessions belong to one page load: a reload, a navigation or a crashed renderer ends them.
   if (ptyManager) {
     mainWindow.webContents.on('did-navigate', () => ptyManager.disposeAll());
     mainWindow.webContents.on('render-process-gone', () => ptyManager.disposeAll());
     mainWindow.on('closed', () => ptyManager.disposeAll());
   }
+  mainWindow.on('closed', () => (mainWindow = null));
 
-  const devServerUrl = DEV_SERVER_URL;
-  const distIndex = DIST_INDEX;
-
-  if (!app.isPackaged && process.env.ESCODE_USE_DIST !== '1') {
-    http
-      .get(devServerUrl, () => {
-        mainWindow.loadURL(devServerUrl);
-      })
-      .on('error', () => {
-        if (fs.existsSync(distIndex)) {
-          mainWindow.loadFile(distIndex);
-        } else {
-          mainWindow.loadURL(devServerUrl);
-        }
-      });
-  } else if (fs.existsSync(distIndex)) {
-    mainWindow.loadFile(distIndex);
-  } else {
-    mainWindow.loadURL(devServerUrl);
+  if (IS_PACKAGED || process.env.ESCODE_USE_DIST === '1') {
+    if (fs.existsSync(DIST_INDEX)) mainWindow.loadFile(DIST_INDEX);
+    else if (!IS_PACKAGED) mainWindow.loadURL(DEV_SERVER_URL);
+    return;
   }
+  http
+    .get(DEV_SERVER_URL, () => mainWindow.loadURL(DEV_SERVER_URL))
+    .on('error', () => {
+      if (fs.existsSync(DIST_INDEX)) mainWindow.loadFile(DIST_INDEX);
+      else mainWindow.loadURL(DEV_SERVER_URL);
+    });
 }
 
 ipcMain.handle('dialog:openDirectory', async () => {
@@ -192,7 +241,7 @@ ipcMain.handle('dialog:openDirectory', async () => {
   return result.filePaths[0];
 });
 
-ipcMain.handle('backend:getUrl', () => BACKEND_URL);
+ipcMain.handle('backend:getUrl', () => backendUrl);
 
 // The token only goes to the top frame of our own window while it shows our own page.
 ipcMain.handle('backend:getApiToken', (event) => {
@@ -200,53 +249,111 @@ ipcMain.handle('backend:getApiToken', (event) => {
   return API_TOKEN;
 });
 
+/** Delivers an event to the app's own page only. */
+function sendToPage(channel, ...args) {
+  const contents = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
+  if (!contents || contents.isDestroyed()) return;
+  if (!isTrustedUrl(contents.getURL())) return;
+  contents.send(channel, ...args);
+}
+
 registerPtyIpc({
   ipcMain,
   manager: ptyManager,
   unavailableReason: nodePty.error,
   isTrustedSender,
   resolveCwd: async (cwd) => resolveAllowedCwd(cwd, await fetchWorkspaceRoots(backendGetJson)),
-  send: (channel, ...args) => {
-    const contents = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
-    if (!contents || contents.isDestroyed()) return;
-    if (!isTrustedRendererUrl(contents.getURL(), trustedPageOptions())) return;
-    contents.send(channel, ...args);
-  }
+  send: sendToPage
 });
 
+/** Hangs up every terminal (whole process trees) and stops the backend we started; safe to call twice. */
+async function shutDownChildren() {
+  if (ptyManager && ptyManager.count() > 0) await ptyManager.closeAll().catch(() => {});
+  const child = backendProcess;
+  backendProcess = null;
+  await stopBackend(child);
+}
+
+/** For the packaged smoke test only: where the backend listens, its pid and whether it accepted our token. */
+function writeLaunchInfo(extra) {
+  const file = process.env.ESCODE_LAUNCH_INFO_FILE;
+  if (!file || !path.isAbsolute(file)) return;
+  const info = { backendUrl, backendPid: backendProcess ? backendProcess.pid : null, version: app.getVersion() };
+  try {
+    fs.writeFileSync(file, JSON.stringify({ ...info, ...extra }), { mode: 0o600 });
+  } catch {
+    // diagnostics only
+  }
+}
+
 app.whenReady().then(async () => {
-  const usable = await ensureBackendStarted();
-  if (!usable) {
+  installApplicationMenu();
+  // Only the app page may write to the clipboard; every other permission is denied for every page.
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback) =>
+    callback(isPermissionAllowed(permission, contents ? contents.getURL() : '', isTrustedUrl))
+  );
+  session.defaultSession.setPermissionCheckHandler((contents, permission) =>
+    isPermissionAllowed(permission, contents ? contents.getURL() : '', isTrustedUrl)
+  );
+
+  if (IS_PACKAGED) {
+    try {
+      await startPackagedBackend();
+    } catch (err) {
+      dialog.showErrorBox('EsCode başlatılamadı', `Yerel EsCode sunucusu (backend) başlatılamadı.\n\n${err.message}`);
+      app.quit();
+      return;
+    }
+  } else if (!(await ensureDevBackendStarted())) {
     dialog.showErrorBox(
       'EsCode backend rejected this session',
-      `A backend is already running on ${BACKEND_URL}, but it was started with a different session token ` +
+      `A backend is already running on ${backendUrl}, but it was started with a different session token ` +
         `(or without one), so this window cannot talk to it.\n\n` +
         `Stop that backend and start EsCode again, or start both with the same ${TOKEN_ENV} value.`
     );
     app.quit();
     return;
   }
+
+  const health = await probeBackend();
+  writeLaunchInfo({ authorized: health.authorized === true });
   createMainWindow();
+
+  updates = setUpUpdates({
+    ipcMain,
+    isTrustedSender,
+    publish: (status) => sendToPage('update:status', status),
+    backendGetJson,
+    prepareForInstall: async () => {
+      shutdownDone = true;
+      await shutDownChildren();
+    }
+  });
+  updates.checkNow();
 });
 
+// macOS keeps the app (and its backend) running without windows until the user quits; the Dock icon reopens it.
 app.on('window-all-closed', () => {
-  if (backendProcess) {
-    try {
-      backendProcess.kill();
-    } catch {}
-    backendProcess = null;
-  }
-  // There is no dock "activate" handler that reopens a window, so the app also quits on macOS.
-  app.quit();
+  if (process.platform !== 'darwin') app.quit();
+});
+app.on('activate', () => {
+  if (!mainWindow && backendUrl) createMainWindow();
 });
 
-// Quitting: hang up every terminal (whole process trees) first, then quit; the synchronous kill in
-// `will-quit` / `exit` is the backstop so that no shell or dev server outlives the app.
+// Quitting: hang up every terminal and stop the backend (it stops its language servers and MCP servers), then
+// quit for real. The synchronous kills in `will-quit` / `exit` are the backstop so that nothing outlives the app.
 app.on('before-quit', (event) => {
-  if (!ptyManager || quitAfterTerminalsClosed || ptyManager.count() === 0) return;
+  if (shutdownDone) return;
   event.preventDefault();
-  quitAfterTerminalsClosed = true;
-  ptyManager.closeAll().finally(() => app.quit());
+  shutdownDone = true;
+  shutDownChildren().finally(() => app.quit());
 });
-app.on('will-quit', () => ptyManager && ptyManager.disposeAll());
-process.on('exit', () => ptyManager && ptyManager.disposeAll());
+app.on('will-quit', () => {
+  if (ptyManager) ptyManager.disposeAll();
+  killBackendNow(backendProcess);
+});
+process.on('exit', () => {
+  if (ptyManager) ptyManager.disposeAll();
+  killBackendNow(backendProcess);
+});
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => app.quit());

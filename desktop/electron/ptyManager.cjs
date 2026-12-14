@@ -69,6 +69,9 @@ function ensureSpawnHelperExecutable(requireFn) {
   } catch {
     return;
   }
+  // In a packaged app the helper is unpacked next to app.asar (see electron-builder.config.cjs: asarUnpack); the
+  // build already sets its executable bit there (scripts/afterPack.cjs), and a signed bundle is read-only anyway.
+  root = root.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
   const candidates = [
     path.join(root, 'build', 'Release', 'spawn-helper'),
     path.join(root, 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper')

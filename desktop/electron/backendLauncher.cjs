@@ -62,4 +62,23 @@ function resolveBackendCommand({
   };
 }
 
-module.exports = { findDotnet, resolveBackendCommand };
+/** File name of the self-contained backend that a packaged app carries in `resources/backend`. */
+function packagedBackendFileName(platform = process.platform) {
+  return platform === 'win32' ? 'EsCode.Api.exe' : 'EsCode.Api';
+}
+
+/**
+ * The bundled backend of a packaged app: `<resources>/backend/EsCode.Api[.exe]`, a self-contained build that needs
+ * no .NET on the machine. Its working directory is that folder (appsettings.json lives there). Returns null when
+ * the file is missing, so the caller can show an error instead of starting something else.
+ */
+function resolvePackagedBackend({ resourcesPath, backendUrl, platform = process.platform, exists = fs.existsSync }) {
+  if (!resourcesPath) return null;
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const cwd = p.join(resourcesPath, 'backend');
+  const command = p.join(cwd, packagedBackendFileName(platform));
+  if (!exists(command)) return null;
+  return { command, args: ['--urls', backendUrl], env: {}, cwd };
+}
+
+module.exports = { findDotnet, resolveBackendCommand, resolvePackagedBackend, packagedBackendFileName };

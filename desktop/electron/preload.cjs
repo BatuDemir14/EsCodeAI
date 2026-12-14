@@ -22,5 +22,14 @@ contextBridge.exposeInMainWorld('escodeDesktop', {
     ack: (id, chars) => ipcRenderer.send('pty:ack', id, chars),
     onData: (listener) => subscribe('pty:data', listener),
     onExit: (listener) => subscribe('pty:exit', listener)
+  },
+  // Application updates. The page can read the status, toggle the setting and ask to install a downloaded update;
+  // where updates come from is fixed in the main process.
+  updates: {
+    getStatus: () => ipcRenderer.invoke('update:getStatus'),
+    isEnabled: () => ipcRenderer.invoke('update:getEnabled'),
+    setEnabled: (enabled) => ipcRenderer.invoke('update:setEnabled', enabled),
+    install: (rendererBusy) => ipcRenderer.invoke('update:install', { rendererBusy: rendererBusy === true }),
+    onStatus: (listener) => subscribe('update:status', listener)
   }
 });

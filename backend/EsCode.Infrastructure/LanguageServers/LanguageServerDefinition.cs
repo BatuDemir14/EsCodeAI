@@ -10,6 +10,7 @@ namespace EsCode.Infrastructure.LanguageServers;
 /// (tsserver plugins and the workspace's TypeScript; MSBuild targets of the project), so the server starts
 /// without asking only when the approval policy would run this command without asking.
 /// </param>
+/// <param name="InitializationOptions">Builds the <c>initializationOptions</c> of <c>initialize</c> from the root and the resolved executable.</param>
 public sealed record LanguageServerDefinition(
     string Language,
     string DisplayName,
@@ -17,4 +18,5 @@ public sealed record LanguageServerDefinition(
     IReadOnlyList<string> Arguments,
     IReadOnlyDictionary<string, string> LanguageIds,
     string EquivalentCheckCommand,
-    string InstallHint);
+    string InstallHint,
+    Func<string, string, object?>? InitializationOptions = null);

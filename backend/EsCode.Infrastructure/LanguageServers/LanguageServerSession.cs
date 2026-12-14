@@ -216,6 +216,7 @@ internal sealed class LanguageServerSession : IAsyncDisposable
     {
         processId = Environment.ProcessId,
         clientInfo = new { name = "EsCode" },
+        initializationOptions = _definition.InitializationOptions?.Invoke(_rootPath, _executable),
         rootUri = LspUris.FromPath(_rootPath),
         rootPath = _rootPath,
         workspaceFolders = new[] { new { uri = LspUris.FromPath(_rootPath), name = Path.GetFileName(Path.TrimEndingDirectorySeparator(_rootPath)) } },
@@ -304,7 +305,7 @@ internal sealed class LanguageServerSession : IAsyncDisposable
     {
         TimeoutException => "Dil sunucusu başlangıçta yanıt vermedi.",
         Win32Exception => "Dil sunucusu başlatılamadı: " + ex.Message,
-        _ => "Dil sunucusu başlatılamadı." + StderrSuffix()
+        _ => "Dil sunucusu başlatılamadı: " + (ex.Message.Length <= 300 ? ex.Message : ex.Message[..300]) + StderrSuffix()
     };
 
     public async ValueTask DisposeAsync()

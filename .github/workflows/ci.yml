@@ -41,6 +41,10 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: dotnet format backend/EsCode.sln --verify-no-changes --no-restore
 
+      # The one end-to-end test with a real language server (issue #17). TypeScript 5: TypeScript 7 ships no tsserver.js.
+      - name: Install typescript-language-server
+        run: npm install -g typescript-language-server@4 typescript@5
+
       - name: Test
         run: dotnet test backend/EsCode.sln --nologo --no-build --filter "FullyQualifiedName!~LiveLmStudio"
 

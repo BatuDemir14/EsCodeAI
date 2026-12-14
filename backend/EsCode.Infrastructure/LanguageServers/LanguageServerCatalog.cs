@@ -20,7 +20,8 @@ public static class LanguageServerCatalog
             [".jsx"] = "javascriptreact"
         },
         "npx tsc --noEmit",
-        "npm install -g typescript-language-server typescript");
+        "npm install -g typescript-language-server typescript@5",
+        TypeScriptServerLocator.InitializationOptions);
 
     public static LanguageServerDefinition CSharp { get; } = new(
         "csharp",

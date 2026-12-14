@@ -87,3 +87,45 @@ describe('resolveBackendCommand', () => {
     expect(launch).toBeNull();
   });
 });
+
+describe('resolvePackagedBackend', () => {
+  const { resolvePackagedBackend } = createRequire(import.meta.url)('./backendLauncher.cjs');
+
+  it('starts the bundled self-contained backend on macOS / Linux, without dotnet', () => {
+    const launch = resolvePackagedBackend({
+      resourcesPath: '/Applications/EsCode.app/Contents/Resources',
+      backendUrl: 'http://127.0.0.1:61234',
+      platform: 'darwin',
+      exists: existing('/Applications/EsCode.app/Contents/Resources/backend/EsCode.Api')
+    });
+
+    expect(launch).toEqual({
+      command: '/Applications/EsCode.app/Contents/Resources/backend/EsCode.Api',
+      args: ['--urls', 'http://127.0.0.1:61234'],
+      env: {},
+      cwd: '/Applications/EsCode.app/Contents/Resources/backend'
+    });
+  });
+
+  it('starts EsCode.Api.exe on Windows', () => {
+    const resources = 'C:\\Program Files\\EsCode\\resources';
+    const launch = resolvePackagedBackend({
+      resourcesPath: resources,
+      backendUrl: URL,
+      platform: 'win32',
+      exists: existing(`${resources}\\backend\\EsCode.Api.exe`)
+    });
+
+    expect(launch.command).toBe(`${resources}\\backend\\EsCode.Api.exe`);
+    expect(launch.cwd).toBe(`${resources}\\backend`);
+  });
+
+  it('returns null when the bundled backend is missing (the app shows an error instead)', () => {
+    expect(
+      resolvePackagedBackend({ resourcesPath: '/r', backendUrl: URL, platform: 'linux', exists: () => false })
+    ).toBeNull();
+    expect(
+      resolvePackagedBackend({ resourcesPath: '', backendUrl: URL, platform: 'linux', exists: () => true })
+    ).toBeNull();
+  });
+});

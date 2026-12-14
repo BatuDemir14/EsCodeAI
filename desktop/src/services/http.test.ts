@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from './apiClient';
 import { getApiToken, resetApiToken } from './apiAuth';
 import { apiFetch, BASE_URL, requestJson } from './http';
+import { resetApiBaseUrl } from './backendUrl';
 
 const TOKEN = 'vitest-session-token-0123456789abcdef0123456789abcdef';
 
@@ -28,6 +29,7 @@ function sentHeaders(mock: FetchMock, call = 0): Headers {
 
 beforeEach(() => {
   resetApiToken();
+  resetApiBaseUrl();
 });
 
 afterEach(() => {

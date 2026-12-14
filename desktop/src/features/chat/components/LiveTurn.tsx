@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ToolResultCards } from '../../codeGraph/components/ToolResultCards';
+import { HookRunLines } from '../../hooks/components/HookRunLines';
 import { useEditorStore } from '../../editor/store';
 import { useChatStore } from '../store';
 import { ApprovalPrompt } from './ApprovalPrompt';
@@ -30,6 +31,7 @@ export const LiveTurn: React.FC = () => {
   const pendingTerminalApprovals = useChatStore((s) => s.pendingTerminalApprovals);
   const retryStatus = useChatStore((s) => s.retryStatus);
   const isCompacting = useChatStore((s) => s.isCompacting);
+  const hookRuns = useChatStore((s) => s.hookRuns);
   const chat = useChatStore.getState();
   const editor = useEditorStore.getState();
   const openFile = (path: string) => void editor.openFile(path);
@@ -54,6 +56,7 @@ export const LiveTurn: React.FC = () => {
       </div>
       <WorkTraceCollapsible isLive elapsedSec={liveElapsedSec} reasoning={streamingReasoning} tools={streamingTools} />
       <ToolResultCards tools={streamingTools} />
+      <HookRunLines runs={hookRuns} />
 
       {pendingTerminalApprovals.map((req) => (
         <ApprovalPrompt

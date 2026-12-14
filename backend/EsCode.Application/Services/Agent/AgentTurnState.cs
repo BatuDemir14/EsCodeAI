@@ -127,6 +127,16 @@ public sealed class AgentTurnState
     public int DiffsCountAtLastContinuation { get; set; }
     public int MissingPlanDeliverableReminders { get; set; }
 
+    // ---- Hooks (issue #16) ----
+    /// <summary>Times a Stop hook sent the turn back to the model (at most <see cref="Hooks.HookTurnStep.MaxStopContinuations"/>).</summary>
+    public int StopHookContinuations { get; set; }
+    /// <summary>Set by the Stop hooks when the turn goes back to the model; cleared when it is read.</summary>
+    public bool StopHookContinueRequested { get; set; }
+    /// <summary>True once the Stop hooks ran for the end of this turn.</summary>
+    public bool StopHooksRan { get; set; }
+    /// <summary>Set when a UserPromptSubmit hook blocked the prompt: the message shown to the user.</summary>
+    public string? PromptBlockedByHook { get; set; }
+
     // ---- Persistence flags ----
     public bool UserMessagePersisted { get; set; }
     public bool AssistantMessagePersisted { get; set; }

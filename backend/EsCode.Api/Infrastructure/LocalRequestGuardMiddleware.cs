@@ -20,9 +20,9 @@ public sealed class LocalRequestGuardMiddleware
         _next = next;
     }
 
-    public async Task InvokeAsync(HttpContext context)
+    public async Task InvokeAsync(HttpContext context, LocalOriginPolicy origins)
     {
-        var rejection = Reject(context);
+        var rejection = Reject(context, origins);
         if (rejection is null)
         {
             await _next(context);
@@ -34,7 +34,7 @@ public sealed class LocalRequestGuardMiddleware
         await context.Response.WriteAsync(JsonSerializer.Serialize(new ApiError(rejection), JsonOptions));
     }
 
-    private static string? Reject(HttpContext context)
+    private static string? Reject(HttpContext context, LocalOriginPolicy policy)
     {
         // Null only happens for in-memory test servers; a real socket always has a remote address.
         var remote = context.Connection.RemoteIpAddress;
@@ -49,7 +49,7 @@ public sealed class LocalRequestGuardMiddleware
         }
 
         var origins = context.Request.Headers.Origin;
-        if (origins.Count > 0 && !origins.All(LocalOrigins.IsAllowedOrigin))
+        if (origins.Count > 0 && !origins.All(policy.IsAllowedOrigin))
         {
             return "Origin is not allowed.";
         }

@@ -263,3 +263,25 @@ describe('resolveActiveSession', () => {
     expect(next).toMatchObject({ id: 'new', title: 'a'.repeat(44), activeModeId: 'plan', messages: [] });
   });
 });
+
+describe('hook events', () => {
+  it('collects hook runs of the turn and clears them when the next turn begins', () => {
+    const hookRun = {
+      event: 'PreToolUse' as const,
+      source: 'user' as const,
+      name: 'node guard.js',
+      hookKey: 'k',
+      toolName: 'write_file',
+      outcome: 'blocked' as const,
+      exitCode: 2,
+      durationMs: 12,
+      message: 'no',
+      finishedAtUtc: '2026-12-14T10:00:00Z'
+    };
+    let state = reduceStreamEvent(initialStreamState, { type: 'hook', hook: hookRun });
+    state = reduceStreamEvent(state, { type: 'hook' });
+
+    expect(state.hookRuns).toEqual([hookRun]);
+    expect(beginStream(state, 's2').hookRuns).toEqual([]);
+  });
+});

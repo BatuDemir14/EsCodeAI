@@ -50,6 +50,9 @@ public sealed class LocalSecretProtector : ISecretProtector
         return new LocalSecretProtector(stores);
     }
 
+    /// <summary>The key stores in the order they are tried (tests: an explicit data directory never uses the Keychain).</summary>
+    internal IReadOnlyList<ISecretKeyStore> KeyStores => _keyStores;
+
     public string Protect(string plainText)
     {
         if (string.IsNullOrEmpty(plainText))

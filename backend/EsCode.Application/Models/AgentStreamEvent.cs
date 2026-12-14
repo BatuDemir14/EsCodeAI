@@ -5,7 +5,7 @@ using EsCode.Domain.Models;
 namespace EsCode.Application.Models;
 
 public sealed record AgentStreamEvent(
-    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, retrying, notice, thinking_unsupported, compaction_start, compaction, compaction_failed, checkpoint, todos, error, done
+    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, retrying, notice, thinking_unsupported, compaction_start, compaction, compaction_failed, checkpoint, todos, hook, error, done
     string? Text = null,
     ToolExecutionRecord? Tool = null,
     PendingDiffChange? Diff = null,
@@ -31,4 +31,6 @@ public sealed record AgentStreamEvent(
     // done: why the turn was stopped early (see TurnStopReasons); null when it ended on its own.
     string? StopReason = null,
     // todos: the agent's whole to-do list after an accepted update_todos call.
-    IReadOnlyList<TodoItem>? Todos = null);
+    IReadOnlyList<TodoItem>? Todos = null,
+    // hook: one finished run of a user-defined hook (issue #16), shown as one line in the chat.
+    HookRunInfo? Hook = null);

@@ -1,4 +1,4 @@
-export type SettingsCategory = 'general' | 'models' | 'agents' | 'modes' | 'git';
+export type SettingsCategory = 'general' | 'models' | 'agents' | 'modes' | 'git' | 'hooks';
 
 export interface ProviderTestResult {
   success: boolean;

@@ -17,4 +17,6 @@
 @import './settings.css';
 @import './overlays.css';
 @import './code-graph.css';
+@import './hooks.css';
 @import './a11y.css';
+@import './updates.css';

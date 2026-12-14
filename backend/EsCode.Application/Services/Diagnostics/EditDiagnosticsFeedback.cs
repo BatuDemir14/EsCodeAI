@@ -48,7 +48,7 @@ public sealed class EditDiagnosticsFeedback : IEditDiagnosticsFeedback
             DocumentSyncResult sync;
             try
             {
-                sync = await _servers.SyncDocumentAsync(change.WorkspacePath, change.RelativePath, DiagnosticsTrigger.Agent, budget.Token);
+                sync = await _servers.SyncDocumentAsync(change.WorkspacePath, change.RelativePath, DiagnosticsTrigger.Agent, context, budget.Token);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {

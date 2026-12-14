@@ -10,6 +10,9 @@ public sealed class LanguageServerOptions
     /// <summary>A server with no request for this long is shut down (issue #17: 10 minutes).</summary>
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>How often idle servers are looked for.</summary>
+    public TimeSpan IdleCheckInterval { get; init; } = TimeSpan.FromMinutes(1);
+
     /// <summary>Longest wait for the answer to <c>initialize</c>.</summary>
     public TimeSpan InitializeTimeout { get; init; } = TimeSpan.FromSeconds(60);
 

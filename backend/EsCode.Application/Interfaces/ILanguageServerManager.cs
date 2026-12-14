@@ -17,9 +17,16 @@ public interface ILanguageServerManager
 
     /// <summary>
     /// Sends the file (its current content on disk) to the server of its language, starting the server when
-    /// allowed. Never throws for a missing or failing server: the result says why nothing was sent.
+    /// allowed. An agent-triggered start also needs <paramref name="agentContext"/>, whose active mode must grant
+    /// the terminal permission the equivalent check command needs; without it only an already running server is
+    /// used. Never throws for a missing or failing server: the result says why nothing was sent.
     /// </summary>
-    Task<DocumentSyncResult> SyncDocumentAsync(string rootPath, string relativePath, DiagnosticsTrigger trigger, CancellationToken ct = default);
+    Task<DocumentSyncResult> SyncDocumentAsync(
+        string rootPath,
+        string relativePath,
+        DiagnosticsTrigger trigger,
+        ToolExecutionContext? agentContext = null,
+        CancellationToken ct = default);
 
     /// <summary>The user's explicit approval: starts the server of <paramref name="language"/> for the root.</summary>
     Task<IReadOnlyList<LanguageServerStatusInfo>> StartAsync(string rootPath, string language, CancellationToken ct = default);

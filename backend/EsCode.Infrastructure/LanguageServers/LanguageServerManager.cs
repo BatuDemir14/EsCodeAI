@@ -22,12 +22,12 @@ public sealed class LanguageServerManager : ILanguageServerManager, IAsyncDispos
     private readonly Timer _idleTimer;
     private bool _disposed;
 
-    public LanguageServerManager(LanguageServerOptions options, ISettingsService settings, ITerminalApprovalService approvals)
+    public LanguageServerManager(
+        LanguageServerOptions options, ISettingsService settings, ITerminalApprovalService approvals, IModePolicyService modes)
     {
         _options = options;
-        _policy = new LanguageServerLaunchPolicy(settings, approvals);
-        var period = options.IdleTimeout < TimeSpan.FromMinutes(1) ? options.IdleTimeout : TimeSpan.FromMinutes(1);
-        _idleTimer = new Timer(_ => _ = StopIdleAsync(), null, period, period);
+        _policy = new LanguageServerLaunchPolicy(settings, approvals, modes);
+        _idleTimer = new Timer(_ => _ = StopIdleAsync(), null, options.IdleCheckInterval, options.IdleCheckInterval);
     }
 
     public string? LanguageOf(string relativePath) => DefinitionFor(relativePath)?.Language;
@@ -64,7 +64,7 @@ public sealed class LanguageServerManager : ILanguageServerManager, IAsyncDispos
             {
                 (state, message) = ended;
             }
-            else if (await _policy.MayStartAsync(key, definition, DiagnosticsTrigger.Editor, ct))
+            else if (await _policy.WhyNotAsync(key, definition, DiagnosticsTrigger.Editor, null, ct) is null)
             {
                 state = LanguageServerStates.Idle;
             }
@@ -86,7 +86,8 @@ public sealed class LanguageServerManager : ILanguageServerManager, IAsyncDispos
         return result;
     }
 
-    public async Task<DocumentSyncResult> SyncDocumentAsync(string rootPath, string relativePath, DiagnosticsTrigger trigger, CancellationToken ct = default)
+    public async Task<DocumentSyncResult> SyncDocumentAsync(
+        string rootPath, string relativePath, DiagnosticsTrigger trigger, ToolExecutionContext? agentContext = null, CancellationToken ct = default)
     {
         var definition = _options.Enabled ? DefinitionFor(relativePath) : null;
         if (definition is null) return DocumentSyncResult.Skipped(null, "no language server for this file");
@@ -97,9 +98,9 @@ public sealed class LanguageServerManager : ILanguageServerManager, IAsyncDispos
         var info = new FileInfo(fullPath);
         if (!info.Exists || info.Length > _options.MaxFileBytes) return DocumentSyncResult.Skipped(definition.Language, "file missing or too large");
 
-        var session = await GetOrStartSessionAsync(rootPath, definition, trigger, explicitStart: false, ct);
-        if (session is null) return DocumentSyncResult.Skipped(definition.Language, "language server not available");
-        if (session.State == LanguageServerStates.Failed) return DocumentSyncResult.Skipped(definition.Language, "language server failed");
+        var (session, whyNot) = await GetOrStartSessionAsync(rootPath, definition, trigger, agentContext, explicitStart: false, ct);
+        if (session is null) return DocumentSyncResult.Skipped(definition.Language, whyNot ?? LanguageServerSkipReasons.Failed);
+        if (session.State == LanguageServerStates.Failed) return DocumentSyncResult.Skipped(definition.Language, LanguageServerSkipReasons.Failed);
 
         var text = await File.ReadAllTextAsync(fullPath, ct);
         var languageId = definition.LanguageIds[Path.GetExtension(relative).ToLowerInvariant()];
@@ -126,7 +127,7 @@ public sealed class LanguageServerManager : ILanguageServerManager, IAsyncDispos
                 _ = stale.DisposeAsync().AsTask();
             }
         }
-        await GetOrStartSessionAsync(rootPath, definition, null, explicitStart: true, ct);
+        await GetOrStartSessionAsync(rootPath, definition, DiagnosticsTrigger.Editor, null, explicitStart: true, ct);
         return await GetStatusAsync(rootPath, ct);
     }
 
@@ -175,35 +176,45 @@ public sealed class LanguageServerManager : ILanguageServerManager, IAsyncDispos
         });
     }
 
-    private async Task<LanguageServerSession?> GetOrStartSessionAsync(
-        string rootPath, LanguageServerDefinition definition, DiagnosticsTrigger? trigger, bool explicitStart, CancellationToken ct)
+    /// <summary>The running session, or a new one when the policy allows a start; otherwise null and the reason.</summary>
+    private async Task<(LanguageServerSession? Session, string? WhyNot)> GetOrStartSessionAsync(
+        string rootPath,
+        LanguageServerDefinition definition,
+        DiagnosticsTrigger trigger,
+        ToolExecutionContext? agentContext,
+        bool explicitStart,
+        CancellationToken ct)
     {
         var rootKey = RootRelativePaths.Key(rootPath);
         var key = SessionKey(rootKey, definition.Language);
         lock (_lock)
         {
-            if (_disposed) return null;
+            if (_disposed) return (null, LanguageServerSkipReasons.Failed);
+            // An already running server is used whoever asks: syncing a file starts nothing new.
             if (_sessions.TryGetValue(key, out var existing))
             {
                 existing.Touch();
-                return existing;
+                return (existing, null);
             }
-            if (!explicitStart && _ended.TryGetValue(key, out var ended) && ended.State == LanguageServerStates.Failed) return null;
+            if (!explicitStart && _ended.TryGetValue(key, out var ended) && ended.State == LanguageServerStates.Failed)
+            {
+                return (null, LanguageServerSkipReasons.Failed);
+            }
         }
 
         var executable = ExecutableLocator.Find(definition.Command, _options.ExtraSearchDirectories);
-        if (executable is null) return null;
-        if (!explicitStart && !await _policy.MayStartAsync(key, definition, trigger, ct))
+        if (executable is null) return (null, LanguageServerSkipReasons.NotInstalled);
+        if (!explicitStart && await _policy.WhyNotAsync(key, definition, trigger, agentContext, ct) is { } whyNot)
         {
             await PublishStatusAsync(rootPath);
-            return null;
+            return (null, whyNot);
         }
 
         LanguageServerSession session;
         lock (_lock)
         {
-            if (_disposed) return null;
-            if (_sessions.TryGetValue(key, out var raced)) return raced;
+            if (_disposed) return (null, LanguageServerSkipReasons.Failed);
+            if (_sessions.TryGetValue(key, out var raced)) return (raced, null);
             _rootPaths[rootKey] = rootPath;
             _ended.Remove(key);
             session = new LanguageServerSession(
@@ -216,7 +227,7 @@ public sealed class LanguageServerManager : ILanguageServerManager, IAsyncDispos
             _sessions[key] = session;
         }
         session.Start();
-        return session;
+        return (session, null);
     }
 
     private void OnDiagnostics(string rootKey, string relativePath, IReadOnlyList<DiagnosticEntry> diagnostics)

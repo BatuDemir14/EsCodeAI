@@ -53,7 +53,7 @@ public sealed class GetDiagnosticsTool : IToolHandler
                 return new ToolExecutionResult(true, true, $"No language server handles '{location.Address}' (supported: TypeScript/JavaScript and C# files).");
             }
 
-            var sync = await _servers.SyncDocumentAsync(location.Root.Path, location.RelativePath, DiagnosticsTrigger.Agent, ct);
+            var sync = await _servers.SyncDocumentAsync(location.Root.Path, location.RelativePath, DiagnosticsTrigger.Agent, context, ct);
             if (sync is { Accepted: true, NextPublish: { } publish })
             {
                 try
@@ -68,7 +68,7 @@ public sealed class GetDiagnosticsTool : IToolHandler
             }
             else
             {
-                notes.Add($"No fresh diagnostics: {sync.Reason}.");
+                notes.Add($"No fresh diagnostics for this file: {sync.Reason}.");
             }
 
             entries.AddRange(_servers.GetDiagnostics(location.Root.Path, location.RelativePath)

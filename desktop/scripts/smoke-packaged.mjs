@@ -90,7 +90,10 @@ async function main() {
   delete env.ESCODE_API_URL;
   delete env.ELECTRON_RUN_AS_NODE;
 
-  const app = spawn(executable, [], { env, stdio: 'ignore' });
+  // Never the user's login Keychain: Chromium's "<App> Safe Storage" key goes to a mock keychain (the app also adds
+  // this switch itself whenever ESCODE_DATA_DIR is set).
+  const switches = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
+  const app = spawn(executable, switches, { env, stdio: 'ignore' });
   let exited = false;
   app.once('exit', () => (exited = true));
   let info = null;

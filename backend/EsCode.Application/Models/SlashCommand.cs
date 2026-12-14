@@ -24,4 +24,13 @@ public sealed record SlashCommand(
     public const string ArgumentsPlaceholder = "$ARGUMENTS";
 
     public bool AcceptsArguments => Template.Contains(ArgumentsPlaceholder, StringComparison.Ordinal);
+
+    /// <summary>
+    /// True for a workspace command whose name a user command already has: the user's command keeps the name and
+    /// this one is only reachable as <c>/workspace:name</c>.
+    /// </summary>
+    public bool Shadowed { get; init; }
+
+    /// <summary>What the user types after <c>/</c>: the name, or <c>workspace:name</c> for a shadowed command.</summary>
+    public string InvocationName => Shadowed ? $"{WorkspaceSource}:{Name}" : Name;
 }

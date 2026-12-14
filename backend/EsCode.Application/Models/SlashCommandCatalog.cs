@@ -4,5 +4,5 @@ namespace EsCode.Application.Models;
 public sealed record SlashCommandCatalog(IReadOnlyList<SlashCommand> Commands, IReadOnlyList<SlashCommandProblem> Problems)
 {
     public SlashCommand? Find(string name) =>
-        Commands.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+        Commands.FirstOrDefault(c => string.Equals(c.InvocationName, name, StringComparison.OrdinalIgnoreCase));
 }

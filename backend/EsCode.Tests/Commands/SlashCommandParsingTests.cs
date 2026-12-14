@@ -109,6 +109,7 @@ public sealed class SlashCommandParsingTests
     [InlineData("/fix-tests api and db", "fix-tests", "api and db")]
     [InlineData("  /Fix-Tests\nmultiline\nargs", "fix-tests", "multiline\nargs")]
     [InlineData("/review", "review", "")]
+    [InlineData("/workspace:deploy now", "workspace:deploy", "now")]
     public void Invocations_AreSplitIntoNameAndArguments(string prompt, string name, string args)
     {
         Assert.True(SlashCommandText.TryParseInvocation(prompt, out var parsedName, out var parsedArgs));

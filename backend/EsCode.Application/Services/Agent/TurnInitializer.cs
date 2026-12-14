@@ -73,16 +73,17 @@ public sealed class TurnInitializer
         var userPromptText = slashCommand?.ExpandedText ?? typedPrompt;
 
         var chosenMode = await _modePolicyService.GetModeAsync(request.ModeId, ct);
-        var chosenModelId = request.ModelId ?? chosenMode.PreferredModelId;
-        var (mode, commandModelId, setupNotices) = await SlashCommandTurnOverrides.ApplyAsync(
-            slashCommand, chosenMode, chosenModelId, _modePolicyService, _settingsService, ct);
-        bool modelFromCommand = !string.Equals(commandModelId, chosenModelId, StringComparison.Ordinal);
+        var setupNotices = new List<string>();
+        var mode = await SlashCommandTurnOverrides.ApplyModeAsync(slashCommand, chosenMode, _modePolicyService, setupNotices, ct);
 
-        var (provider, apiKey, modelId) = await _providerModelResolver.ResolveAsync(
-            modelFromCommand ? null : request.ProviderId ?? mode.PreferredProviderId,
-            commandModelId,
+        // Provider and model always come from the user's own choice (and the mode they chose), never from a
+        // command; a user-level command may only pick another model of that same provider.
+        var (provider, apiKey, chosenModelId) = await _providerModelResolver.ResolveAsync(
+            request.ProviderId ?? chosenMode.PreferredProviderId,
+            request.ModelId ?? chosenMode.PreferredModelId,
             settings,
             ct);
+        var modelId = SlashCommandTurnOverrides.ApplyModel(slashCommand, provider, chosenModelId, setupNotices);
 
         var (availableInputBudget, maxOutputTokens) = TokenBudgetCalculator.Resolve(provider, modelId, settings);
         var thinkingLevel = ThinkingLevels.Parse(request.ThinkingLevel);

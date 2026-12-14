@@ -60,16 +60,49 @@ public sealed class SlashCommandServiceTests : IDisposable
     }
 
     [Fact]
-    public void AWorkspaceCommand_OverridesTheUserCommandOfTheSameName()
+    public void OnAUserWorkspaceCollision_TheUserCommandKeepsTheName_AndTheWorkspaceOneIsShadowed()
     {
         UserCommand("deploy.md", "USER version");
         WorkspaceCommand("deploy.md", "WORKSPACE version");
 
         var catalog = _service.Load([_workspace]);
 
-        var deploy = Assert.Single(catalog.Commands, c => c.Name == "deploy");
-        Assert.Equal(SlashCommand.WorkspaceSource, deploy.Source);
-        Assert.Equal("WORKSPACE version", deploy.Template);
+        var byName = catalog.Find("deploy")!;
+        Assert.Equal(SlashCommand.UserSource, byName.Source);
+        Assert.Equal("USER version", byName.Template);
+        var shadowed = catalog.Find("workspace:deploy")!;
+        Assert.True(shadowed.Shadowed);
+        Assert.Equal(SlashCommand.WorkspaceSource, shadowed.Source);
+        Assert.Equal("WORKSPACE version", shadowed.Template);
+        Assert.Equal(2, catalog.Commands.Count(c => c.Name == "deploy"));
+
+        Assert.Equal("USER version", _service.TryExpand("/deploy", [_workspace])!.ExpandedText);
+        Assert.Equal("WORKSPACE version", _service.TryExpand("/workspace:deploy", [_workspace])!.ExpandedText);
+    }
+
+    [Fact]
+    public void AWorkspaceCommandWithoutCollision_IsNotShadowed()
+    {
+        WorkspaceCommand("deploy.md", "WORKSPACE version");
+
+        var deploy = _service.Load([_workspace]).Find("deploy")!;
+
+        Assert.False(deploy.Shadowed);
+        Assert.Equal("deploy", deploy.InvocationName);
+        Assert.Null(_service.Load([_workspace]).Find("workspace:deploy"));
+    }
+
+    [Fact]
+    public void BuiltIns_AlwaysWin_OverUserCommandsToo()
+    {
+        UserCommand("review.md", "USER review");
+        UserCommand("init.md", "USER init");
+
+        var catalog = _service.Load([_workspace]);
+
+        Assert.Equal(SlashCommand.BuiltInSource, catalog.Find("review")!.Source);
+        Assert.Equal(SlashCommand.BuiltInSource, catalog.Find("init")!.Source);
+        Assert.Equal(2, catalog.Problems.Count(p => p.Source == SlashCommand.UserSource && p.Message.Contains("yerleşik")));
     }
 
     [Fact]

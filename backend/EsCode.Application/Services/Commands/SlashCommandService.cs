@@ -9,8 +9,9 @@ namespace EsCode.Application.Services.Commands;
 /// Loads custom commands from <c>&lt;data dir&gt;/commands/*.md</c> (user) and <c>.escode/commands/*.md</c> in each
 /// workspace root. The files are untrusted project content: they are read only from inside their real
 /// directory (a symbolic link that leaves it is skipped), size- and count-capped, and their text is only ever
-/// used as the user's prompt. A workspace command replaces a user command of the same name; the first root wins
-/// among roots; built-in names cannot be taken. Files are read on every call, so edits show up at once.
+/// used as the user's prompt. Precedence: built-in names cannot be taken at all; on a user/workspace collision the
+/// user's command keeps the name and the workspace one is listed as shadowed (invocable only as
+/// <c>/workspace:name</c>); the first root wins among roots. Files are read on every call, so edits show up at once.
 /// </summary>
 public sealed class SlashCommandService : ISlashCommandService
 {
@@ -41,6 +42,7 @@ public sealed class SlashCommandService : ISlashCommandService
         }
 
         var workspaceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var shadowed = new List<SlashCommand>();
         foreach (var root in workspaceRoots.Where(r => !string.IsNullOrWhiteSpace(r)))
         {
             var realRoot = WorkspacePathGuard.ResolveRealPath(root);
@@ -48,13 +50,24 @@ public sealed class SlashCommandService : ISlashCommandService
             var directory = Path.Combine(realRoot, ".escode", "commands");
             foreach (var command in ReadDirectory(directory, realRoot, SlashCommand.WorkspaceSource, WorkspaceDirectory, problems))
             {
-                if (workspaceNames.Add(command.Name)) byName[command.Name] = command;
+                if (!workspaceNames.Add(command.Name)) continue; // the first root wins among roots
+                if (byName.ContainsKey(command.Name))
+                {
+                    // The user's own command keeps the name; the project's stays listed, reachable as /workspace:name.
+                    shadowed.Add(command with { Shadowed = true });
+                }
+                else
+                {
+                    byName[command.Name] = command;
+                }
             }
         }
 
         var commands = BuiltInSlashCommands.All
             .Concat(byName.Values)
+            .Concat(shadowed)
             .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(c => c.Shadowed)
             .ToList();
         return new SlashCommandCatalog(commands, problems);
     }

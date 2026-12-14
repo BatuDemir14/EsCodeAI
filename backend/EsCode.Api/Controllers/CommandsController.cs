@@ -1,6 +1,7 @@
 using EsCode.Api.Contracts;
 using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EsCode.Api.Controllers;
@@ -48,7 +49,9 @@ public sealed class CommandsController : ControllerBase
         var catalog = _commands.Load(roots);
         return Ok(new SlashCommandListDto(
             catalog.Commands
-                .Select(c => new SlashCommandDto(c.Name, c.Description, c.Source, c.ModeId, c.ModelId, c.AcceptsArguments))
+                .Select(c => new SlashCommandDto(
+                    c.InvocationName, c.Description, c.Source, c.ModeId, c.ModelId, c.AcceptsArguments,
+                    c.Shadowed ? SlashCommand.UserSource : null))
                 .ToList(),
             catalog.Problems));
     }

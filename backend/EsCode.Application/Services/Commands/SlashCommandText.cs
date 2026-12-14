@@ -21,7 +21,7 @@ public static class SlashCommandText
         @"^[a-z0-9][a-z0-9_-]{0,39}$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     private static readonly Regex InvocationPattern = new(
-        @"^/(?<name>[A-Za-z0-9][A-Za-z0-9_-]{0,39})(?=\s|$)(?<args>[\s\S]*)$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        @"^/(?<name>(?:workspace:)?[A-Za-z0-9][A-Za-z0-9_-]{0,39})(?=\s|$)(?<args>[\s\S]*)$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     /// <summary>The command name of a file name (<c>Fix-Tests.md</c> → <c>fix-tests</c>), or null when it is not a valid name.</summary>
     public static string? NameFromFileName(string fileName)

@@ -54,18 +54,24 @@ public sealed class CommandsEndpointTests : IClassFixture<EsCodeApiFactory>, IDi
     }
 
     [Fact]
-    public async Task ByWorkspacePath_AlsoListsUserCommandsFromTheDataDirectory()
+    public async Task ByWorkspacePath_ListsUserCommands_AndAWorkspaceCommandOfTheSameNameAsShadowed()
     {
         var userDir = Path.Combine(_factory.DataDirectory, "commands");
         Directory.CreateDirectory(userDir);
         File.WriteAllText(Path.Combine(userDir, "standup.md"), "Write my standup.");
+        WorkspaceCommand("standup.md", "Project standup.");
         try
         {
             using var client = _factory.CreateClient();
 
             var body = await JsonAsync(await client.GetAsync($"/api/commands?workspacePath={Uri.EscapeDataString(_workspace)}"));
 
+            // Name collision: the user's command keeps the name, the project's is listed shadowed under a qualified name.
+            var shadowed = Command(body, "workspace:standup");
+            Assert.Equal("workspace", shadowed.GetProperty("source").GetString());
+            Assert.Equal("user", shadowed.GetProperty("shadowedBy").GetString());
             Assert.Equal("user", Command(body, "standup").GetProperty("source").GetString());
+            Assert.Equal(JsonValueKind.Null, Command(body, "standup").GetProperty("shadowedBy").ValueKind);
         }
         finally
         {

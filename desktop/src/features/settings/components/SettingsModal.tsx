@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Bot, Cpu, GitBranch, ShieldCheck, Sliders, X } from 'lucide-react';
+import { Bot, Cpu, GitBranch, ShieldCheck, Sliders, Webhook, X } from 'lucide-react';
 import type { AppSettings } from '../../../types/api';
+import { HooksSection } from '../../hooks/components/HooksSection';
 import { useSettingsStore } from '../store';
 import type { SettingsCategory } from '../types';
 import { AgentsSecuritySection } from './AgentsSecuritySection';
@@ -82,6 +83,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ initialCategory, s
           >
             <GitBranch size={15} /> Git & Diff Review
           </button>
+          <button
+            className={`settings-nav-btn ${category === 'hooks' ? 'active' : ''}`}
+            onClick={() => setCategory('hooks')}
+          >
+            <Webhook size={15} /> Hook'lar
+          </button>
         </div>
 
         {/* Right Content */}
@@ -93,6 +100,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ initialCategory, s
               {category === 'agents' && 'Agents, Tool Broker Permissions & Sandbox'}
               {category === 'modes' && 'Built-in & Custom Modes'}
               {category === 'git' && 'Git, Checkpoints & Review Controls'}
+              {category === 'hooks' && "Hook'lar · Araç Öncesi/Sonrası Komutlar"}
             </h2>
             <button className="icon-btn" aria-label="Close settings" onClick={onClose}>
               <X size={18} />
@@ -104,6 +112,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ initialCategory, s
           {shows('agents') && <AgentsSecuritySection draft={draft} updateSetting={updateSetting} />}
           {shows('modes') && <ModesSection />}
           {shows('git') && <GitSection draft={draft} updateSetting={updateSetting} />}
+          {shows('hooks') && <HooksSection />}
         </div>
       </div>
     </div>

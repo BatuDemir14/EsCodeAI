@@ -1,5 +1,6 @@
 import type { TodoItem } from './todos';
 import type { InlineCompletionSettingsFields } from './completion';
+import type { HookRunInfo } from './hooks';
 
 export interface LlmModelInfo {
   id: string;
@@ -368,6 +369,7 @@ export interface AgentStreamEvent {
     | 'compaction_failed'
     | 'checkpoint'
     | 'todos'
+    | 'hook'
     | 'error'
     | 'done';
   text?: string;
@@ -390,6 +392,8 @@ export interface AgentStreamEvent {
   stopReason?: TurnStopReason | null;
   /** `todos`: the agent's whole to-do list after an accepted update. */
   todos?: TodoItem[] | null;
+  /** `hook`: one finished run of a user-defined hook. */
+  hook?: HookRunInfo | null;
 }
 
 /** Reasons the backend reports in `done.stopReason` (see TurnStopReasons in the backend). */

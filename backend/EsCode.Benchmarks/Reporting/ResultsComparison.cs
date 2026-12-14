@@ -11,8 +11,8 @@ public static class ResultsComparison
         var inv = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
         sb.Append("## Comparison with the previous run\n\n");
-        sb.Append(inv, $"- Previous: {previous.StartedAtUtc:yyyy-MM-dd HH:mm:ss} UTC, commit {previous.RunnerCommit}, {previous.Mode} mode, model {previous.ModelId}\n");
-        sb.Append(inv, $"- Current: {current.StartedAtUtc:yyyy-MM-dd HH:mm:ss} UTC, commit {current.RunnerCommit}, {current.Mode} mode, model {current.ModelId}\n");
+        sb.Append(inv, $"- Previous: {previous.StartedAtUtc:yyyy-MM-dd HH:mm:ss} UTC, commit {E(previous.RunnerCommit)}, {E(previous.Mode)} mode, model {E(previous.ModelId)}\n");
+        sb.Append(inv, $"- Current: {current.StartedAtUtc:yyyy-MM-dd HH:mm:ss} UTC, commit {E(current.RunnerCommit)}, {E(current.Mode)} mode, model {E(current.ModelId)}\n");
         if (previous.Mode != current.Mode || previous.ModelId != current.ModelId || previous.PromptLanguage != current.PromptLanguage)
         {
             sb.Append("- Note: mode, model or prompt language differ between the two runs; the deltas compare different things.\n");
@@ -37,17 +37,17 @@ public static class ResultsComparison
         {
             if (!old.TryGetValue(task.Key, out var prior))
             {
-                sb.Append(inv, $"| {task.Key} | (not run) | {Verdict(task)} | new | {task.ModelRoundTrips} | {task.ToolCalls} | {task.Tokens.Total} | {MarkdownReportWriter.Cost(task.EstimatedCostUsd)} | {MarkdownReportWriter.Seconds(task.DurationMs)} |\n");
+                sb.Append(inv, $"| {E(task.Key)} | (not run) | {Verdict(task)} | new | {task.ModelRoundTrips} | {task.ToolCalls} | {task.Tokens.Total} | {MarkdownReportWriter.Cost(task.EstimatedCostUsd)} | {MarkdownReportWriter.Seconds(task.DurationMs)} |\n");
                 continue;
             }
 
-            sb.Append(inv, $"| {task.Key} | {Verdict(prior)} | {Verdict(task)} | {Change(prior, task)} | {Signed(task.ModelRoundTrips - prior.ModelRoundTrips)} | {Signed(task.ToolCalls - prior.ToolCalls)} | {Signed(task.Tokens.Total - prior.Tokens.Total)} | {CostDelta(prior.EstimatedCostUsd, task.EstimatedCostUsd)} | {SecondsDelta(task.DurationMs - prior.DurationMs)} |\n");
+            sb.Append(inv, $"| {E(task.Key)} | {Verdict(prior)} | {Verdict(task)} | {Change(prior, task)} | {Signed(task.ModelRoundTrips - prior.ModelRoundTrips)} | {Signed(task.ToolCalls - prior.ToolCalls)} | {Signed(task.Tokens.Total - prior.Tokens.Total)} | {CostDelta(prior.EstimatedCostUsd, task.EstimatedCostUsd)} | {SecondsDelta(task.DurationMs - prior.DurationMs)} |\n");
         }
 
         var currentKeys = current.Tasks.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var gone in previous.Tasks.Where(t => !currentKeys.Contains(t.Key)))
         {
-            sb.Append(inv, $"| {gone.Key} | {Verdict(gone)} | (not run) | removed | | | | | |\n");
+            sb.Append(inv, $"| {E(gone.Key)} | {Verdict(gone)} | (not run) | removed | | | | | |\n");
         }
 
         return sb.ToString();
@@ -60,8 +60,11 @@ public static class ResultsComparison
         return current.Tasks.Count(t => old.TryGetValue(t.Key, out var prior) && prior.Success && t.Outcome == TaskResult.OutcomeFailed);
     }
 
+    /// <summary>The previous results file is input like any other: its text is escaped too.</summary>
+    private static string E(string? text) => MarkdownEscaper.Inline(text);
+
     private static string Verdict(TaskResult task) =>
-        task.FailureCategory is null ? task.Outcome : $"{task.Outcome} ({task.FailureCategory})";
+        E(task.FailureCategory is null ? task.Outcome : $"{task.Outcome} ({task.FailureCategory})");
 
     private static string Change(TaskResult before, TaskResult after)
     {

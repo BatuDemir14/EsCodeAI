@@ -19,10 +19,10 @@ public static class HiddenVerifier
         CancellationToken ct = default)
     {
         var hidden = Path.Combine(workspace, VerificationSpec.HiddenDirectoryName);
-        if (Directory.Exists(hidden))
+        // Whatever the agent put under this name (a folder, a file, a link) is not part of the verification.
+        if (DirectoryCopy.IsLink(hidden) || Directory.Exists(hidden))
         {
-            // Whatever the agent put under this name is not part of the verification.
-            Directory.Delete(hidden, recursive: true);
+            SafeDelete.DeleteTree(hidden);
         }
         else if (File.Exists(hidden))
         {

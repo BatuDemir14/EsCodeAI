@@ -32,7 +32,9 @@ public sealed record LiveRunEstimate(int TaskCount, long TokenCeiling, decimal? 
                 ? string.Create(inv, $"Rough cost ceiling: {CostCeilingUsd.Value:0.00} USD (every capped token at the dearer of the input/output price).")
                 : "Rough cost ceiling: unknown (no price configured for this model; set the price to get an estimate).",
             string.Create(inv, $"Wall-time ceiling: {WallTimeCeilingSeconds / 60.0:0.#} minutes."),
-            "The agent runs commands and code written by the model on this machine, inside temp directories."
+            "WARNING: code written by the model is executed on this machine UNSANDBOXED, with your user rights: it can",
+            "use the network and read or write any file you can. Only the environment is scrubbed (no keys or tokens)",
+            "and the working directory is a temp folder. Use a container, a VM or a throwaway account if that is not acceptable."
         ];
     }
 }

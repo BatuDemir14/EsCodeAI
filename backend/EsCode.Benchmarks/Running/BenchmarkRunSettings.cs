@@ -6,7 +6,7 @@ using EsCode.Benchmarks.Verification;
 namespace EsCode.Benchmarks.Running;
 
 /// <summary>Everything a <see cref="BenchmarkRunner"/> needs for one run.</summary>
-public sealed class BenchmarkRunSettings
+public sealed record BenchmarkRunSettings
 {
     public required BenchmarkMode Mode { get; init; }
 
@@ -14,6 +14,14 @@ public sealed class BenchmarkRunSettings
 
     /// <summary>The model of the run. Scripted mode uses <see cref="ModelTarget.Scripted"/>.</summary>
     public required ModelTarget Target { get; init; }
+
+    /// <summary>
+    /// Whether code the agent wrote may be executed: by the agent's own commands (<c>node x.js</c>) and by
+    /// the hidden verification, which imports the agent's files. Off by default. Such code runs unsandboxed,
+    /// as the current user. When off, those commands are denied and counted as "approval needed", and the
+    /// verification is not run.
+    /// </summary>
+    public bool AllowAgentCode { get; init; }
 
     public string Language { get; init; } = BenchmarkTask.DefaultLanguage;
 

@@ -77,6 +77,9 @@ public static class IsolationGuard
                (child[root.Length] == Path.DirectorySeparatorChar || child[root.Length] == Path.AltDirectorySeparatorChar);
     }
 
+    /// <summary>True when <paramref name="path"/> is <paramref name="parent"/> or below it.</summary>
+    public static bool IsSameOrInside(string path, string parent) => SamePath(path, parent) || IsInside(path, parent);
+
     private static bool SamePath(string a, string b) =>
         string.Equals(TrimSeparators(Path.GetFullPath(a)), TrimSeparators(Path.GetFullPath(b)), PathComparison);
 

@@ -59,14 +59,13 @@ public sealed class TaskRunner
             ILlmClient? client = scenario is not null
                 ? new ScriptedLlmClient(scenario, task.ScriptedDirectory, Placeholders())
                 : _settings.LiveClientOverride?.Invoke(task);
-            host = BenchmarkHost.Create(_runRoot.Path, sandbox, _settings.Target, monitor, client);
+            var policy = BenchmarkApprovalPolicy.ForToolchain(task.Toolchain, _settings.AllowAgentCode);
+            host = BenchmarkHost.Create(_runRoot.Path, sandbox, _settings.Target, monitor, client, policy);
             await host.ConfigureAsync(sandbox, _settings.Target, limits, ct);
             context = new TaskRunContext(task, scenario, sandbox, client as ScriptedLlmClient);
 
             var before = WorkspaceSnapshot.Capture(sandbox.Workspace);
-            var responder = new ApprovalResponder(
-                host.Get<ITerminalApprovalService>(),
-                BenchmarkApprovalPolicy.ForToolchain(task.Toolchain));
+            var responder = new ApprovalResponder(host.Get<ITerminalApprovalService>(), policy);
             var summary = new AgentTurnSummary();
             var agentClock = Stopwatch.StartNew();
             int turns = await RunTurnsAsync(host, task, context, limits, monitor, responder, summary);
@@ -76,7 +75,10 @@ public sealed class TaskRunner
             var changed = WorkspaceSnapshot.Capture(sandbox.Workspace).ChangedSince(before);
             KeepWorkspace(task, scenario, sandbox);
 
-            var verification = await HiddenVerifier.RunAsync(task, toolchain, sandbox.Workspace, sandbox.ScratchDirectory, ct);
+            // The hidden verification imports and runs the agent's files, so it needs the same permission.
+            var verification = _settings.AllowAgentCode
+                ? await HiddenVerifier.RunAsync(task, toolchain, sandbox.Workspace, sandbox.ScratchDirectory, ct)
+                : null;
             total.Stop();
 
             return Finish(task, scenario, BuildResult(
@@ -187,7 +189,7 @@ public sealed class TaskRunner
         RunLimitsMonitor monitor,
         ApprovalResponder responder,
         AgentTurnSummary summary,
-        VerificationOutcome verification,
+        VerificationOutcome? verification,
         int turns,
         IReadOnlyList<string> changed,
         long agentMs,
@@ -209,18 +211,23 @@ public sealed class TaskRunner
                       string.Join(" | ", denied.Take(MaxListedCommands)) +
                       (denied.Count > MaxListedCommands ? $" (+{denied.Count - MaxListedCommands} more)" : string.Empty));
         }
-        if (!verification.Passed)
+        if (verification is null)
+        {
+            notes.Add("hidden verification not run: it executes agent-written code, which was not enabled for this run (--allow-agent-code)");
+        }
+        else if (!verification.Passed)
         {
             notes.Add(verification.TimedOut ? "verification timed out" : $"verification failed (exit code {verification.ExitCode})");
             if (verification.OutputTail.Length > 0) notes.Add(verification.OutputTail);
         }
 
+        bool passed = verification is { Passed: true };
         return new TaskResult
         {
             Id = task.Id,
-            Outcome = verification.Passed ? TaskResult.OutcomePassed : TaskResult.OutcomeFailed,
-            Success = verification.Passed,
-            FailureCategory = verification.Passed ? null : Categorize(capHit, stopReason, denied.Count),
+            Outcome = passed ? TaskResult.OutcomePassed : TaskResult.OutcomeFailed,
+            Success = passed,
+            FailureCategory = passed ? null : Categorize(capHit, stopReason, denied.Count, verificationRan: verification is not null),
             StopReason = stopReason,
             CapHit = capHit,
             Turns = turns,
@@ -239,7 +246,7 @@ public sealed class TaskRunner
                 ClampToInt(tokens.CacheCreation)),
             DurationMs = totalMs,
             AgentDurationMs = agentMs,
-            VerificationDurationMs = verification.DurationMs,
+            VerificationDurationMs = verification?.DurationMs ?? 0,
             FilesChanged = changed.Count,
             ChangedFiles = changed.Take(MaxListedFiles).ToList(),
             Notes = notes
@@ -247,14 +254,14 @@ public sealed class TaskRunner
     }
 
     /// <summary>The failure category of a task whose verification did not pass.</summary>
-    public static string Categorize(string? capHit, string stopReason, int approvalsDenied)
+    public static string Categorize(string? capHit, string stopReason, int approvalsDenied, bool verificationRan = true)
     {
         if (capHit is not null) return FailureCategories.CapHit;
         return stopReason switch
         {
             StopReasons.LoopGuard => FailureCategories.LoopGuard,
             StopReasons.ModelError => FailureCategories.ModelError,
-            _ when approvalsDenied > 0 => FailureCategories.ApprovalNeeded,
+            _ when approvalsDenied > 0 || !verificationRan => FailureCategories.ApprovalNeeded,
             StopReasons.Completed => FailureCategories.VerificationFailed,
             _ => FailureCategories.Other
         };
@@ -292,13 +299,34 @@ public sealed class TaskRunner
             return;
         }
 
-        var name = scenario is null or { Name: ScriptedScenario.SolveName } ? task.Id : $"{task.Id}-{scenario.Name}";
-        var destination = Path.Combine(_settings.KeepWorkspacesDirectory, name);
-        if (Directory.Exists(destination))
-        {
-            Directory.Delete(destination, recursive: true);
-        }
+        var destination = KeepDestination(_settings.KeepWorkspacesDirectory, task.Id, scenario?.Name);
+        SafeDelete.DeleteTree(destination);
         DirectoryCopy.Copy(sandbox.Workspace, destination, WorkspaceSnapshot.IsIgnoredDirectory);
+    }
+
+    /// <summary>
+    /// The folder a task's workspace is kept in. Ids and scenario names are validated when they are loaded;
+    /// they are reduced to safe characters again here, and the result has to lie strictly inside
+    /// <paramref name="keepDirectory"/>, because the folder is deleted before it is written.
+    /// </summary>
+    /// <exception cref="BenchmarkIsolationException">The folder would not be inside the keep directory.</exception>
+    public static string KeepDestination(string keepDirectory, string taskId, string? scenarioName)
+    {
+        var name = scenarioName is null or ScriptedScenario.SolveName ? taskId : $"{taskId}-{scenarioName}";
+        var safe = new string(name.Select(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-' ? c : '_').ToArray());
+        if (safe.Length == 0 || safe.Length > 120)
+        {
+            throw new BenchmarkIsolationException("Refusing to keep a workspace: the task or scenario name is not usable as a folder name.");
+        }
+
+        var root = Path.GetFullPath(keepDirectory);
+        var destination = Path.GetFullPath(Path.Combine(root, safe));
+        if (!IsolationGuard.IsInside(destination, root) ||
+            !string.Equals(Path.GetDirectoryName(destination), root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.Ordinal))
+        {
+            throw new BenchmarkIsolationException("Refusing to keep a workspace outside the output directory.");
+        }
+        return destination;
     }
 
     private Dictionary<string, string> Placeholders()

@@ -77,6 +77,12 @@ public sealed class BenchmarkCli
             {
                 Print(line);
             }
+            if (!options.AllowAgentCode)
+            {
+                Print("Nothing was run. A live run executes code written by the model (its own test runs and the hidden " +
+                      "verification). If you accept that, re-run with --allow-agent-code (and --yes).");
+                return ExitUsage;
+            }
             if (!options.Yes)
             {
                 Print("Nothing was run. Re-run with --yes to start the live benchmark.");
@@ -94,6 +100,8 @@ public sealed class BenchmarkCli
             Mode = mode,
             Tasks = tasks,
             Target = target,
+            // Scripted mode only runs the repository's own prepared files; live mode needs the explicit flag.
+            AllowAgentCode = mode == BenchmarkMode.Scripted || options.AllowAgentCode,
             Language = options.Language,
             Sanitizer = _sanitizer,
             KeepWorkspacesDirectory = options.KeepWorkspaces ? Path.Combine(outputDirectory, "workspaces") : null,
@@ -102,7 +110,8 @@ public sealed class BenchmarkCli
         settings = ConfigureSettings?.Invoke(settings) ?? settings;
 
         Print($"Running {tasks.Count} task(s) in {(mode == BenchmarkMode.Live ? "live" : "scripted")} mode...");
-        var results = await new BenchmarkRunner(settings).RunAsync(ct);
+        // Secrets are redacted on the values themselves, before JSON or Markdown escaping changes their spelling.
+        var results = ResultsSanitizer.Apply(await new BenchmarkRunner(settings).RunAsync(ct), _sanitizer);
 
         var comparison = previous is null ? null : ResultsComparison.Build(previous, results);
         // Last line of defence: whatever reached the report text, a key never leaves the process in it.

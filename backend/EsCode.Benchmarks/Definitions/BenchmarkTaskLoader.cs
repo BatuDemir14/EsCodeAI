@@ -17,8 +17,11 @@ public static partial class BenchmarkTaskLoader
 
     private static readonly string[] KnownToolchains = ["node", "python"];
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9-]{1,48}$")]
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{1,48}\z")]
     private static partial Regex ValidId();
+
+    /// <summary>The rule for task ids and scenario names: <c>^[a-z0-9][a-z0-9-]{1,48}$</c>.</summary>
+    public static bool IsValidName(string? name) => name is not null && ValidId().IsMatch(name);
 
     /// <summary>The task set shipped next to the runner.</summary>
     public static string DefaultSuiteDirectory => Path.Combine(AppContext.BaseDirectory, "Suite");
@@ -81,6 +84,12 @@ public static partial class BenchmarkTaskLoader
             {
                 var scenario = JsonSerializer.Deserialize<ScriptedScenario>(File.ReadAllText(file), Json)
                     ?? throw new JsonException("empty file");
+                // The name becomes part of directory names (temp sandbox, kept workspace) and of report keys.
+                if (!IsValidName(scenario.Name))
+                {
+                    throw new BenchmarkUsageException(
+                        $"Scripted scenario '{task.Id}/{Path.GetFileName(file)}': name must be lower-case letters, digits and '-' (2 to 49 characters).");
+                }
                 scenarios.Add(scenario);
             }
             catch (JsonException ex)

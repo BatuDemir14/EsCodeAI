@@ -8,6 +8,7 @@ namespace EsCode.Benchmarks.Verification;
 /// Starts a child process from an argument array (no shell), with a timeout that kills the whole process
 /// tree, and with an environment built from scratch: only what a toolchain needs to start is passed on, so
 /// API keys, tokens and the rest of the caller's environment never reach code the agent wrote.
+/// This is not a sandbox: the process still runs as the current user, with that user's file and network access.
 /// </summary>
 public static class ScrubbedProcess
 {
@@ -20,7 +21,7 @@ public static class ScrubbedProcess
         "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE"
     ];
 
-    public static async Task<ProcessOutcome> RunAsync(
+    public static Task<ProcessOutcome> RunAsync(
         string fileName,
         IReadOnlyList<string> arguments,
         string workingDirectory,
@@ -28,22 +29,28 @@ public static class ScrubbedProcess
         TimeSpan timeout,
         CancellationToken ct = default)
     {
-        var psi = new ProcessStartInfo
-        {
-            FileName = fileName,
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
+        var psi = new ProcessStartInfo { FileName = fileName, WorkingDirectory = workingDirectory };
         foreach (var argument in arguments)
         {
             psi.ArgumentList.Add(argument);
         }
+        return RunAsync(psi, scratchDirectory, timeout, ct);
+    }
+
+    /// <summary>Runs a prepared start info (file, argument list, working directory); everything else is set here.</summary>
+    public static async Task<ProcessOutcome> RunAsync(
+        ProcessStartInfo psi,
+        string scratchDirectory,
+        TimeSpan timeout,
+        CancellationToken ct = default)
+    {
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+        psi.RedirectStandardInput = true;
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.StandardOutputEncoding = Encoding.UTF8;
+        psi.StandardErrorEncoding = Encoding.UTF8;
         ApplyEnvironment(psi.Environment, scratchDirectory);
 
         var stopwatch = Stopwatch.StartNew();

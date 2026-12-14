@@ -2,6 +2,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Benchmarks.Definitions;
 using EsCode.Infrastructure;
 using EsCode.Infrastructure.Llm;
+using EsCode.Infrastructure.Terminal;
 using EsCode.Infrastructure.Tools;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -9,10 +10,11 @@ namespace EsCode.Benchmarks.Running;
 
 /// <summary>
 /// The services of one task run: the same composition as the API (<c>AddEsCodeCore</c>), in process, over the
-/// run's own data directory. Nothing is hosted and no port is opened. Three registrations differ from the
+/// run's own data directory. Nothing is hosted and no port is opened. Four registrations differ from the
 /// application, all of them additions made here:
-/// the model client is metered, the provider comes from memory instead of the database, and the
-/// <c>web_fetch</c> tool is left out so a task cannot be solved by downloading an answer.
+/// the model client is metered, the provider comes from memory instead of the database, the
+/// <c>web_fetch</c> tool is left out so a task is not solved by fetching an answer with it, and commands are
+/// started by the <see cref="BenchmarkTerminalService"/> (argument arrays, scrubbed environment).
 /// </summary>
 public sealed class BenchmarkHost : IDisposable
 {
@@ -27,7 +29,8 @@ public sealed class BenchmarkHost : IDisposable
         BenchmarkSandbox sandbox,
         ModelTarget target,
         RunLimitsMonitor monitor,
-        ILlmClient? modelClient)
+        ILlmClient? modelClient,
+        BenchmarkApprovalPolicy policy)
     {
         var services = new ServiceCollection();
         services.AddEsCodeCore(sandbox.DatabasePath);
@@ -37,6 +40,8 @@ public sealed class BenchmarkHost : IDisposable
             services.Remove(webFetch);
         }
 
+        services.AddSingleton<ITerminalService>(sp => new BenchmarkTerminalService(
+            new ProcessTerminalService(sp.GetRequiredService<IWorkspaceService>()), policy, sandbox));
         services.AddSingleton<IProviderModelResolver>(new FixedProviderResolver(target));
         services.AddSingleton<ILlmClientFactory>(sp =>
         {

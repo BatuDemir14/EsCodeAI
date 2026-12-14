@@ -23,12 +23,15 @@ public sealed record BenchmarkOptions
           --lang en|tr           Language of the task prompts. Default: en
           --config <file>        Live mode: provider config file (otherwise ESCODE_BENCH_* variables are used).
           --yes                  Live mode: confirm the run after the token/cost ceiling was shown.
+          --allow-agent-code     Live mode: allow code written by the model to be executed (its own test runs
+                                 and the hidden verification). It runs UNSANDBOXED, as your user. Required.
           --keep-workspaces      Copy each task's final workspace to <out>/workspaces.
           --tasks-dir <dir>      Use another task set instead of the built-in one.
           --list                 List the tasks and exit.
           --help                 Show this text.
 
-        Live mode provider (environment variables, or the same names as JSON properties in --config):
+        Live mode provider (environment variables; in a --config JSON file the properties are providerType,
+        baseUrl, modelId, apiKeyEnv, inputPricePerMTok, outputPricePerMTok, contextWindow, maxOutputTokens):
           ESCODE_BENCH_PROVIDER      openai (any OpenAI-compatible endpoint) | anthropic
           ESCODE_BENCH_BASE_URL      e.g. https://api.openai.com/v1 or http://127.0.0.1:1234/v1
           ESCODE_BENCH_MODEL         model id
@@ -44,6 +47,7 @@ public sealed record BenchmarkOptions
     public string Language { get; init; } = BenchmarkTask.DefaultLanguage;
     public string? ConfigPath { get; init; }
     public bool Yes { get; init; }
+    public bool AllowAgentCode { get; init; }
     public bool KeepWorkspaces { get; init; }
     public string? TasksDirectory { get; init; }
     public bool List { get; init; }
@@ -99,6 +103,9 @@ public sealed record BenchmarkOptions
                     break;
                 case "--yes":
                     options = options with { Yes = true };
+                    break;
+                case "--allow-agent-code":
+                    options = options with { AllowAgentCode = true };
                     break;
                 case "--keep-workspaces":
                     options = options with { KeepWorkspaces = true };

@@ -1,3 +1,4 @@
+using EsCode.Benchmarks.Verification;
 using Microsoft.Data.Sqlite;
 
 namespace EsCode.Benchmarks.Running;
@@ -49,7 +50,7 @@ public sealed class BenchmarkRunRoot : IDisposable
         {
             try
             {
-                Directory.Delete(directory, recursive: true);
+                SafeDelete.DeleteTree(directory);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

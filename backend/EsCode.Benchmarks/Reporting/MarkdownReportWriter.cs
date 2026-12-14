@@ -3,7 +3,11 @@ using System.Text;
 
 namespace EsCode.Benchmarks.Reporting;
 
-/// <summary>Renders <c>report.md</c>: header, summary, one table row per task and notes for the tasks that have any.</summary>
+/// <summary>
+/// Renders <c>report.md</c>: header, summary, one table row per task and notes for the tasks that have any.
+/// Every value that can come from the model or from agent-written code goes through
+/// <see cref="MarkdownEscaper"/>; secrets are redacted before that (see <see cref="ResultsSanitizer"/>).
+/// </summary>
 public static class MarkdownReportWriter
 {
     public const string FileName = "report.md";
@@ -21,21 +25,21 @@ public static class MarkdownReportWriter
         var sb = new StringBuilder();
         bool scripted = results.Mode == "scripted";
 
-        sb.Append("# EsCode agent benchmark: ").Append(results.Mode).Append(" mode\n\n");
+        sb.Append("# EsCode agent benchmark: ").Append(E(results.Mode)).Append(" mode\n\n");
         if (scripted)
         {
             sb.Append("> ").Append(ScriptedDisclaimer).Append("\n\n");
         }
 
         sb.Append("- Date (UTC): ").Append(results.StartedAtUtc.ToString("yyyy-MM-dd HH:mm:ss", inv)).Append('\n');
-        sb.Append("- Runner commit: ").Append(results.RunnerCommit).Append('\n');
-        sb.Append("- Model: ").Append(Cell(results.ModelId)).Append(" (").Append(results.ProviderType).Append(")\n");
-        sb.Append("- Prompt language: ").Append(results.PromptLanguage).Append('\n');
-        sb.Append("- Platform: ").Append(results.Platform);
+        sb.Append("- Runner commit: ").Append(E(results.RunnerCommit)).Append('\n');
+        sb.Append("- Model: ").Append(E(results.ModelId)).Append(" (").Append(E(results.ProviderType)).Append(")\n");
+        sb.Append("- Prompt language: ").Append(E(results.PromptLanguage)).Append('\n');
+        sb.Append("- Platform: ").Append(E(results.Platform));
         if (results.Toolchains.Count > 0)
         {
             sb.Append("; toolchains: ")
-              .Append(string.Join(", ", results.Toolchains.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => $"{t.Key} {t.Value}")));
+              .Append(string.Join(", ", results.Toolchains.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => E($"{t.Key} {t.Value}"))));
         }
         sb.Append('\n');
         sb.Append("- Results schema version: ").Append(results.SchemaVersion.ToString(inv)).Append("\n\n");
@@ -61,7 +65,7 @@ public static class MarkdownReportWriter
         sb.Append(scripted ? "---|\n" : "\n");
         foreach (var task in results.Tasks)
         {
-            sb.Append(inv, $"| {Cell(task.Key)} | {task.Outcome} | {task.FailureCategory ?? Unknown} | {task.StopReason ?? Unknown} | {task.Turns} | {task.ModelRoundTrips} | {task.ToolCalls} | {task.ApprovalsDenied} | {task.Tokens.Prompt} | {task.Tokens.Completion} | {Cost(task.EstimatedCostUsd)} | {Seconds(task.DurationMs)} | {task.FilesChanged} |");
+            sb.Append(inv, $"| {E(task.Key)} | {E(task.Outcome)} | {E(task.FailureCategory ?? Unknown)} | {E(task.StopReason ?? Unknown)} | {task.Turns} | {task.ModelRoundTrips} | {task.ToolCalls} | {task.ApprovalsDenied} | {task.Tokens.Prompt} | {task.Tokens.Completion} | {Cost(task.EstimatedCostUsd)} | {Seconds(task.DurationMs)} | {task.FilesChanged} |");
             if (scripted)
             {
                 sb.Append(' ').Append(Expectation(task)).Append(" |");
@@ -73,17 +77,17 @@ public static class MarkdownReportWriter
         sb.Append("## Notes\n\n");
         foreach (var task in results.Tasks)
         {
-            sb.Append("### ").Append(task.Key).Append(": ").Append(task.Outcome);
+            sb.Append("### ").Append(E(task.Key)).Append(": ").Append(E(task.Outcome));
             if (task.FailureCategory is not null)
             {
-                sb.Append(" (").Append(task.FailureCategory).Append(')');
+                sb.Append(" (").Append(E(task.FailureCategory)).Append(')');
             }
             sb.Append("\n\n");
-            sb.Append("- ").Append(Cell(task.Title)).Append(" (").Append(task.Toolchain).Append(")\n");
+            sb.Append("- ").Append(E(task.Title)).Append(" (").Append(E(task.Toolchain)).Append(")\n");
             if (task.ToolCallsByTool.Count > 0)
             {
                 sb.Append("- Tool calls: ")
-                  .Append(string.Join(", ", task.ToolCallsByTool.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => $"{t.Key} x{t.Value}")));
+                  .Append(string.Join(", ", task.ToolCallsByTool.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => $"{MarkdownEscaper.CodeSpan(t.Key)} x{t.Value.ToString(inv)}")));
                 if (task.FailedToolCalls > 0)
                 {
                     sb.Append(inv, $" ({task.FailedToolCalls} failed)");
@@ -96,11 +100,12 @@ public static class MarkdownReportWriter
             }
             if (task.ChangedFiles.Count > 0)
             {
-                sb.Append("- Files changed: ").Append(string.Join(", ", task.ChangedFiles.Select(f => $"`{f}`"))).Append('\n');
+                sb.Append("- Files changed: ").Append(string.Join(", ", task.ChangedFiles.Select(MarkdownEscaper.CodeSpan))).Append('\n');
             }
-            foreach (var note in task.Notes)
+            if (task.Notes.Count > 0)
             {
-                AppendNote(sb, note);
+                // Notes carry model and tool output: always fenced, never interpreted as Markdown.
+                sb.Append("- Notes:\n\n").Append(MarkdownEscaper.FencedBlock(string.Join("\n", task.Notes)));
             }
             sb.Append('\n');
         }
@@ -113,21 +118,10 @@ public static class MarkdownReportWriter
         return sb.ToString();
     }
 
-    private static void AppendNote(StringBuilder sb, string note)
-    {
-        if (!note.Contains('\n'))
-        {
-            sb.Append("- ").Append(note).Append('\n');
-            return;
-        }
-
-        sb.Append("\n```text\n").Append(note.Replace("```", "'''", StringComparison.Ordinal).TrimEnd()).Append("\n```\n");
-    }
-
     private static string Expectation(TaskResult task) => task.ExpectationMet switch
     {
-        true => string.Join(" / ", task.Expected ?? []) + " (met)",
-        false => string.Join(" / ", task.Expected ?? []) + " (**NOT met**)",
+        true => E(string.Join(" / ", task.Expected ?? [])) + " (met)",
+        false => E(string.Join(" / ", task.Expected ?? [])) + " (**NOT met**)",
         null => Unknown
     };
 
@@ -137,5 +131,5 @@ public static class MarkdownReportWriter
 
     private static string Percent(double? rate) => rate.HasValue ? (rate.Value * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%" : Unknown;
 
-    private static string Cell(string text) => text.Replace("|", "\\|", StringComparison.Ordinal).Replace('\n', ' ');
+    private static string E(string? text) => MarkdownEscaper.Inline(text);
 }

@@ -49,6 +49,13 @@ public sealed class WorkspaceSnapshot
     {
         foreach (var file in Directory.EnumerateFiles(directory))
         {
+            if (Verification.DirectoryCopy.IsLink(file))
+            {
+                // Recorded as a change, never read: the target may be anywhere.
+                hashes[Path.GetRelativePath(root, file).Replace('\\', '/')] = "link";
+                continue;
+            }
+
             try
             {
                 using var stream = File.OpenRead(file);
@@ -62,7 +69,11 @@ public sealed class WorkspaceSnapshot
 
         foreach (var child in Directory.EnumerateDirectories(directory))
         {
-            if (!IsIgnoredDirectory(Path.GetFileName(child)))
+            if (Verification.DirectoryCopy.IsLink(child))
+            {
+                hashes[Path.GetRelativePath(root, child).Replace('\\', '/')] = "link";
+            }
+            else if (!IsIgnoredDirectory(Path.GetFileName(child)))
             {
                 Collect(root, child, hashes);
             }

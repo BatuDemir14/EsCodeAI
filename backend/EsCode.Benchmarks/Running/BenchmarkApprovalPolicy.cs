@@ -13,13 +13,24 @@ namespace EsCode.Benchmarks.Running;
 /// whose program is the task's toolchain (<c>node</c>, or <c>python</c> / <c>python3</c>), whose options are
 /// on the short list below, and whose other arguments are workspace-relative names (a name may be wrapped in
 /// double quotes when it contains nothing but safe characters);</item>
+/// <item>of those, a command that EXECUTES a file (<c>node x.js</c>, <c>python x.py</c>, <c>-m unittest</c>,
+/// <c>--test</c>) is treated like inline code, because the agent wrote the file: it is approved only when
+/// running agent-written code was explicitly enabled for the run. Pure syntax checks
+/// (<c>node --check</c>, <c>python -m py_compile</c>) execute nothing and need no such permission;</item>
 /// <item>denied, and counted as "approval needed": everything else (package installs, network tools, shells,
 /// absolute paths, <c>..</c>, inline code such as <c>-e</c> / <c>-c</c>).</item>
 /// </list>
-/// File writes need no command approval; the workspace service confines them to the task workspace.
+/// What this policy does NOT provide: containment. The argument checks only decide which command line is
+/// started. Once agent-written code runs, it runs as an ordinary process of the current user: it can use the
+/// network and read or write any file the user can, whatever its arguments were. The runner starts approved
+/// commands without a shell, with a scrubbed environment, a timeout and a process-tree kill
+/// (see <see cref="BenchmarkTerminalService"/>), and nothing more.
 /// </summary>
 public sealed class BenchmarkApprovalPolicy
 {
+    public const string AgentCodeNotEnabledReason =
+        "it executes agent-written code, which was not enabled for this run (--allow-agent-code)";
+
     private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.Ordinal)
     {
         ["node"] = ["--check", "--test"],
@@ -32,16 +43,30 @@ public sealed class BenchmarkApprovalPolicy
 
     private readonly HashSet<string> _programs;
 
-    public BenchmarkApprovalPolicy(IEnumerable<string> allowedPrograms) =>
+    public BenchmarkApprovalPolicy(IEnumerable<string> allowedPrograms, bool allowAgentCode)
+    {
         _programs = new HashSet<string>(allowedPrograms, StringComparer.Ordinal);
+        AllowAgentCode = allowAgentCode;
+    }
 
     /// <summary>The policy of a task: only its toolchain's executables may run.</summary>
-    public static BenchmarkApprovalPolicy ForToolchain(string toolchain) => new(ToolchainLocator.CommandsOf(toolchain));
+    public static BenchmarkApprovalPolicy ForToolchain(string toolchain, bool allowAgentCode) =>
+        new(ToolchainLocator.CommandsOf(toolchain), allowAgentCode);
 
     public IReadOnlyCollection<string> AllowedPrograms => _programs;
 
-    public bool IsAllowed(string? commandLine, out string reason)
+    /// <summary>Whether commands that execute a file the agent wrote may be approved.</summary>
+    public bool AllowAgentCode { get; }
+
+    public bool IsAllowed(string? commandLine, out string reason) => TryParse(commandLine, out _, out reason);
+
+    /// <summary>
+    /// The decision plus, when approved, the argument array to start (program first). The runner starts
+    /// exactly this array without a shell, so what was checked is what runs.
+    /// </summary>
+    public bool TryParse(string? commandLine, out IReadOnlyList<string> arguments, out string reason)
     {
+        arguments = [];
         var words = (commandLine ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Unquote).ToArray();
         if (words.Length == 0 || !ShellCommandSafety.IsSingleSimpleCommand(string.Join(' ', words)))
         {
@@ -80,8 +105,40 @@ public sealed class BenchmarkApprovalPolicy
             }
         }
 
+        if (!AllowAgentCode && ExecutesCode(words))
+        {
+            reason = AgentCodeNotEnabledReason;
+            return false;
+        }
+
+        arguments = words;
         reason = "allowlisted toolchain command";
         return true;
+    }
+
+    /// <summary>
+    /// True unless the command is one of the two forms that only parse files:
+    /// <c>node --check &lt;files&gt;</c> and <c>python [-B] [-u] -m py_compile &lt;files&gt;</c>.
+    /// </summary>
+    public static bool ExecutesCode(IReadOnlyList<string> words)
+    {
+        var options = words.Skip(1).Where(w => w.StartsWith('-')).ToList();
+        if (words[0] == "node")
+        {
+            return !(options.Count > 0 && options.All(o => o == "--check"));
+        }
+
+        int module = words.ToList().IndexOf("-m");
+        return !(module > 0 && module == LastOptionIndex(words) && module + 1 < words.Count && words[module + 1] == "py_compile");
+    }
+
+    private static int LastOptionIndex(IReadOnlyList<string> words)
+    {
+        for (int i = words.Count - 1; i > 0; i--)
+        {
+            if (words[i].StartsWith('-')) return i;
+        }
+        return -1;
     }
 
     /// <summary>

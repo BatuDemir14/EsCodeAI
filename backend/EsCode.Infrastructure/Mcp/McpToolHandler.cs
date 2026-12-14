@@ -77,12 +77,12 @@ internal sealed class McpToolHandler : IModeGatedToolHandler
         try
         {
             var result = await _binding.Runtime.CallAsync(_binding.ToolName, arguments, ct);
-            var text = McpToolResultFormatter.Format(_binding.ServerName, _binding.ToolName, result, _maxOutputChars);
+            var text = McpToolResultFormatter.Format(Name, result, _maxOutputChars);
             return new ToolExecutionResult(true, result.IsError != true, text);
         }
         catch (Exception ex) when (ex is McpException or TimeoutException or IOException or ObjectDisposedException or InvalidOperationException or HttpRequestException)
         {
-            var text = McpToolResultFormatter.Wrap(_binding.ServerName, _binding.ToolName, $"MCP error: {ex.Message}", true, _maxOutputChars);
+            var text = McpToolResultFormatter.Wrap(Name, $"MCP error: {ex.Message}", true, _maxOutputChars);
             return new ToolExecutionResult(true, false, text);
         }
     }

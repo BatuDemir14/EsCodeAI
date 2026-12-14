@@ -115,8 +115,10 @@ internal sealed class McpStdioProcess : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
-        try { Input.Dispose(); } catch (IOException) { }
+        // Kill first: closing stdin first lets the server exit on its own, and its children would then be re-parented
+        // and escape the tree kill.
         Kill();
+        try { Input.Dispose(); } catch (IOException) { }
         await Task.WhenAny(Exited, Task.Delay(TimeSpan.FromSeconds(5)));
         await Task.WhenAny(_stderrPump, Task.Delay(TimeSpan.FromSeconds(1)));
         _process.Dispose();

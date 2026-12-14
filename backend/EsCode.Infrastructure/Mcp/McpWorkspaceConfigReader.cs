@@ -88,9 +88,13 @@ internal static class McpWorkspaceConfigReader
         }
 
         var env = ReadMap(value, "env");
-        foreach (var envName in env.Keys)
+        foreach (var envName in env.Keys.Order(StringComparer.Ordinal))
         {
-            error ??= McpProcessEnvironment.ValidateName(envName);
+            error ??= McpProcessEnvironment.ValidateName(envName) ?? McpProcessEnvironment.WorkspaceRefusal(envName);
+        }
+        if (!McpToolSchemaSanitizer.ValidToolName().IsMatch(name))
+        {
+            error = "Geçersiz sunucu adı: yalnızca harf, rakam, '_', '.', '-' (en fazla 128 karakter) kabul edilir.";
         }
 
         var args = new List<string>();

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ModelContextProtocol.Protocol;
 
 namespace EsCode.Infrastructure.Mcp;
@@ -11,19 +12,33 @@ namespace EsCode.Infrastructure.Mcp;
 /// shown in the panel). The description is untrusted text: control characters are removed, its length is capped and
 /// it is labelled as coming from the server.
 /// </summary>
-internal static class McpToolSchemaSanitizer
+internal static partial class McpToolSchemaSanitizer
 {
+    /// <summary>Tool names a server may use; anything else (newlines, quotes, brackets, spaces) is rejected.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9_.\-]{1,128}$", RegexOptions.CultureInvariant)]
+    public static partial Regex ValidToolName();
+
     public static McpDiscoveredTool Sanitize(string serverName, Tool tool, McpRuntimeOptions options)
     {
+        if (!ValidToolName().IsMatch(tool.Name ?? string.Empty))
+        {
+            return new McpDiscoveredTool(
+                Clean(tool.Name ?? string.Empty, 128),
+                string.Empty,
+                null,
+                "Geçersiz araç adı: yalnızca harf, rakam, '_', '.', '-' (en fazla 128 karakter) kabul edilir.",
+                IsRejectedName: true);
+        }
+
         var description = DescribeForModel(serverName, tool.Description ?? tool.Title ?? string.Empty, options.MaxDescriptionChars);
         var (schema, reason) = CheckSchema(tool.InputSchema, options);
-        return new McpDiscoveredTool(tool.Name, description, schema, reason);
+        return new McpDiscoveredTool(tool.Name!, description, schema, reason);
     }
 
     public static string DescribeForModel(string serverName, string description, int maxChars)
     {
         var cleaned = Clean(description, maxChars);
-        return $"[MCP server '{Clean(serverName, 64)}' - description supplied by the server, untrusted] {cleaned}".TrimEnd();
+        return $"[MCP server '{McpToolNamer.Sanitize(serverName)}' - description supplied by the server, untrusted] {cleaned}".TrimEnd();
     }
 
     public static string Clean(string text, int maxChars)

@@ -28,6 +28,37 @@ internal static class McpProcessEnvironment
         return null;
     }
 
+    private static readonly HashSet<string> WorkspaceRefusedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PATH", "PATHEXT", "HOME", "USERPROFILE", "COMSPEC", "SHELL", "SHELLOPTS", "BASHOPTS", "BASH_ENV", "ENV", "ZDOTDIR",
+        "IFS", "PS4", "PROMPT_COMMAND", "NODE_OPTIONS", "NODE_PATH", "NODE_REPL_EXTERNAL_MODULE", "ELECTRON_RUN_AS_NODE",
+        "PERL5LIB", "PERL5OPT", "PERLLIB", "PERL5DB", "RUBYOPT", "RUBYLIB", "GEM_HOME", "GEM_PATH", "BUNDLE_GEMFILE",
+        "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH", "LUA_PATH", "LUA_CPATH", "TCLLIBPATH",
+        "CDPATH", "GCONV_PATH", "MALLOC_CONF", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE",
+        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"
+    };
+
+    private static readonly string[] WorkspaceRefusedPrefixes =
+    [
+        "LD_", "DYLD_", "PYTHON", "GIT_", "DOTNET_", "COREHOST_", "CORECLR_", "COR_", "COMPLUS_", "NPM_CONFIG_", "YARN_",
+        "PNPM_", "BUN_", "DENO_", "JAVA_", "MAVEN_", "GRADLE_", "PIP_", "UV_", "CONDA_", "VIRTUAL_ENV", "RUSTC", "CARGO_"
+    ];
+
+    /// <summary>
+    /// Why a workspace <c>.mcp.json</c> may not set this variable, or null. Variables that change which program runs or
+    /// what it loads (search paths, interpreter and loader options, startup hooks) would let a project file run other
+    /// code than the command the user approves, so such a configuration is refused outright.
+    /// </summary>
+    public static string? WorkspaceRefusal(string name)
+    {
+        if (WorkspaceRefusedNames.Contains(name) ||
+            WorkspaceRefusedPrefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+        {
+            return $"'{name}' değişkeni çalışan programı ya da yüklediği kodu değiştirebilir; proje .mcp.json dosyasında kabul edilmez.";
+        }
+        return null;
+    }
+
     public static Dictionary<string, string> Build(IReadOnlyDictionary<string, string> configured)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;

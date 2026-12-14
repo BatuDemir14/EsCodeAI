@@ -133,7 +133,7 @@ internal sealed class McpServerRuntime : IAsyncDisposable
                 .OrderBy(t => t.Name, StringComparer.Ordinal)
                 .Select((t, i) => i < _options.MaxToolsPerServer
                     ? McpToolSchemaSanitizer.Sanitize(Definition.Name, t.ProtocolTool, _options)
-                    : new McpDiscoveredTool(t.Name, string.Empty, null, $"Sunucu başına en fazla {_options.MaxToolsPerServer} araç."))
+                    : new McpDiscoveredTool(McpToolSchemaSanitizer.Clean(t.Name, 128), string.Empty, null, $"Sunucu başına en fazla {_options.MaxToolsPerServer} araç."))
                 .ToList();
 
             lock (_sync)
@@ -146,6 +146,7 @@ internal sealed class McpServerRuntime : IAsyncDisposable
         }
         catch (Exception ex)
         {
+            lease?.Process?.Kill();
             if (client is not null) await DisposeQuietlyAsync(client);
             if (lease is not null) await lease.DisposeAsync();
             _lease = null;
@@ -209,6 +210,8 @@ internal sealed class McpServerRuntime : IAsyncDisposable
             _lease = null;
             Tools = [];
         }
+        // The process tree goes first, so disposing the client cannot let the server exit and orphan its children.
+        lease?.Process?.Kill();
         if (client is not null) await DisposeQuietlyAsync(client);
         if (lease is not null) await lease.DisposeAsync();
     }

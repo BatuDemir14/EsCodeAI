@@ -25,6 +25,7 @@
     <ProjectReference Include="..\EsCode.Infrastructure\EsCode.Infrastructure.csproj" />
     <ProjectReference Include="..\EsCode.Api\EsCode.Api.csproj" />
     <ProjectReference Include="..\EsCode.Benchmarks\EsCode.Benchmarks.csproj" />
+    <ProjectReference Include="..\EsCode.Tests.McpFakeServer\EsCode.Tests.McpFakeServer.csproj" />
   </ItemGroup>
 
 </Project>

@@ -66,7 +66,7 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
             foreach (var definition in definitions)
             {
                 if (ShouldRun(definition)) starts.Add(EnsureRunningAsync(definition, ct));
-                else if (_runtimes.TryRemove(definition.Key, out var stale)) await stale.DisposeAsync();
+                else await RemoveRuntimeAsync(definition.Key);
             }
 
             var known = definitions.Select(d => d.Key).ToHashSet(StringComparer.Ordinal);
@@ -75,10 +75,7 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
             {
                 var definition = runtime.Definition;
                 var inScope = !definition.IsWorkspace || roots.Contains(McpServerFingerprint.NormalizeRoot(definition.WorkspaceRoot!));
-                if (inScope && !known.Contains(definition.Key) && _runtimes.TryRemove(definition.Key, out var removed))
-                {
-                    await removed.DisposeAsync();
-                }
+                if (inScope && !known.Contains(definition.Key)) await RemoveRuntimeAsync(definition.Key);
             }
             await Task.WhenAll(starts);
         }
@@ -106,12 +103,16 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
         if (definition is null || !ShouldRun(definition)) return false;
 
         var runtime = _runtimes.GetOrAdd(definition.Key, _ => CreateRuntime(definition));
+        if (runtime.Definition.Fingerprint != definition.Fingerprint) _gate.ClearServer(definition.Key);
         await runtime.StartAsync(definition, resetRestarts: true, ct);
         return true;
     }
 
-    public async Task StopAsync(string serverKey)
+    public Task StopAsync(string serverKey) => RemoveRuntimeAsync(serverKey);
+
+    private async Task RemoveRuntimeAsync(string serverKey)
     {
+        _gate.ClearServer(serverKey);
         if (_runtimes.TryRemove(serverKey, out var runtime)) await runtime.DisposeAsync();
     }
 
@@ -124,6 +125,8 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
         if (definition is null || definition.ConfigError is not null || definition.Fingerprint != fingerprint) return false;
 
         var approval = _approvals.Get(serverKey) ?? new McpWorkspaceApproval { Key = serverKey };
+        // Tool settings ("always", read-only) were given for the previous definition; a changed server starts from "ask".
+        if (approval.Fingerprint != fingerprint) approval.ToolPolicies = [];
         approval.WorkspaceRoot = definition.WorkspaceRoot!;
         approval.Name = definition.Name;
         approval.Fingerprint = fingerprint;
@@ -211,6 +214,7 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
         }
 
         var runtime = _runtimes.GetOrAdd(definition.Key, _ => CreateRuntime(definition));
+        if (runtime.Definition.Fingerprint != definition.Fingerprint) _gate.ClearServer(definition.Key);
         await runtime.StartAsync(definition, resetRestarts: true, ct);
     }
 
@@ -247,8 +251,11 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
         {
             foreach (var definition in McpWorkspaceConfigReader.Read(root, _options.MaxConfigFileBytes))
             {
-                var policies = _approvals.Get(definition.Key)?.ToolPolicies;
-                result.Add(policies is null ? definition : definition with { ToolPolicies = policies });
+                // Tool settings only apply to the definition they were given for (the approved fingerprint).
+                var approval = _approvals.Get(definition.Key);
+                result.Add(approval is not null && approval.Fingerprint == definition.Fingerprint
+                    ? definition with { ToolPolicies = approval.ToolPolicies }
+                    : definition);
             }
         }
         return result;
@@ -296,15 +303,30 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
             approvalNeeded ? ToApprovalRequest(definition) : null);
     }
 
-    private static McpApprovalRequest ToApprovalRequest(McpServerDefinition d) => new(
-        d.Transport,
-        d.Command,
-        d.Args,
-        d.Env.Keys.Order(StringComparer.Ordinal).ToList(),
-        d.Url,
-        d.Headers.Keys.Order(StringComparer.Ordinal).ToList(),
-        d.ConfigPath,
-        d.Fingerprint);
+    private McpApprovalRequest ToApprovalRequest(McpServerDefinition d)
+    {
+        var (executable, runsProjectFile) = d.Transport == McpServerConfig.TransportStdio
+            ? McpCommandResolver.Describe(d.Command, d.WorkspaceRoot!)
+            : (string.Empty, false);
+        var previous = _approvals.Get(d.Key);
+        return new McpApprovalRequest(
+            d.Transport,
+            d.Command,
+            executable,
+            runsProjectFile,
+            d.Args,
+            ShowValues(d.Env),
+            d.Url,
+            ShowValues(d.Headers),
+            d.ConfigPath,
+            d.Fingerprint,
+            previous is { ToolPolicies.Count: > 0 } && previous.Fingerprint != d.Fingerprint);
+    }
+
+    private static List<McpApprovalValue> ShowValues(IReadOnlyDictionary<string, string> values) =>
+        values.OrderBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p => new McpApprovalValue(p.Key, p.Value.Length > 200 ? p.Value[..200] + $" … ({p.Value.Length} karakter)" : p.Value))
+            .ToList();
 
     private static HashSet<string> RootsOf(WorkspaceModel? workspace) =>
         (workspace?.Roots ?? [])

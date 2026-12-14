@@ -46,6 +46,49 @@ internal static class McpCommandResolver
         return (string.IsNullOrWhiteSpace(comSpec) ? "cmd.exe" : comSpec, wrapped);
     }
 
+    /// <summary>
+    /// The file a command would run, for the approval dialog: a path with a directory part is resolved against the
+    /// working directory, a bare name is looked up in PATH. <c>RunsProjectFile</c> is true when that file lies inside
+    /// <paramref name="workspaceRoot"/>.
+    /// </summary>
+    public static (string Executable, bool RunsProjectFile) Describe(string command, string workspaceRoot)
+    {
+        command = (command ?? string.Empty).Trim();
+        if (command.Length == 0) return ("(komut yok)", false);
+
+        string? resolved;
+        if (command.Contains('/') || command.Contains('\\'))
+        {
+            resolved = Path.GetFullPath(command, workspaceRoot);
+        }
+        else
+        {
+            resolved = OperatingSystem.IsWindows() ? FindOnWindowsPath(command) : FindOnUnixPath(command);
+            if (resolved is null) return ($"{command} (PATH içinde bulunamadı)", false);
+        }
+
+        var root = Path.GetFullPath(workspaceRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        return (resolved, resolved.StartsWith(root, comparison));
+    }
+
+    private static string? FindOnUnixPath(string command)
+    {
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                var full = Path.Combine(dir, command);
+                if (File.Exists(full)) return Path.GetFullPath(full);
+            }
+            catch (ArgumentException)
+            {
+                // A malformed PATH entry.
+            }
+        }
+        return null;
+    }
+
     private static string? FindOnWindowsPath(string command)
     {
         var extensions = (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")

@@ -72,5 +72,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      # ESCODE_REQUIRE_PTY: node-pty is an optional dependency (the app falls back to the single-command
+      # terminal without it), so here a native module that failed to build must fail instead of being skipped.
       - name: Test
         run: npm test
+        env:
+          ESCODE_REQUIRE_PTY: '1'

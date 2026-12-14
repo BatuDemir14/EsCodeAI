@@ -137,6 +137,10 @@ public sealed class AgentTurnState
     /// <summary>Set when a UserPromptSubmit hook blocked the prompt: the message shown to the user.</summary>
     public string? PromptBlockedByHook { get; set; }
 
+    // ---- Observability (issue #59) ----
+    /// <summary>Trace of this turn (model calls, tool calls, events); written in the background when the turn ends.</summary>
+    public Observability.TurnTrace Trace { get; } = new();
+
     // ---- Persistence flags ----
     public bool UserMessagePersisted { get; set; }
     public bool AssistantMessagePersisted { get; set; }

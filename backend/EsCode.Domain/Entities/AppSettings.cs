@@ -81,6 +81,17 @@ public sealed class AppSettings
     /// <c>web_fetch</c> to read without asking ("always"). Every other host is asked about first.
     /// </summary>
     public List<string> WebFetchAllowedDomains { get; set; } = new();
+    /// <summary>Days a turn trace (model and tool calls, context breakdown) is kept on this computer (1-365, default 30).</summary>
+    public int TraceRetentionDays { get; set; } = 30;
+
+    /// <summary>Most disk space turn traces may take, in MB (5-1000, default 50); the oldest are removed first.</summary>
+    public int TraceMaxStorageMb { get; set; } = 50;
+
+    /// <summary>
+    /// Off by default. When on, the full text of every model request (prompt, history, tool results) is stored with the
+    /// turn trace for debugging. It stays on this computer and is redacted in exports.
+    /// </summary>
+    public bool TraceStoreFullRequests { get; set; }
     public List<string> CommandDenylist { get; set; } = new()
     {
         "format ", "shutdown", "del /s /q c:\\", "rm -rf /", "diskpart"

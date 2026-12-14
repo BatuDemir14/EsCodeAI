@@ -54,6 +54,7 @@ public sealed class LlmTurnStreamer
             state.MaxOutputTokens,
             EffectiveThinkingLevel(state));
 
+        var callTrace = state.Trace.BeginModelCall("tool_loop", state, completionReq, _contextEngine.EstimateTokens);
         var llmCallSw = Stopwatch.StartNew();
         var enumerator = state.LlmClient.StreamChatAsync(completionReq, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);
         try
@@ -78,6 +79,7 @@ public sealed class LlmTurnStreamer
 
                 if (!moved) break;
                 var chunk = enumerator.Current;
+                callTrace.Observe(chunk);
 
                 if (chunk.Retry is not null)
                 {
@@ -149,13 +151,17 @@ public sealed class LlmTurnStreamer
 
         result.Content = turnContent.ToString();
         int requestTokens = turnPromptTok ?? _historyBuilder.EstimateMessagesTokens(state.LlmMessages);
-        state.ContextUsedTokens = requestTokens;
-        state.TotalPromptTokens += requestTokens;
-        state.TotalCompletionTokens += turnCompletionTok ?? _contextEngine.EstimateTokens(
+        int completionTokens = turnCompletionTok ?? _contextEngine.EstimateTokens(
             turnReasoning.ToString() + result.Content +
             string.Join("", result.ToolCalls.Select(t => t.ArgumentsJson)));
+        state.ContextUsedTokens = requestTokens;
+        state.TotalPromptTokens += requestTokens;
+        state.TotalCompletionTokens += completionTokens;
         state.TotalCacheReadTokens += turnCacheReadTok;
         state.TotalCacheCreationTokens += turnCacheCreationTok;
+        callTrace.Complete(
+            requestTokens, completionTokens, turnCacheReadTok, turnCacheCreationTok, turnPromptTok,
+            result.ToolCalls.Count, result.Error, state.WasCancelled);
     }
 
     /// <summary>The level the user picked, or off once this model has rejected the thinking parameter.</summary>
@@ -194,6 +200,8 @@ public sealed class LlmTurnStreamer
             state.Provider, state.ApiKey, state.ModelId, state.LlmMessages, Tools: null, 0.2, maxTokens);
 
         var toolCallFilter = new ToolCallStreamFilter();
+        var callTrace = state.Trace.BeginModelCall("follow_up", state, request, _contextEngine.EstimateTokens);
+        bool callFailed = false;
         var enumerator = state.LlmClient.StreamChatAsync(request, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);
         try
         {
@@ -212,11 +220,13 @@ public sealed class LlmTurnStreamer
                 catch (Exception)
                 {
                     // The turn's work is done; a failed closing call must not turn it into an error.
+                    callFailed = true;
                     break;
                 }
 
                 if (!moved) break;
                 var chunk = enumerator.Current;
+                callTrace.Observe(chunk);
 
                 if (chunk.Retry is not null)
                 {
@@ -235,6 +245,7 @@ public sealed class LlmTurnStreamer
         }
         finally
         {
+            callTrace.CompleteUnmeasured(state.WasCancelled, callFailed);
             await enumerator.DisposeAsync();
         }
 

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EsCode.Api.Infrastructure;
+using EsCode.Application.Interfaces;
 using EsCode.Infrastructure;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 
@@ -30,6 +31,7 @@ builder.Services.AddOptions<CorsOptions>().Configure<LocalOriginPolicy>((options
 
 builder.Services.AddSingleton(ApiSessionToken.FromEnvironment());
 builder.Services.AddSingleton<WorkspaceRootResolver>();
+builder.Services.AddSingleton<IKnownSecretSource, ApiTokenSecretSource>();
 builder.Services.AddEsCodeCore();
 builder.Services.AddHostedService<CodeIndexWorker>();
 builder.Services.AddHostedService<McpStartupWorker>();

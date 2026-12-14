@@ -67,6 +67,7 @@ public sealed class ToolLoopRunner : IToolLoopRunner
                 });
             }
 
+            long batchStartMs = state.Trace.ElapsedMs;
             var batchSw = Stopwatch.StartNew();
             (ToolExecutionRecord Record, List<PendingDiffChange> Diffs)[] batchResults;
             if (batch.Count > 1)
@@ -90,6 +91,7 @@ public sealed class ToolLoopRunner : IToolLoopRunner
                 var (execRecord, diffsFromCall) = batchResults[idx];
                 var updatedTodos = TodoTurnUpdate.Apply(state, call, execRecord);
                 state.ExecutedTools.Add(execRecord);
+                state.Trace.RecordToolCall(call, execRecord, batchStartMs);
 
                 _multiAgentManager.UpdateJob(state.MainJob.Id, j =>
                 {

@@ -100,7 +100,31 @@ public sealed class SchemaMigrator
         """),
 
         // 4: MCP client: workspace server approvals; stored servers move to command + args array
-        new(McpSchemaMigration.Sql, McpSchemaMigration.MigrateData)
+        new(McpSchemaMigration.Sql, McpSchemaMigration.MigrateData),
+
+        // 5: turn traces (issue #59): one JSON document per turn, the opt-in full request texts apart from it
+        new("""
+            CREATE TABLE IF NOT EXISTS turn_traces (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                user_message_id TEXT NOT NULL,
+                assistant_message_id TEXT,
+                started_at TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                json_value TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_turn_traces_session ON turn_traces(session_id, started_at);
+            CREATE INDEX IF NOT EXISTS idx_turn_traces_assistant ON turn_traces(assistant_message_id);
+            CREATE INDEX IF NOT EXISTS idx_turn_traces_user ON turn_traces(user_message_id);
+            CREATE INDEX IF NOT EXISTS idx_turn_traces_started ON turn_traces(started_at);
+            CREATE TABLE IF NOT EXISTS turn_trace_requests (
+                trace_id TEXT NOT NULL,
+                call_index INTEGER NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                request_text TEXT NOT NULL,
+                PRIMARY KEY (trace_id, call_index)
+            );
+        """)
     ];
 
     public static int LatestVersion => Migrations.Length;

@@ -92,6 +92,17 @@ public sealed class ModelCallRecorder
         }
     }
 
+    /// <summary>An attempt that stayed overloaded before sending anything and gave way to the provider's fallback model.</summary>
+    public void CompleteSwitchedToFallback(string fallbackModel)
+    {
+        _clock.Stop();
+        _call.DurationMs = _clock.ElapsedMilliseconds;
+        _call.TokensEstimated = true;
+        _call.Outcome = "error";
+        _call.ErrorKind = "Overloaded";
+        _call.Fallbacks.Add("fallback_model:" + fallbackModel);
+    }
+
     /// <summary>For calls whose usage the agent does not count (tool-less closing calls).</summary>
     public void CompleteUnmeasured(bool cancelled, bool failed)
     {

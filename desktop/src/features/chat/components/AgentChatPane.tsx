@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLayoutStore } from '../../../app/layoutStore';
+import { StartBackgroundJobDialog } from '../../agents/components/StartBackgroundJobDialog';
 import { useAgentsStore } from '../../agents/store';
 import { useEditorStore } from '../../editor/store';
 import { useWorkspaceStore } from '../../explorer/store';
@@ -38,7 +39,8 @@ export const AgentChatPane: React.FC = () => {
   const commands = useMemo(() => buildCommandList(promptCommands, skills), [promptCommands, skills]);
   const workspacePath = useWorkspaceStore((s) => s.workspacePath);
   const workspaceId = useWorkspaceStore((s) => s.workspaceId);
-  const rootCount = useWorkspaceStore((s) => s.roots.length);
+  const roots = useWorkspaceStore((s) => s.roots);
+  const rootCount = roots.length;
   const liveTodos = useChatStore((s) => s.liveTodos);
   const storedTodos = useChatStore((s) => currentTodos(s.activeSession?.messages));
   const todos = liveTodos ?? storedTodos;
@@ -46,6 +48,7 @@ export const AgentChatPane: React.FC = () => {
   const [prompt, setPrompt] = useState('');
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
   const [showPlusMenu, setShowPlusMenu] = useState(false);
+  const [backgroundPrompt, setBackgroundPrompt] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Several roots: the commands of every root of the stored workspace; otherwise the open folder's.
@@ -108,7 +111,26 @@ export const AgentChatPane: React.FC = () => {
         onOpenModelStudio={() => useLayoutStore.getState().openSettings('models')}
         isStreaming={isStreaming}
         onStop={() => useChatStore.getState().stopStream()}
+        onRunInBackground={workspaceId ? () => setBackgroundPrompt(prompt) : undefined}
       />
+
+      {backgroundPrompt !== null && (
+        <StartBackgroundJobDialog
+          initialPrompt={backgroundPrompt}
+          workspaceId={workspaceId}
+          roots={roots}
+          modeId={selectedModeId}
+          providerId={selectedProviderId}
+          modelId={selectedModelId}
+          onClose={(started) => {
+            setBackgroundPrompt(null);
+            if (started) {
+              setPrompt('');
+              useLayoutStore.setState({ sidebarTab: 'agents', showSidebar: true });
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

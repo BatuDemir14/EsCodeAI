@@ -50,7 +50,10 @@ public sealed class GitTestRepos : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            // Git writes UTF-8; without this Windows decodes it with the console code page (CP437: "ı" becomes "─▒").
+            StandardOutputEncoding = new System.Text.UTF8Encoding(false),
+            StandardErrorEncoding = new System.Text.UTF8Encoding(false)
         };
         foreach (var argument in arguments) psi.ArgumentList.Add(argument);
 

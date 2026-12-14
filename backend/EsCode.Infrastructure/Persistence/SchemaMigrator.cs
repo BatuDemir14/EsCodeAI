@@ -102,7 +102,13 @@ public sealed class SchemaMigrator
         // 4: MCP client: workspace server approvals; stored servers move to command + args array
         new(McpSchemaMigration.Sql, McpSchemaMigration.MigrateData),
 
-        // 5: turn traces (issue #59): one JSON document per turn, the opt-in full request texts apart from it
+        // 5: background jobs in worktrees (issue #18); existing jobs are not isolated
+        new("""
+            ALTER TABLE agent_jobs ADD COLUMN isolation TEXT NOT NULL DEFAULT 'none';
+            CREATE INDEX IF NOT EXISTS idx_agent_jobs_isolation ON agent_jobs(isolation);
+        """),
+
+        // 6: turn traces (issue #59): one JSON document per turn, the opt-in full request texts apart from it
         new("""
             CREATE TABLE IF NOT EXISTS turn_traces (
                 id TEXT PRIMARY KEY,

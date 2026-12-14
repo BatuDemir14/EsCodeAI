@@ -4,7 +4,7 @@ using EsCode.Tests.Persistence;
 
 namespace EsCode.Tests.Observability;
 
-/// <summary>Storage of turn traces: lookup, session deletion, retention and size cap, and migration 5 on an existing database.</summary>
+/// <summary>Storage of turn traces: lookup, session deletion, retention and size cap, and migration 6 on an existing database.</summary>
 public sealed class TurnTraceRepositoryTests
 {
     private static readonly DateTime Now = new(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
@@ -73,11 +73,11 @@ public sealed class TurnTraceRepositoryTests
     }
 
     [Fact]
-    public async Task Migration5_UpgradesAVersion4Database_KeepingItsData()
+    public async Task Migration6_UpgradesAVersion5Database_KeepingItsData()
     {
         using var temp = new TempDatabase();
         var factory = new SqliteConnectionFactory(temp.Path);
-        Assert.Equal(4, new SchemaMigrator(factory).MigrateTo(4));
+        Assert.Equal(5, new SchemaMigrator(factory).MigrateTo(5));
         using (var conn = factory.OpenConnection())
         using (var cmd = conn.CreateCommand())
         {
@@ -94,7 +94,7 @@ public sealed class TurnTraceRepositoryTests
 
         using (var conn = db.OpenConnection())
         {
-            Assert.Equal(5, SchemaMigrator.GetVersion(conn));
+            Assert.Equal(6, SchemaMigrator.GetVersion(conn));
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT COUNT(*) FROM chat_messages WHERE id = 'keep-msg';";
             Assert.Equal(1L, Convert.ToInt64(cmd.ExecuteScalar()));

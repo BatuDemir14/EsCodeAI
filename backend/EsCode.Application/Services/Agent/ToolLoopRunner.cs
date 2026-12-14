@@ -153,6 +153,16 @@ public sealed class ToolLoopRunner : IToolLoopRunner
             yield break;
         }
 
+        if (state.Request.Background is { } background &&
+            state.TotalPromptTokens + state.TotalCompletionTokens >= background.TokenBudget)
+        {
+            state.BudgetExhausted = true;
+            state.StopReason = TurnStopReasons.TokenBudget;
+            state.MaxIterations = iteration + 1;
+            yield return state.AppendDelta("\n\n> 🛑 **Arka plan işinin token bütçesi doldu.** Yapılan değişiklikler korunarak iş durduruldu.");
+            yield break;
+        }
+
         if (state.ModelToolCallCount >= state.Limits.MaxToolCalls)
         {
             state.BudgetExhausted = true;

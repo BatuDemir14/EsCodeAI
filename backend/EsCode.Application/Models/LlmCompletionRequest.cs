@@ -12,4 +12,6 @@ public sealed record LlmCompletionRequest(
     List<LlmToolDefinition>? Tools,
     double Temperature = 0.2,
     int MaxTokens = 4096,
-    ThinkingLevel Thinking = ThinkingLevel.Off);
+    ThinkingLevel Thinking = ThinkingLevel.Off,
+    // Longest wait for the first byte of the answer; null uses the client's default.
+    TimeSpan? FirstByteTimeout = null);

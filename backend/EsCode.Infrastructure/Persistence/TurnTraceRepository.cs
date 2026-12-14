@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 
 namespace EsCode.Infrastructure.Persistence;
 
-/// <summary>Turn traces (turn_traces) and the opt-in full request texts (turn_trace_requests), migration 5.</summary>
+/// <summary>Turn traces (turn_traces) and the opt-in full request texts (turn_trace_requests), migration 6.</summary>
 public sealed class TurnTraceRepository : ITurnTraceRepository
 {
     private readonly SqliteConnectionFactory _db;

@@ -5,6 +5,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
+using Microsoft.Extensions.Logging;
 
 namespace EsCode.Infrastructure.Llm;
 
@@ -12,9 +13,12 @@ public sealed class AnthropicLlmClient : ILlmClient
 {
     private readonly LlmHttpSender _sender;
 
-    public AnthropicLlmClient(HttpClient httpClient, LlmRetryPolicy? retryPolicy = null)
+    public AnthropicLlmClient(
+        HttpClient httpClient,
+        LlmRetryPolicy? retryPolicy = null,
+        ILogger<AnthropicLlmClient>? logger = null)
     {
-        _sender = new LlmHttpSender(httpClient, retryPolicy);
+        _sender = new LlmHttpSender(httpClient, retryPolicy, logger: logger);
     }
 
     public LlmProviderKind SupportedKind => LlmProviderKind.Anthropic;
@@ -50,7 +54,7 @@ public sealed class AnthropicLlmClient : ILlmClient
             }
 
             LlmApiException? error = null;
-            await foreach (var step in _sender.SendAsync(CreateRequest, ct))
+            await foreach (var step in _sender.SendAsync(CreateRequest, new LlmCallContext(request.Provider.Id, request.ModelId, request.FirstByteTimeout), ct))
             {
                 if (step.Retry is not null)
                 {

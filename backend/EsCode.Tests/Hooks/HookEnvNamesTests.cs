@@ -34,6 +34,8 @@ public sealed class HookEnvNamesTests
     [InlineData("NODE_OPTIONS")]
     [InlineData("PYTHONPATH")]
     [InlineData("GOFLAGS")]
+    [InlineData("GOPROXY")]
+    [InlineData("CGO_CFLAGS")]
     [InlineData("CARGO_HOME")]
     [InlineData("RUSTC_WRAPPER")]
     [InlineData("BASH_FUNC_x%%")]
@@ -50,6 +52,14 @@ public sealed class HookEnvNamesTests
     [InlineData("MYSERVICE_FLAGS")]
     public void WorkspaceHook_RefusesNamesOutsideTheAllowlist(string name) =>
         Assert.NotNull(HookEnvNames.Validate(name, "value", isWorkspaceHook: true));
+
+    /// <summary>Go's own variables never end in an allowed suffix, so no "GO" prefix rule is needed (it refused names such as GOOGLE_API_KEY).</summary>
+    [Theory]
+    [InlineData("GOOGLE_API_KEY")]
+    [InlineData("GOOGLE_PROJECT")]
+    [InlineData("GOTENBERG_URL")]
+    public void WorkspaceHook_AcceptsServiceNamesThatMerelyStartWithGo(string name) =>
+        Assert.Null(HookEnvNames.Validate(name, "value", isWorkspaceHook: true));
 
     [Fact]
     public void ARefusalByShape_ExplainsTheAcceptedSuffixes()

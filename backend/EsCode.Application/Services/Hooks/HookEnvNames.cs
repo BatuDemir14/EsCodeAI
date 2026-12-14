@@ -23,7 +23,7 @@ public static class HookEnvNames
     public static readonly IReadOnlyList<string> RefusedWorkspacePrefixes =
     [
         "LD_", "DYLD_", "NODE_", "PYTHON", "GIT_", "BASH_FUNC_", "DOTNET_", "COR_", "CORECLR_", "JAVA_", "_JAVA_",
-        "OPENSSL_", "XDG_", "PERL", "RUBY", "PHP", "GO", "CGO_", "ERL_", "ELIXIR_", "JULIA_", "R_LIBS", "R_PROFILE",
+        "OPENSSL_", "XDG_", "PERL", "RUBY", "PHP", "GOFLAGS", "GOPROXY", "GOPATH", "GOROOT", "CGO_", "ERL_", "ELIXIR_", "JULIA_", "R_LIBS", "R_PROFILE",
         "R_ENVIRON", "BUNDLE_", "COMPOSER_", "CARGO_", "RUSTC", "NPM_CONFIG_", "YARN_", "MSBUILD", "ELECTRON_"
     ];
 

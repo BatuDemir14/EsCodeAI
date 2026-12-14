@@ -29,6 +29,7 @@ builder.Services.AddSingleton<WorkspaceRootResolver>();
 builder.Services.AddEsCodeCore();
 builder.Services.AddHostedService<CodeIndexWorker>();
 builder.Services.AddHostedService<McpStartupWorker>();
+builder.Services.AddHostedService<BackgroundJobStartupWorker>();
 
 var app = builder.Build();
 

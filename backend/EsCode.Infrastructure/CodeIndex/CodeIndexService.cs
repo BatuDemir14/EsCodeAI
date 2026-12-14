@@ -42,10 +42,14 @@ public sealed class CodeIndexService : ICodeIndexService
             return new CodeIndexStatus(rootPath, false, CodeIndexStatus.StateNone, 0, 0, 0, null, 0, 0, null, null, null);
         }
 
-        var counts = Read(state, reader => reader.Counts(), (0, 0, 0, null));
+        // The activity is read before the counts: a status that says "ready" then always carries the counts
+        // of the finished build, never the ones from just before it ended.
+        var running = state.Activity;
+        bool queued = Volatile.Read(ref state.QueuedBuilds) > 0;
         bool exists = state.Database.Exists;
-        string activity = state.Activity
-            ?? (Volatile.Read(ref state.QueuedBuilds) > 0 ? CodeIndexStatus.StateQueued
+        var counts = Read(state, reader => reader.Counts(), (0, 0, 0, null));
+        string activity = running
+            ?? (queued ? CodeIndexStatus.StateQueued
                 : state.Error is not null ? CodeIndexStatus.StateFailed
                 : exists ? CodeIndexStatus.StateReady
                 : CodeIndexStatus.StateNone);
@@ -70,16 +74,26 @@ public sealed class CodeIndexService : ICodeIndexService
         if (state is null) return false;
 
         Interlocked.Increment(ref state.QueuedBuilds);
-        _queue.Writer.TryWrite(new CodeIndexJob(rootPath, force));
+        _queue.Writer.TryWrite(new CodeIndexJob(rootPath, force, Volatile.Read(ref state.Generation)));
         return true;
     }
 
-    public async Task<CodeIndexRunResult> BuildAsync(string rootPath, bool force, CancellationToken ct = default)
+    public Task<CodeIndexRunResult> BuildAsync(string rootPath, bool force, CancellationToken ct = default) =>
+        BuildAsync(rootPath, force, expectedGeneration: null, ct);
+
+    /// <param name="expectedGeneration">For queued work: the build is dropped when the index was deleted since it was queued.</param>
+    private async Task<CodeIndexRunResult> BuildAsync(string rootPath, bool force, int? expectedGeneration, CancellationToken ct)
     {
         var state = StateFor(rootPath) ?? throw new DirectoryNotFoundException($"Workspace folder not found: {rootPath}");
         var settings = await _settings.GetSettingsAsync(ct);
 
         await state.Gate.WaitAsync(ct);
+        if (expectedGeneration is { } generation && Volatile.Read(ref state.Generation) != generation)
+        {
+            state.Gate.Release();
+            return new CodeIndexRunResult(0, 0, 0, 0);
+        }
+
         using var running = CancellationTokenSource.CreateLinkedTokenSource(ct);
         state.Begin(running);
         try
@@ -129,13 +143,13 @@ public sealed class CodeIndexService : ICodeIndexService
 
         if (!state.Gate.Wait(0))
         {
-            _queue.Writer.TryWrite(new CodeIndexJob(rootPath, Force: false, relativePath));
+            _queue.Writer.TryWrite(new CodeIndexJob(rootPath, Force: false, Volatile.Read(ref state.Generation), relativePath));
             return;
         }
 
         try
         {
-            RefreshFile(state, relativePath);
+            if (state.Database.Exists) RefreshFile(state, relativePath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException)
         {
@@ -155,6 +169,7 @@ public sealed class CodeIndexService : ICodeIndexService
         var state = StateFor(rootPath);
         if (state is null) return false;
 
+        Interlocked.Increment(ref state.Generation);
         state.CancelRunning();
         await state.Gate.WaitAsync(ct);
         try
@@ -180,15 +195,27 @@ public sealed class CodeIndexService : ICodeIndexService
             {
                 if (job.RelativePath is null)
                 {
-                    if (state is not null) Interlocked.Decrement(ref state.QueuedBuilds);
-                    await BuildAsync(job.RootPath, job.Force, stoppingToken);
+                    if (state is null) continue;
+                    try
+                    {
+                        await BuildAsync(root, job.Force, job.Generation, stoppingToken);
+                    }
+                    finally
+                    {
+                        // Counted as queued until the build is over, so the status never shows a gap
+                        // between "queued" and "indexing".
+                        Interlocked.Decrement(ref state.QueuedBuilds);
+                    }
                 }
-                else if (state is not null && state.Database.Exists)
+                else if (state is not null)
                 {
                     await state.Gate.WaitAsync(stoppingToken);
                     try
                     {
-                        RefreshFile(state, job.RelativePath);
+                        if (state.Database.Exists && Volatile.Read(ref state.Generation) == job.Generation)
+                        {
+                            RefreshFile(state, job.RelativePath);
+                        }
                     }
                     finally
                     {

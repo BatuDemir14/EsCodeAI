@@ -148,9 +148,11 @@ public sealed class ContextAssembler : IContextAssembler
 
         // Stable as long as the index is: the map is a pure function of it. Without an index nothing is added
         // and the agent searches the way it always did.
+        // A mode that cannot search is not offered the code tools either, so it is not told about them.
+        bool canUseCodeTools = mode.Permissions.HasFlag(ToolPermissionFlags.SearchCode);
         var codeMap = CodeIndexPromptSection.Build(
             [.. openWorkspace.Roots
-                .Where(r => !string.IsNullOrWhiteSpace(r.Path) && _codeIndex.HasIndex(r.Path))
+                .Where(r => canUseCodeTools && !string.IsNullOrWhiteSpace(r.Path) && _codeIndex.HasIndex(r.Path))
                 .Select(r => (r.Name, _codeIndex.GetMap(r.Path, CodeIndexPromptSection.MaxFiles)))],
             labelRoots: openWorkspace.Roots.Count > 1,
             _contextEngine.EstimateTokens);

@@ -30,6 +30,9 @@ internal sealed class CodeIndexRootState
 
     public int QueuedBuilds;
 
+    /// <summary>Incremented when the index is deleted; see <see cref="CodeIndexJob"/>.</summary>
+    public int Generation;
+
     public void Begin(CancellationTokenSource running)
     {
         lock (_sync)

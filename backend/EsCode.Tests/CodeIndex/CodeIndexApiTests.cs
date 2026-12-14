@@ -108,6 +108,48 @@ public sealed class CodeIndexApiTests : IClassFixture<EsCodeApiFactory>, IDispos
     }
 
     [Fact]
+    public async Task HostStart_RefreshesExistingIndexes_PickingUpFilesChangedWhileItWasDown()
+    {
+        using var client = _factory.CreateClient();
+        using var created = await client.PostAsJsonAsync("/api/workspaces", new { name = "restart", paths = new[] { _workspace } });
+        created.EnsureSuccessStatusCode();
+        var query = "/api/index/status?workspacePath=" + Uri.EscapeDataString(_workspace);
+        using var build = await client.PostAsJsonAsync("/api/index/build", new { workspacePath = _workspace });
+        build.EnsureSuccessStatusCode();
+        var first = await WaitForAsync(client, query, s => s.GetProperty("state").GetString() == "ready");
+
+        // Changed on disk behind the app's back, then a second host over the same data directory starts.
+        SampleProject.Write(_workspace, "src/Shapes/Triangle.cs", "namespace Shapes;\npublic class Triangle : IShape { public double Area() => 2; }\n");
+        using var restarted = _factory.WithWebHostBuilder(_ => { });
+        using var secondClient = restarted.CreateClient();
+
+        var refreshed = await WaitForAsync(
+            secondClient,
+            query,
+            s => s.GetProperty("fileCount").GetInt32() == first.GetProperty("fileCount").GetInt32() + 1 &&
+                 s.GetProperty("state").GetString() == "ready");
+
+        Assert.Equal(1, refreshed.GetProperty("lastRun").GetProperty("processedFiles").GetInt32());
+    }
+
+    [Fact]
+    public async Task DeleteRightAfterBuild_DoesNotLeaveAnIndexBehind()
+    {
+        using var client = _factory.CreateClient();
+        var target = "workspacePath=" + Uri.EscapeDataString(_workspace);
+
+        using var build = await client.PostAsJsonAsync("/api/index/build", new { workspacePath = _workspace, force = true });
+        using var deleted = await client.DeleteAsync("/api/index?" + target);
+        deleted.EnsureSuccessStatusCode();
+
+        // Whether the build had started or was still queued, the delete wins.
+        await Task.Delay(300);
+        var status = await StatusAsync(client, "/api/index/status?" + target);
+        Assert.False(status.GetProperty("exists").GetBoolean());
+        Assert.Equal("none", status.GetProperty("state").GetString());
+    }
+
+    [Fact]
     public async Task BadTargets_AreRejected()
     {
         using var client = _factory.CreateClient();

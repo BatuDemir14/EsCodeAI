@@ -8,6 +8,7 @@ namespace EsCode.Tests.Agent.Regression;
 public sealed record TurnRun(
     string SessionId,
     List<AgentStreamEvent> Events,
+    List<string> Trace,
     ChatSession? Session,
     AgentJob? Job,
     int LlmCalls,
@@ -18,7 +19,11 @@ public sealed record TurnRun(
 
     public string Text => string.Concat(Events.Where(e => e.Type == "delta").Select(e => e.Text));
 
-    public string Sequence => string.Join(" ", Events.Select(Describe));
+    /// <summary>
+    /// The events in order, each described when it arrived (a <c>subagent</c> event carries the live job, so
+    /// its status has to be read at that moment).
+    /// </summary>
+    public string Sequence => string.Join(" ", Trace);
 
     public string Roles => string.Join(",", Session?.Messages.Select(m => m.Role) ?? []);
 
@@ -31,7 +36,7 @@ public sealed record TurnRun(
 
     public string? LastAssistantContent => Session?.Messages.LastOrDefault(m => m.Role == "assistant")?.Content;
 
-    private static string Describe(AgentStreamEvent evt) => evt.Type switch
+    public static string Describe(AgentStreamEvent evt) => evt.Type switch
     {
         "tool_start" => $"tool_start:{evt.Tool!.ToolName}",
         "tool_result" => $"tool_result:{evt.Tool!.ToolName}:{(evt.Tool.Success ? "ok" : evt.Tool.Allowed ? "fail" : "denied")}",

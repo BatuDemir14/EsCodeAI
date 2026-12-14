@@ -26,6 +26,7 @@ public static class TurnHarness
     {
         sessionId ??= "sess-" + Guid.NewGuid().ToString("N")[..10];
         var events = new List<AgentStreamEvent>();
+        var trace = new List<string>();
         Exception? failure = null;
         int callsBefore = RequestCount(llm);
 
@@ -33,7 +34,8 @@ public static class TurnHarness
         {
             await foreach (var evt in host.Get<IAgentOrchestrator>().RunChatTurnAsync(
                 new ChatTurnRequest(
-                    sessionId, prompt, modeId, "local-lmstudio", "mock-model", host.Workspace,
+                    sessionId, prompt, modeId, "local-lmstudio", "mock-model",
+                    workspaceId is null ? host.Workspace : null,
                     PlanToExecute: planToExecute,
                     ApprovedPlanPath: approvedPlanPath,
                     ThinkingLevel: thinkingLevel,
@@ -41,6 +43,7 @@ public static class TurnHarness
                 ct))
             {
                 events.Add(evt);
+                trace.Add(TurnRun.Describe(evt));
                 onEvent?.Invoke(evt);
             }
         }
@@ -52,7 +55,7 @@ public static class TurnHarness
         var session = await host.Get<IChatRepository>().GetSessionAsync(sessionId, CancellationToken.None);
         var job = host.Get<IMultiAgentManager>().GetJobs()
             .FirstOrDefault(j => j.SessionId == sessionId && j.ParentJobId is null);
-        return new TurnRun(sessionId, events, session, job, RequestCount(llm) - callsBefore, failure);
+        return new TurnRun(sessionId, events, trace, session, job, RequestCount(llm) - callsBefore, failure);
     }
 
     public static async Task UpdateSettingsAsync(this AgentTestHost host, Action<AppSettings> change)

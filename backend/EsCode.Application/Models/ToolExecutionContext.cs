@@ -2,16 +2,20 @@ using EsCode.Domain.Entities;
 
 namespace EsCode.Application.Models;
 
-/// <summary>What a tool call runs against: the open workspace (one or more roots), the mode and the settings.</summary>
+/// <summary>
+/// What a tool call runs against: the open workspace (one or more roots), the mode and the settings.
+/// <c>TurnId</c> identifies the agent turn, for limits that count per turn (null outside an agent turn).
+/// </summary>
 public sealed record ToolExecutionContext(
     Workspace Workspace,
     ModeProfile ActiveMode,
     AppSettings Settings,
-    string? SessionId = null)
+    string? SessionId = null,
+    string? TurnId = null)
 {
     /// <summary>Context over a single folder, for callers that only know a path.</summary>
-    public ToolExecutionContext(string workspacePath, ModeProfile activeMode, AppSettings settings, string? sessionId = null)
-        : this(Workspace.SingleRoot(workspacePath), activeMode, settings, sessionId)
+    public ToolExecutionContext(string workspacePath, ModeProfile activeMode, AppSettings settings, string? sessionId = null, string? turnId = null)
+        : this(Workspace.SingleRoot(workspacePath), activeMode, settings, sessionId, turnId)
     {
     }
 

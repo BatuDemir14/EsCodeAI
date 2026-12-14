@@ -46,7 +46,7 @@ internal sealed class InMemoryWebServer : IWebConnector
                 await toClient.Writer.CompleteAsync();
                 await toServer.Reader.CompleteAsync();
             }
-        });
+        }, CancellationToken.None);
         return ValueTask.FromResult<Stream>(new DuplexPipeStream(toClient.Reader, toServer.Writer));
     }
 

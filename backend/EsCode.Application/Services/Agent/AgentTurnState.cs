@@ -142,8 +142,8 @@ public sealed class AgentTurnState
     /// <summary>Tool context for this turn; falls back to the single folder when no workspace was resolved.</summary>
     public ToolExecutionContext CreateToolContext() =>
         OpenWorkspace.Roots.Count > 0
-            ? new ToolExecutionContext(OpenWorkspace, Mode, Settings, Session.Id)
-            : new ToolExecutionContext(Workspace, Mode, Settings, Session.Id);
+            ? new ToolExecutionContext(OpenWorkspace, Mode, Settings, Session.Id, UserMessage.Id)
+            : new ToolExecutionContext(Workspace, Mode, Settings, Session.Id, UserMessage.Id);
 
     public bool CanWriteFiles =>
         Mode.Permissions.HasFlag(Domain.Enums.ToolPermissionFlags.WriteFiles) && Settings.AllowAgentFileWrite;

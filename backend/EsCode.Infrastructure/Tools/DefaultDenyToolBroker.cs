@@ -29,7 +29,7 @@ public sealed class DefaultDenyToolBroker : IToolBroker
     public IReadOnlyList<LlmToolDefinition> GetPermittedTools(ModeProfile mode, AppSettings settings)
     {
         return _handlers.Values
-            .Where(h => _modePolicyService.IsPermissionGranted(mode, h.RequiredPermissions, settings))
+            .Where(h => h.IsAvailable && _modePolicyService.IsPermissionGranted(mode, h.RequiredPermissions, settings))
             .Select(h => new LlmToolDefinition(h.Name, h.Description, h.ParametersSchema))
             .ToList();
     }

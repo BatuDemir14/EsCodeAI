@@ -16,6 +16,7 @@ using EsCode.Infrastructure.Terminal;
 using EsCode.Infrastructure.Tools;
 using EsCode.Infrastructure.Verification;
 using EsCode.Infrastructure.Web;
+using EsCode.Infrastructure.Web.Search;
 using EsCode.Infrastructure.Workspace;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -85,6 +86,11 @@ public static class DependencyInjection
         services.AddSingleton(new WebFetchOptions());
         services.AddSingleton(sp => new WebAddressGuard(sp.GetRequiredService<IWebHostResolver>()));
         services.AddSingleton<WebPageFetcher>();
+        // Web search (#20): off until the user picks a provider and saves its key.
+        services.AddSingleton<IWebSearchSettingsStore, WebSearchSettingsRepository>();
+        services.AddSingleton(_ => new WebSearchHttp());
+        services.AddSingleton<IWebSearchProvider, BraveSearchProvider>();
+        services.AddSingleton<IWebSearchProvider, TavilySearchProvider>();
 
         // Register SOLID Open/Closed IToolHandlers
         services.AddSingleton<IToolHandler, ListDirectoryTool>();
@@ -97,6 +103,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, GitStatusTool>();
         services.AddSingleton<IToolHandler, GitDiffTool>();
         services.AddSingleton<IToolHandler, WebFetchTool>();
+        services.AddSingleton<IToolHandler, WebSearchTool>();
         services.AddSingleton<IToolHandler, CodeSearchSymbolsTool>();
         services.AddSingleton<IToolHandler, CodeDefinitionTool>();
         services.AddSingleton<IToolHandler, CodeReferencesTool>();

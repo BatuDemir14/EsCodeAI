@@ -47,6 +47,8 @@ public static partial class LlmErrorClassifier
         503 or 529 => LlmErrorKind.Overloaded,
         401 or 403 => LlmErrorKind.Auth,
         413 => LlmErrorKind.ContextTooLarge,
+        404 when LooksLikeUnknownModel(body) => LlmErrorKind.ModelUnavailable,
+        400 when body.Contains("model_not_found", StringComparison.OrdinalIgnoreCase) => LlmErrorKind.ModelUnavailable,
         400 or 404 or 422 => LooksLikeContextOverflow(body) ? LlmErrorKind.ContextTooLarge : LlmErrorKind.BadRequest,
         _ => LlmErrorKind.Unknown
     };
@@ -77,6 +79,13 @@ public static partial class LlmErrorClassifier
             ? TimeSpan.FromMilliseconds(value)
             : TimeSpan.FromSeconds(value);
     }
+
+    /// <summary>
+    /// A 404 from a chat endpoint that talks about the model ("models/x is not found", "no longer available to
+    /// new users", OpenAI's "model_not_found"). A 404 that does not mention a model is a wrong URL instead.
+    /// </summary>
+    private static bool LooksLikeUnknownModel(string body) =>
+        body.Contains("model", StringComparison.OrdinalIgnoreCase) && !LooksLikeContextOverflow(body);
 
     private static bool LooksLikeContextOverflow(string body) =>
         ContextTooLargeMarkers.Any(marker => body.Contains(marker, StringComparison.OrdinalIgnoreCase));

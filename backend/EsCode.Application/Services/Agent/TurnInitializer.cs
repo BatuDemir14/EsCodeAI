@@ -3,6 +3,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Agent.Todos;
 using EsCode.Application.Services.Commands;
+using EsCode.Application.Services.Models;
 using EsCode.Domain.Entities;
 
 namespace EsCode.Application.Services.Agent;
@@ -83,7 +84,10 @@ public sealed class TurnInitializer
             request.ModelId ?? chosenMode.PreferredModelId,
             settings,
             ct);
-        var modelId = SlashCommandTurnOverrides.ApplyModel(slashCommand, provider, chosenModelId, setupNotices);
+        var modelId = ModelAvailability.ResolveUsableModel(
+            provider,
+            SlashCommandTurnOverrides.ApplyModel(slashCommand, provider, chosenModelId, setupNotices),
+            setupNotices);
 
         var (availableInputBudget, maxOutputTokens) = TokenBudgetCalculator.Resolve(provider, modelId, settings);
         var thinkingLevel = ThinkingLevels.Parse(request.ThinkingLevel);

@@ -5,11 +5,14 @@ namespace EsCode.Application.Services.Agent;
 /// <summary>Turns a failed model call into what the user sees: a short Turkish message, with the raw detail kept separate.</summary>
 public static class LlmErrorPresenter
 {
-    public static AgentErrorInfo FromException(Exception exception)
+    public static AgentErrorInfo FromException(Exception exception, string? providerId = null, string? modelId = null)
     {
         if (exception is LlmApiException api)
         {
-            return new AgentErrorInfo(api.Kind.ToString(), UserMessage(api.Kind, api.Attempts), api.Message);
+            var message = api.Kind == LlmErrorKind.ModelUnavailable && !string.IsNullOrWhiteSpace(modelId)
+                ? ModelUnavailableMessage(modelId)
+                : UserMessage(api.Kind, api.Attempts);
+            return new AgentErrorInfo(api.Kind.ToString(), message, api.Message, providerId, modelId);
         }
 
         return new AgentErrorInfo(
@@ -28,9 +31,13 @@ public static class LlmErrorPresenter
             LlmErrorKind.Auth => "API anahtarı geçersiz veya bu model için yetkiniz yok. Ayarlardan sağlayıcı anahtarını kontrol edin.",
             LlmErrorKind.ContextTooLarge => "İstek modelin bağlam sınırını aşıyor. Sohbeti kısaltın veya yeni bir sohbet başlatın.",
             LlmErrorKind.BadRequest => "Model sağlayıcısı isteği reddetti.",
+            LlmErrorKind.ModelUnavailable => "Model artık kullanılamıyor. Model Studio'da listeyi yenileyip başka bir model seçin.",
             _ => "Model yanıtı alınırken beklenmeyen bir hata oluştu."
         };
 
         return attempts > 1 ? $"{text} {attempts} kez denendi." : text;
     }
+
+    public static string ModelUnavailableMessage(string modelId) =>
+        $"Model artık kullanılamıyor: {modelId}. Model Studio'da listeyi yenileyip başka bir model seçin.";
 }

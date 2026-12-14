@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Models;
 
 namespace EsCode.Application.Services.Agent;
 
@@ -18,13 +19,18 @@ public sealed class LlmTurnStreamer
 
     private readonly IConversationHistoryBuilder _historyBuilder;
     private readonly IContextEngine _contextEngine;
+    private readonly ISettingsService _settingsService;
     private readonly HashSet<string> _sessionsToldAboutTextProtocol = new(StringComparer.Ordinal);
     private readonly HashSet<string> _modelsWithoutThinking = new(StringComparer.OrdinalIgnoreCase);
 
-    public LlmTurnStreamer(IConversationHistoryBuilder historyBuilder, IContextEngine contextEngine)
+    public LlmTurnStreamer(
+        IConversationHistoryBuilder historyBuilder,
+        IContextEngine contextEngine,
+        ISettingsService settingsService)
     {
         _historyBuilder = historyBuilder;
         _contextEngine = contextEngine;
+        _settingsService = settingsService;
     }
 
     /// <summary>
@@ -54,6 +60,7 @@ public sealed class LlmTurnStreamer
             state.MaxOutputTokens,
             EffectiveThinkingLevel(state));
 
+        LlmApiException? modelUnavailable = null;
         var llmCallSw = Stopwatch.StartNew();
         var enumerator = state.LlmClient.StreamChatAsync(completionReq, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);
         try
@@ -72,7 +79,8 @@ public sealed class LlmTurnStreamer
                 }
                 catch (Exception ex)
                 {
-                    result.Error = LlmErrorPresenter.FromException(ex);
+                    result.Error = LlmErrorPresenter.FromException(ex, state.Provider.Id, state.ModelId);
+                    if (ex is LlmApiException { Kind: LlmErrorKind.ModelUnavailable } api) modelUnavailable = api;
                     break;
                 }
 
@@ -141,6 +149,11 @@ public sealed class LlmTurnStreamer
             await enumerator.DisposeAsync();
         }
 
+        if (modelUnavailable is not null)
+        {
+            await MarkModelUnavailableAsync(state, modelUnavailable);
+        }
+
         var heldText = AgentText.StripPlanMarkers(toolCallFilter.Flush());
         if (heldText.Length > 0)
         {
@@ -156,6 +169,26 @@ public sealed class LlmTurnStreamer
             string.Join("", result.ToolCalls.Select(t => t.ArgumentsJson)));
         state.TotalCacheReadTokens += turnCacheReadTok;
         state.TotalCacheCreationTokens += turnCacheCreationTok;
+    }
+
+    /// <summary>
+    /// Remembers a 404 "model not available" on the stored provider so Model Studio can show it and the next
+    /// turn can use the default model. Best effort: a storage failure never hides the error itself.
+    /// </summary>
+    private async Task MarkModelUnavailableAsync(AgentTurnState state, LlmApiException error)
+    {
+        try
+        {
+            var stored = await _settingsService.GetProviderAsync(state.Provider.Id, CancellationToken.None);
+            if (stored is not null && ModelAvailability.MarkUnavailable(stored, state.ModelId, error.ProviderMessage))
+            {
+                await _settingsService.SaveProviderAsync(stored, null, CancellationToken.None);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Ignored: the turn already reports the error.
+        }
     }
 
     /// <summary>The level the user picked, or off once this model has rejected the thinking parameter.</summary>

@@ -21,6 +21,9 @@ public static class DiscoveredModelMerger
                 fresh.OutputPricePerMTok = old.OutputPricePerMTok;
                 fresh.CachedInputPricePerMTok = old.CachedInputPricePerMTok;
                 fresh.CacheWriteInputPricePerMTok = old.CacheWriteInputPricePerMTok;
+                // A model can stay listed for everybody and still answer 404 for this account.
+                fresh.IsUnavailable = old.IsUnavailable;
+                fresh.UnavailableReason = old.UnavailableReason;
                 if (old.LimitsUserSet)
                 {
                     fresh.ContextWindow = old.ContextWindow;

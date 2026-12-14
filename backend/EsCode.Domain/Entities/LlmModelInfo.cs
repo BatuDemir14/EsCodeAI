@@ -16,6 +16,15 @@ public sealed class LlmModelInfo
     /// documented limits of known models then never overwrite them.
     /// </summary>
     public bool LimitsUserSet { get; set; }
+
+    /// <summary>
+    /// Set when the provider answered a call for this model with 404 "model not found / not available"; Model
+    /// Studio shows it, and a turn that names it uses the provider's default model instead. Cleared by the user.
+    /// </summary>
+    public bool IsUnavailable { get; set; }
+
+    /// <summary>Provider text of the 404 that marked the model unavailable (truncated).</summary>
+    public string? UnavailableReason { get; set; }
     public double DefaultTemperature { get; set; } = 0.2;
     public bool SupportsTools { get; set; } = true;
     public bool SupportsStreaming { get; set; } = true;

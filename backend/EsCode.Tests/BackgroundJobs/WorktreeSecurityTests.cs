@@ -29,7 +29,7 @@ public sealed class WorktreeSecurityTests : IDisposable
         marker = Path.Combine(_host.BaseDir, name + ".marker");
         var script = Path.Combine(_host.BaseDir, name + ".sh");
         File.WriteAllText(script, $"#!/bin/sh\necho ran >> '{marker}'\nexit 0\n");
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return script;
     }
 

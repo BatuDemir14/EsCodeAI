@@ -41,6 +41,15 @@ public sealed class WorktreeGitRunner
     public Task<WorktreeGitResult> RunAsync(string workingDirectory, IReadOnlyList<string> arguments, TimeSpan? timeout, CancellationToken ct = default) =>
         RunAsync(workingDirectory, arguments, timeout, null, null, ct);
 
+    public Task<WorktreeGitResult> RunAsync(
+        string workingDirectory,
+        IReadOnlyList<string> arguments,
+        TimeSpan? timeout,
+        IReadOnlyDictionary<string, string>? environment,
+        IReadOnlyList<string>? extraConfiguration,
+        CancellationToken ct = default) =>
+        RunAsync(workingDirectory, arguments, timeout, environment, extraConfiguration, null, ct);
+
     /// <summary>
     /// Same as the other overloads; <paramref name="environment"/> adds variables (a job's explicit <c>GIT_DIR</c> and
     /// <c>GIT_WORK_TREE</c>) and <paramref name="extraConfiguration"/> adds <c>-c</c> settings after the fixed ones.
@@ -52,6 +61,7 @@ public sealed class WorktreeGitRunner
         TimeSpan? timeout,
         IReadOnlyDictionary<string, string>? environment,
         IReadOnlyList<string>? extraConfiguration,
+        byte[]? standardInput,
         CancellationToken ct = default)
     {
         PrepareHooksDirectory();
@@ -115,8 +125,6 @@ public sealed class WorktreeGitRunner
         {
             throw new WorktreeGitException($"Git başlatılamadı: {ex.Message}", ex);
         }
-        process.StandardInput.Close();
-
         var limit = timeout ?? _options.GitTimeout;
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limited.CancelAfter(limit);
@@ -125,7 +133,8 @@ public sealed class WorktreeGitRunner
             using var stdout = new MemoryStream();
             var outTask = process.StandardOutput.BaseStream.CopyToAsync(stdout, limited.Token);
             var errTask = process.StandardError.ReadToEndAsync(limited.Token);
-            await Task.WhenAll(outTask, errTask);
+            var inTask = WriteInputAsync(process, standardInput, limited.Token);
+            await Task.WhenAll(outTask, errTask, inTask);
             await process.WaitForExitAsync(limited.Token);
             return new WorktreeGitResult(process.ExitCode, stdout.ToArray(), await errTask);
         }
@@ -134,6 +143,22 @@ public sealed class WorktreeGitRunner
             Kill(process);
             ct.ThrowIfCancellationRequested();
             throw new WorktreeGitException($"git {command} {limit.TotalSeconds:0} saniyede bitmedi.");
+        }
+    }
+
+    private static async Task WriteInputAsync(Process process, byte[]? input, CancellationToken ct)
+    {
+        try
+        {
+            if (input is { Length: > 0 }) await process.StandardInput.BaseStream.WriteAsync(input, ct);
+        }
+        catch (IOException)
+        {
+            // Git exited without reading everything; its exit code tells the story.
+        }
+        finally
+        {
+            process.StandardInput.Close();
         }
     }
 

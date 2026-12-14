@@ -22,6 +22,7 @@ public sealed class GitWorktreeService : IWorktreeService
     private readonly GitJobMerger _merger;
     private readonly WorktreeIntegrity _integrity;
     private readonly GitAttributesReader _attributes;
+    private readonly GitCheckAttr _checkAttr;
 
     public GitWorktreeService(WorktreeGitRunner git, WorktreeOptions options, IAppDataPaths paths)
     {
@@ -31,6 +32,7 @@ public sealed class GitWorktreeService : IWorktreeService
         _diffs = new GitJobDiffReader(git, options);
         _integrity = new WorktreeIntegrity(git);
         _attributes = new GitAttributesReader(git);
+        _checkAttr = new GitCheckAttr(git);
         _merger = new GitJobMerger(git, this, _attributes);
     }
 
@@ -133,9 +135,18 @@ public sealed class GitWorktreeService : IWorktreeService
         var cwd = worktree.WorktreePath;
 
         var keys = await _attributes.ConfigurationKeysAsync(cwd, env, ct);
+        GitAttributesReader.EnsureReadable(Path.Combine(worktree.GitDir, "info", "attributes"), "info/attributes");
+        if (await _integrity.CommonDirAsync(worktree.RepositoryRoot, ct) is { } common)
+        {
+            GitAttributesReader.EnsureReadable(Path.Combine(common, "info", "attributes"), ".git/info/attributes");
+        }
         var assignments = GitAttributesReader.FromWorkingTree(cwd);
         var problem = await GitAttributesGuard.FindProblemAsync(
             assignments, keys, file => _attributes.ReadBlobAsync(worktree.RepositoryRoot, worktree.BaseCommit, file, ct));
+        // Second opinion from Git itself, for every file that would be committed (listing files runs no filter).
+        var files = await _git.RunAsync(cwd, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], null, env, null, ct);
+        if (!files.Succeeded) throw new InvalidOperationException("Dosyalar listelenemedi: " + files.StandardError.Trim());
+        problem ??= await _checkAttr.FindProblemAsync(cwd, env, files.NulSeparated, null, worktree.BaseCommit, keys, ct);
         if (problem is not null) throw new WorktreeSafetyException(problem, tampered: false);
         var neutralize = GitAttributesGuard.NeutralizingConfiguration(assignments, keys);
 
@@ -163,10 +174,21 @@ public sealed class GitWorktreeService : IWorktreeService
 
     public async Task<string?> FindUnsafeAttributesAsync(string repositoryRoot, string baseCommit, string commit, CancellationToken ct = default)
     {
-        var keys = await _attributes.ConfigurationKeysAsync(repositoryRoot, null, ct);
-        var assignments = await _attributes.FromCommitAsync(repositoryRoot, commit, ct);
-        return await GitAttributesGuard.FindProblemAsync(
-            assignments, keys, file => _attributes.ReadBlobAsync(repositoryRoot, baseCommit, file, ct));
+        try
+        {
+            var keys = await _attributes.ConfigurationKeysAsync(repositoryRoot, null, ct);
+            var assignments = await _attributes.FromCommitAsync(repositoryRoot, commit, ct);
+            var problem = await GitAttributesGuard.FindProblemAsync(
+                assignments, keys, file => _attributes.ReadBlobAsync(repositoryRoot, baseCommit, file, ct));
+            if (problem is not null) return problem;
+            var tree = await _git.RunAsync(repositoryRoot, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit], ct);
+            if (!tree.Succeeded) return "Commit okunamadı: " + tree.StandardError.Trim();
+            return await _checkAttr.FindProblemAsync(repositoryRoot, null, tree.NulSeparated, commit, baseCommit, keys, ct);
+        }
+        catch (WorktreeSafetyException ex)
+        {
+            return ex.Message;
+        }
     }
 
     public Task<IReadOnlyList<JobFileChange>> GetChangesAsync(string repositoryRoot, string baseCommit, string tipCommit, CancellationToken ct = default) =>

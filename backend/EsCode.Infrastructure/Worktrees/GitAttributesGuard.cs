@@ -9,7 +9,7 @@ namespace EsCode.Infrastructure.Worktrees;
 /// </summary>
 public static class GitAttributesGuard
 {
-    private static readonly string[] Kinds = ["filter", "diff", "merge", "working-tree-encoding"];
+    private static readonly string[] Kinds = ["filter", "diff", "merge", "working-tree-encoding", "ident"];
 
     private static readonly HashSet<string> BuiltInMergeDrivers = new(StringComparer.Ordinal) { "text", "binary", "union" };
 
@@ -18,6 +18,8 @@ public static class GitAttributesGuard
         "ada", "bash", "bibtex", "cpp", "csharp", "css", "dts", "elixir", "fortran", "fountain", "golang", "html",
         "java", "kotlin", "markdown", "matlab", "objc", "pascal", "perl", "php", "python", "ruby", "rust", "scheme", "tex"
     };
+
+    public static bool IsBuiltInDiffDriver(string name) => BuiltInDiffDrivers.Contains(name);
 
     /// <summary>Every driver assignment in the file's text (macro definitions included).</summary>
     public static List<GitAttributeAssignment> Parse(string file, string content)
@@ -30,6 +32,11 @@ public static class GitAttributesGuard
             if (text.Length == 0 || text.StartsWith('#')) continue;
             foreach (var token in text.Split((char[])[' ', '\t', '\r', '\f', '\v'], StringSplitOptions.RemoveEmptyEntries))
             {
+                if (token.Equals("ident", StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Add(new GitAttributeAssignment(file, i + 1, "ident", string.Empty, text));
+                    continue;
+                }
                 var equals = token.IndexOf('=');
                 if (equals <= 0) continue;
                 var kind = token[..equals].ToLowerInvariant();

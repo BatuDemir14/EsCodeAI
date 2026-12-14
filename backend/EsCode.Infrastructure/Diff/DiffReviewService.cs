@@ -69,7 +69,10 @@ public sealed class DiffReviewService : IDiffReviewService
         string? sessionId,
         CancellationToken ct)
     {
-        if (GitMetadataPath.IsGitMetadata(normalizedRel)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
+        if (GitMetadataPath.IsGitMetadata(normalizedRel) || GitMetadataPath.ResolvesIntoGitMetadata(workspaceRoot, fullPath))
+        {
+            throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
+        }
 
         bool exists = File.Exists(fullPath);
         string diskContent = exists ? await File.ReadAllTextAsync(fullPath, ct) : string.Empty;
@@ -165,6 +168,7 @@ public sealed class DiffReviewService : IDiffReviewService
 
         if (GitMetadataPath.IsGitMetadata(diff.RelativePath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         var fullPath = _workspaceService.ValidateAndResolvePath(diff.WorkspacePath, diff.RelativePath);
+        if (GitMetadataPath.ResolvesIntoGitMetadata(diff.WorkspacePath, fullPath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         if (File.Exists(fullPath))
         {
             var currentDisk = await File.ReadAllTextAsync(fullPath, ct);
@@ -205,6 +209,7 @@ public sealed class DiffReviewService : IDiffReviewService
 
         if (GitMetadataPath.IsGitMetadata(diff.RelativePath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         var fullPath = _workspaceService.ValidateAndResolvePath(diff.WorkspacePath, diff.RelativePath);
+        if (GitMetadataPath.ResolvesIntoGitMetadata(diff.WorkspacePath, fullPath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         if (File.Exists(fullPath))
         {
             var currentDisk = await File.ReadAllTextAsync(fullPath, ct);

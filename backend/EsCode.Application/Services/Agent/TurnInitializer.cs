@@ -219,6 +219,7 @@ public sealed class TurnInitializer
             state.SystemPromptStableLength,
             state.LinkedCt);
         state.InitialMessageCount = state.LlmMessages.Count;
+        state.ContextUsedTokens = _historyBuilder.EstimateMessagesTokens(state.LlmMessages);
 
         var modelProfile = ModelCapabilityService.ResolveProfile(state.Provider, state.ModelId);
         state.PermittedTools = modelProfile.SupportsTools

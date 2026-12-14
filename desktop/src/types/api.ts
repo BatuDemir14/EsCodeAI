@@ -80,6 +80,13 @@ export interface AppSettings {
   agentTimeoutSeconds: number;
   defaultTemperature: number;
   defaultMaxTokens: number;
+  /** Summarise the oldest chat messages with the model when the context fills up. */
+  autoCompactEnabled: boolean;
+  /** Percent of the model's input budget above which a turn summarises first. */
+  compactionThresholdPercent: number;
+  /** Model that writes summaries; empty / null = the session's own model. */
+  compactionProviderId?: string | null;
+  compactionModelId?: string | null;
   commandDenylist: string[];
   ignoredDirectories: string[];
 }
@@ -180,7 +187,8 @@ export interface ToolExecutionRecord {
 export interface ChatMessage {
   id: string;
   sessionId: string;
-  role: 'user' | 'assistant' | 'system' | 'tool';
+  /** `summary` replaces the older messages flagged `isCompacted` in what the model receives. */
+  role: 'user' | 'assistant' | 'system' | 'tool' | 'summary';
   content: string;
   reasoningContent?: string | null;
   modeId: string;
@@ -198,6 +206,26 @@ export interface ChatMessage {
   durationSeconds?: number;
   createdAtUtc: string;
   createdDiffs?: PendingDiffChange[];
+  /** Covered by a summary: still shown, no longer sent to the model. */
+  isCompacted?: boolean;
+  /** On a summary: how many conversation messages it replaced. */
+  compactedMessageCount?: number;
+  compactedFiles?: string[];
+  /** On a summary: when it was made (`createdAtUtc` only places it in the conversation). */
+  compactedAtUtc?: string | null;
+  /** Input tokens of the last model request of the turn, and the budget they are measured against. */
+  contextUsedTokens?: number | null;
+  contextLimitTokens?: number | null;
+}
+
+/** Outcome of a compaction: payload of the `compaction` SSE event and of `POST /chat/sessions/{id}/compact`. */
+export interface ChatCompactionResult {
+  status: 'Compacted' | 'NothingToCompact' | 'Failed' | 'SessionNotFound' | 'Busy';
+  summary?: ChatMessage | null;
+  compactedMessageIds?: string[] | null;
+  message?: string | null;
+  contextUsedTokens?: number | null;
+  contextLimitTokens?: number | null;
 }
 
 export interface ChatSession {
@@ -315,6 +343,9 @@ export interface AgentStreamEvent {
     | 'retrying'
     | 'notice'
     | 'thinking_unsupported'
+    | 'compaction_start'
+    | 'compaction'
+    | 'compaction_failed'
     | 'error'
     | 'done';
   text?: string;
@@ -330,6 +361,9 @@ export interface AgentStreamEvent {
   messageId?: string;
   error?: AgentErrorInfo;
   retry?: AgentRetryInfo;
+  compaction?: ChatCompactionResult;
+  contextUsedTokens?: number | null;
+  contextLimitTokens?: number | null;
 }
 
 declare global {

@@ -72,6 +72,67 @@ public sealed class RepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ChatSessionRepository_ApplyCompaction_FlagsMessages_AddsSummary_AndDeletesNothing()
+    {
+        var repo = new ChatSessionRepository(_db);
+        await repo.CreateOrUpdateSessionAsync(new ChatSession { Id = "s1" });
+        var start = DateTime.UtcNow.AddMinutes(-5);
+        var messages = Enumerable.Range(0, 4)
+            .Select(i => new ChatMessage { Id = $"m{i}", SessionId = "s1", Role = i % 2 == 0 ? "user" : "assistant", Content = $"text {i}", CreatedAtUtc = start.AddSeconds(i) })
+            .ToList();
+        foreach (var m in messages) await repo.AppendMessageAsync(m);
+
+        messages[0].IsCompacted = true;
+        messages[1].IsCompacted = true;
+        var summary = new ChatMessage
+        {
+            Id = "sum",
+            SessionId = "s1",
+            Role = ChatMessage.SummaryRole,
+            Content = "summary text",
+            CompactedMessageCount = 2,
+            CompactedFiles = { "a.cs" },
+            CompactedAtUtc = DateTime.UtcNow,
+            CreatedAtUtc = start.AddSeconds(1.5)
+        };
+        await repo.ApplyCompactionAsync(summary, messages.Take(2).ToList());
+
+        var loaded = (await repo.GetSessionAsync("s1"))!.Messages;
+        Assert.Equal(new[] { "m0", "m1", "sum", "m2", "m3" }, loaded.Select(m => m.Id));
+        Assert.Equal(new[] { true, true, false, false, false }, loaded.Select(m => m.IsCompacted));
+        Assert.Equal("text 0", loaded[0].Content);
+        Assert.Equal(ChatMessage.SummaryRole, loaded[2].Role);
+        Assert.Equal(2, loaded[2].CompactedMessageCount);
+        Assert.Equal(new[] { "a.cs" }, loaded[2].CompactedFiles);
+        Assert.NotNull(loaded[2].CompactedAtUtc);
+    }
+
+    [Fact]
+    public async Task ChatSessionRepository_MessagesWrittenBeforeCompactionExisted_LoadAsNotCompacted()
+    {
+        var repo = new ChatSessionRepository(_db);
+        await repo.CreateOrUpdateSessionAsync(new ChatSession { Id = "old" });
+        using (var conn = _db.OpenConnection())
+        using (var cmd = conn.CreateCommand())
+        {
+            // The JSON shape stored by the previous version: no compaction or context fields.
+            cmd.CommandText = """
+                INSERT INTO chat_messages (id, session_id, json_value, created_at)
+                VALUES ('legacy', 'old', '{"id":"legacy","sessionId":"old","role":"assistant","content":"kept","modeId":"agent","toolCalls":[],"createdDiffs":[],"contextReferences":[],"promptTokens":10,"completionTokens":5,"createdAtUtc":"2026-01-01T00:00:00Z"}', '2026-01-01T00:00:00.0000000Z');
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        var message = Assert.Single((await repo.GetSessionAsync("old"))!.Messages);
+
+        Assert.Equal("kept", message.Content);
+        Assert.False(message.IsCompacted);
+        Assert.Equal(0, message.CompactedMessageCount);
+        Assert.Empty(message.CompactedFiles);
+        Assert.Null(message.ContextUsedTokens);
+    }
+
+    [Fact]
     public async Task AuditLogRepository_ReturnsNewestFirst_AndHonoursLimit()
     {
         var repo = new AuditLogRepository(_db);

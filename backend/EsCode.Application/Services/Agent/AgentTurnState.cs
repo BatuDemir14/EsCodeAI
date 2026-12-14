@@ -71,6 +71,8 @@ public sealed class AgentTurnState
     public int TotalCompletionTokens { get; set; }
     public int TotalCacheReadTokens { get; set; }
     public int TotalCacheCreationTokens { get; set; }
+    /// <summary>Input tokens of the most recent model request of the turn (estimated until a provider reports them).</summary>
+    public int ContextUsedTokens { get; set; }
     public long SetupMs { get; set; }
     public long ContextBuildMs { get; set; }
     public long TotalLlmMs { get; set; }

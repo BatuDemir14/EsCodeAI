@@ -13,7 +13,10 @@ export interface SessionUsage {
   unpricedTurns: number;
 }
 
-/** Adds up the stored assistant turns of a session and, when given, the turn that is not saved yet. */
+/**
+ * Adds up the stored assistant turns of a session, the summary calls made for it (each summary message carries
+ * the usage of the call that wrote it) and, when given, the turn that is not saved yet.
+ */
 export function summarizeSessionUsage(messages: readonly ChatMessage[], live: TurnUsage | null): SessionUsage {
   const total: SessionUsage = {
     promptTokens: 0,
@@ -34,7 +37,7 @@ export function summarizeSessionUsage(messages: readonly ChatMessage[], live: Tu
   };
 
   for (const m of messages) {
-    if (m.role !== 'assistant') continue;
+    if (m.role !== 'assistant' && m.role !== 'summary') continue;
     add({
       promptTokens: m.promptTokens ?? 0,
       completionTokens: m.completionTokens ?? 0,

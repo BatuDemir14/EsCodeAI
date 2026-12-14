@@ -5,7 +5,7 @@ using EsCode.Domain.Models;
 namespace EsCode.Application.Models;
 
 public sealed record AgentStreamEvent(
-    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, retrying, notice, thinking_unsupported, error, done
+    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, retrying, notice, thinking_unsupported, compaction_start, compaction, compaction_failed, error, done
     string? Text = null,
     ToolExecutionRecord? Tool = null,
     PendingDiffChange? Diff = null,
@@ -20,4 +20,9 @@ public sealed record AgentStreamEvent(
     int? CacheReadTokens = null,
     int? CacheCreationTokens = null,
     // usage: estimated USD cost of the turn; null when the model's price is unknown.
-    decimal? EstimatedCostUsd = null);
+    decimal? EstimatedCostUsd = null,
+    // compaction: the stored summary and the ids of the messages it replaced.
+    ChatCompactionResult? Compaction = null,
+    // usage: input tokens of the latest model request and the input budget they are measured against.
+    int? ContextUsedTokens = null,
+    int? ContextLimitTokens = null);

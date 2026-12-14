@@ -1,4 +1,4 @@
-import type { AgentStreamEvent, ChatSession } from '../types/api';
+import type { AgentStreamEvent, ChatCompactionResult, ChatSession } from '../types/api';
 import { apiFetch, requestJson } from './http';
 import { readSseStream } from './sse';
 
@@ -33,6 +33,9 @@ export const chatApi = {
     requestJson<ChatSession>('/chat/sessions', { method: 'POST', body: JSON.stringify(session) }),
   deleteChatSession: (id: string) =>
     requestJson<void>(`/chat/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** Summarises the oldest messages of the session now; they stay stored and visible. */
+  compactChatSession: (id: string) =>
+    requestJson<ChatCompactionResult>(`/chat/sessions/${encodeURIComponent(id)}/compact`, { method: 'POST' }),
 
   async streamChatTurn(
     payload: ChatTurnPayload,

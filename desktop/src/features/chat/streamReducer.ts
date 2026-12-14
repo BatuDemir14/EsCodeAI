@@ -30,6 +30,12 @@ function addUsage(prev: TurnUsage | null, evt: AgentStreamEvent): TurnUsage {
   };
 }
 
+/** How full the model's context was on the latest request. */
+export interface ContextUsage {
+  usedTokens: number;
+  limitTokens: number;
+}
+
 /** UI state derived from the SSE events of one agent turn. */
 export interface ChatStreamState {
   /** Session id the backend assigned to (or confirmed for) the running turn; '' until known. */
@@ -47,6 +53,10 @@ export interface ChatStreamState {
   streamError: AgentErrorInfo | null;
   /** Set while the backend waits before re-sending a failed model request; cleared by the next event. */
   retryStatus: AgentRetryInfo | null;
+  /** True while the backend summarises older messages (before a turn, or on the manual action). */
+  isCompacting: boolean;
+  /** Reported by the latest `usage` event or manual compaction; null until then (stored messages are used instead). */
+  contextUsage: ContextUsage | null;
   streamDone: boolean;
 }
 
@@ -61,6 +71,8 @@ export const initialStreamState: ChatStreamState = {
   turnUsage: null,
   streamError: null,
   retryStatus: null,
+  isCompacting: false,
+  contextUsage: null,
   streamDone: false
 };
 
@@ -77,6 +89,7 @@ export function beginStream<S extends ChatStreamState>(state: S, sessionId: stri
     turnUsage: null,
     streamError: null,
     retryStatus: null,
+    isCompacting: false,
     streamDone: false
   };
 }
@@ -136,9 +149,19 @@ function reduceTurnEvent<S extends ChatStreamState>(state: S, evt: AgentStreamEv
       if (!approval || state.pendingTerminalApprovals.some((a) => a.approvalId === approval.approvalId)) return state;
       return { ...state, pendingTerminalApprovals: [...state.pendingTerminalApprovals, approval] };
     }
+    case 'compaction_start':
+      return { ...state, isCompacting: true };
+    case 'compaction':
+    case 'compaction_failed':
+      // The store applies the summary to the open session (see applyCompaction) or shows the notice.
+      return { ...state, isCompacting: false };
     case 'usage':
       return {
         ...state,
+        contextUsage:
+          evt.contextUsedTokens && evt.contextLimitTokens
+            ? { usedTokens: evt.contextUsedTokens, limitTokens: evt.contextLimitTokens }
+            : state.contextUsage,
         turnUsage: addUsage(state.turnUsage, evt),
         sessionTokenTotal: state.sessionTokenTotal + (evt.promptTokens ?? 0) + (evt.completionTokens ?? 0)
       };

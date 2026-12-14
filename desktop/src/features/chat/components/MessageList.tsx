@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import type { ChatMessage } from '../../../types/api';
 import { useChatStore } from '../store';
 import { ChatWelcome } from './ChatWelcome';
+import { CompactionDivider } from './CompactionDivider';
 import { LiveTurn } from './LiveTurn';
 import { MessageItem } from './MessageItem';
 import { StreamErrorCard } from './StreamErrorCard';
@@ -44,9 +45,23 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
       >
         {messages.length === 0 && !isStreaming && <ChatWelcome setPrompt={setPrompt} />}
 
-        {messages.map((msg) => (
-          <MessageItem key={msg.id} msg={msg} isStreaming={isStreaming} />
-        ))}
+        {messages.map((msg) =>
+          msg.role === 'summary' ? (
+            <CompactionDivider key={msg.id} summary={msg} />
+          ) : msg.isCompacted ? (
+            // Summarised messages stay readable; they are only dimmed to show the model no longer gets them.
+            <div
+              key={msg.id}
+              data-compacted="true"
+              style={{ opacity: 0.62 }}
+              title="Özetlendi: modele artık bu mesaj değil, özeti gönderiliyor"
+            >
+              <MessageItem msg={msg} isStreaming={isStreaming} />
+            </div>
+          ) : (
+            <MessageItem key={msg.id} msg={msg} isStreaming={isStreaming} />
+          )
+        )}
 
         {/* Live Streaming Turn (with macOS pulse status indicator) */}
         {isStreaming && <LiveTurn />}

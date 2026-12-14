@@ -1,6 +1,7 @@
 using System.Text;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Domain.Entities;
 
 namespace EsCode.Application.Services.Agent;
@@ -8,6 +9,8 @@ namespace EsCode.Application.Services.Agent;
 /// <summary>
 /// Builds the message list sent to the model (system prompt, selected prior messages, final user prompt
 /// with workspace context) and keeps it inside the input token budget while the tool loop grows it.
+/// Messages a summary replaced (see <see cref="ChatCompactor"/>) are left out and the summary is sent instead;
+/// dropping the oldest messages here is the fallback for when no summary could be made.
 /// </summary>
 public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
 {
@@ -31,25 +34,38 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
         int systemPromptStableLength = 0,
         CancellationToken ct = default)
     {
-        int usedTokens = _contextEngine.EstimateTokens(systemPrompt)
-                         + _contextEngine.EstimateTokens(enrichedContext)
-                         + _contextEngine.EstimateTokens(multitaskSynthesisContext);
-
         var latestUser = session.Messages.LastOrDefault()?.Content ?? string.Empty;
-        usedTokens += _contextEngine.EstimateTokens(latestUser) + 64;
-
-        int remainingBudget = Math.Max(1200, availableInputBudget - usedTokens);
-        int sessionFilesBudget = Math.Min(4000, remainingBudget / 2);
-        int chatHistoryBudget = Math.Max(800, remainingBudget - sessionFilesBudget);
+        int usedTokens = HistoryBudget.FixedTokens(_contextEngine, systemPrompt, enrichedContext, multitaskSynthesisContext, latestUser);
+        var (sessionFilesBudget, chatHistoryBudget) = HistoryBudget.Split(availableInputBudget, usedTokens);
 
         var allPrior = session.Messages.Take(Math.Max(0, session.Messages.Count - 1)).ToList();
         var sessionTouchedFiles = CollectSessionTouchedFiles(allPrior);
-        var (selectedHistory, omittedCount) = SelectPriorMessages(allPrior, chatHistoryBudget, isApprovedPlanExecution);
+
+        // Compacted messages stay stored for the user; the model gets the summary that replaced them.
+        var livePrior = allPrior.Where(m => !m.IsCompacted).ToList();
+        var summary = livePrior.LastOrDefault(CompactionRangeSelector.IsSummary);
+        var summaryText = summary is null ? null : PriorMessageFormatter.FormatSummary(summary);
+        if (summaryText is not null)
+        {
+            chatHistoryBudget = Math.Max(800, chatHistoryBudget - _contextEngine.EstimateTokens(summaryText));
+        }
+        var (selectedHistory, omittedCount) = SelectPriorMessages(livePrior, chatHistoryBudget, isApprovedPlanExecution);
 
         var list = new List<LlmChatMessage>
         {
             new("system", systemPrompt, CacheablePrefixLength: Math.Clamp(systemPromptStableLength, 0, systemPrompt.Length))
         };
+
+        if (summaryText is not null)
+        {
+            // Never a system message: the summary is model-written from conversation content. Its text only
+            // changes when a new summary is made, so the cached history prefix stays valid between compactions.
+            list.Add(new LlmChatMessage("user", summaryText));
+            if (selectedHistory.Count == 0 || selectedHistory[0].Role != "assistant")
+            {
+                list.Add(new LlmChatMessage("assistant", PriorMessageFormatter.SummaryAcknowledgement));
+            }
+        }
 
         if (omittedCount > 0)
         {
@@ -145,7 +161,7 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
                 continue;
             }
 
-            string formatted = FormatPriorMessageForContext(m);
+            string formatted = PriorMessageFormatter.Format(m);
             int msgTokens = _contextEngine.EstimateTokens(formatted) + 8;
 
             if (historyTokensUsed + msgTokens > chatHistoryBudget && selectedReversed.Count >= 2)
@@ -154,8 +170,8 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
                 break;
             }
 
-            selectedReversed.Add(new LlmChatMessage(m.Role, _contextEngine.TruncateToTokenBudget(formatted, 1800)));
-            historyTokensUsed += Math.Min(msgTokens, 1800);
+            selectedReversed.Add(new LlmChatMessage(m.Role, _contextEngine.TruncateToTokenBudget(formatted, HistoryBudget.MaxPriorMessageTokens)));
+            historyTokensUsed += Math.Min(msgTokens, HistoryBudget.MaxPriorMessageTokens);
         }
 
         selectedReversed.Reverse();
@@ -194,24 +210,6 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
         }
 
         return sessionMemorySb.ToString().Trim();
-    }
-
-    private static string FormatPriorMessageForContext(ChatMessage m)
-    {
-        if (m.Role == "user") return m.Content ?? string.Empty;
-
-        var sb = new StringBuilder(m.Content ?? string.Empty);
-        if (m.CreatedDiffs is { Count: > 0 })
-        {
-            var diffSummary = string.Join(", ", m.CreatedDiffs.Select(d => $"{d.RelativePath} (+{d.AddedLines}/-{d.RemovedLines})"));
-            sb.AppendLine($"\n[Files created/updated in this turn: {diffSummary}]");
-        }
-        else if (m.ToolCalls is { Count: > 0 })
-        {
-            var toolNames = string.Join(", ", m.ToolCalls.Select(t => t.ToolName).Distinct());
-            sb.AppendLine($"\n[Tools executed in this turn: {toolNames}]");
-        }
-        return sb.ToString().Trim();
     }
 
     public void EnforceHardInputBudget(
@@ -264,9 +262,16 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
                 }
             }
             if (removeIdx < 0) break;
-            currentTokens -= 6 + _contextEngine.EstimateTokens(messages[removeIdx].Content);
-            messages.RemoveAt(removeIdx);
-            protectedPrefixCount = Math.Max(1, protectedPrefixCount - 1);
+            // A summary leaves together with the fixed reply that follows it, so roles keep alternating.
+            int removeCount = PriorMessageFormatter.IsSummaryText(messages[removeIdx].Content)
+                && removeIdx + 1 < messages.Count - 1
+                && messages[removeIdx + 1].Content == PriorMessageFormatter.SummaryAcknowledgement ? 2 : 1;
+            for (int n = 0; n < removeCount; n++)
+            {
+                currentTokens -= 6 + _contextEngine.EstimateTokens(messages[removeIdx].Content);
+                messages.RemoveAt(removeIdx);
+                protectedPrefixCount = Math.Max(1, protectedPrefixCount - 1);
+            }
         }
 
         currentTokens = EstimateMessagesTokens(messages);

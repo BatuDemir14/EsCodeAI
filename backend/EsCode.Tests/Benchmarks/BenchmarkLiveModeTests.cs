@@ -95,7 +95,7 @@ public sealed class BenchmarkLiveModeTests : IDisposable
                 LiveClientOverride = _ => new ThrowingClient($"401 Unauthorized: Incorrect API key provided: {FakeKey}.", keysSeenByProvider),
                 Hooks = new BenchmarkRunHooks
                 {
-                    BeforeCleanup = context => foundInDataDirectory.AddRange(FilesContaining(context.Sandbox.Root, FakeKey))
+                    BeforeCleanup = context => foundInDataDirectory.AddRange(SecretFileScanner.FilesContaining(context.Sandbox.Root, FakeKey))
                 }
             }
         };
@@ -116,7 +116,7 @@ public sealed class BenchmarkLiveModeTests : IDisposable
             Assert.DoesNotContain("provider.invalid", text, StringComparison.Ordinal);
             Assert.DoesNotContain("BENCH_FAKE_PROVIDER_KEY", text, StringComparison.Ordinal);
         }
-        Assert.Empty(FilesContaining(_out, FakeKey));
+        Assert.Empty(SecretFileScanner.FilesContaining(_out, FakeKey));
 
         var task = Assert.Single(ResultsJson.Parse(resultsText).Tasks);
         Assert.Equal(FailureCategories.ModelError, task.FailureCategory);
@@ -278,28 +278,6 @@ public sealed class BenchmarkLiveModeTests : IDisposable
         => Assert.Equal(secret, ProcessEnvironmentScrubber.LooksSecret(name));
 
     /// <summary>Files below <paramref name="directory"/> whose bytes contain the text (UTF-8 or UTF-16).</summary>
-    private static List<string> FilesContaining(string directory, string text)
-    {
-        var found = new List<string>();
-        if (!Directory.Exists(directory)) return found;
-
-        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
-        {
-            byte[] bytes;
-            using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            {
-                bytes = new byte[stream.Length];
-                stream.ReadExactly(bytes);
-            }
-
-            if (System.Text.Encoding.Latin1.GetString(bytes).Contains(text, StringComparison.Ordinal) ||
-                System.Text.Encoding.Unicode.GetString(bytes).Contains(text, StringComparison.Ordinal))
-            {
-                found.Add(Path.GetFileName(file));
-            }
-        }
-        return found;
-    }
 
     public void Dispose()
     {

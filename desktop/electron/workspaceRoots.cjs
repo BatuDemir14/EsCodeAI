@@ -16,9 +16,10 @@ function realDirectory(candidate, { realpath = fs.realpathSync.native, stat = fs
 }
 
 function isSameOrInside(child, parent, platform) {
-  const fold = (p) => (platform === 'win32' ? p.toLowerCase() : p);
-  const relative = path.relative(fold(parent), fold(child));
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const fold = (value) => (platform === 'win32' ? value.toLowerCase() : value);
+  const relative = p.relative(fold(parent), fold(child));
+  return relative === '' || (!relative.startsWith('..') && !p.isAbsolute(relative));
 }
 
 /**

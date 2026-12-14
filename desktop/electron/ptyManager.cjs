@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, execFile } = require('child_process');
+const { isAlive, posixSessionPids, windowsSessionPids, taskkillArgs, signalAll } = require('./processTree.cjs');
 
 const DEFAULTS = {
   /** Concurrent sessions per launch. */
@@ -91,67 +92,6 @@ function clampInt(value, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
-function isAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM';
-  }
-}
-
-function runPs(args) {
-  try {
-    return execFileSync('ps', args, { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
-  } catch (err) {
-    // `ps -t` exits non-zero when nothing matches.
-    return (err && typeof err.stdout === 'string' && err.stdout) || '';
-  }
-}
-
-/**
- * Every process that belongs to a POSIX session: the shell's descendants (by parent pid) plus everything whose
- * controlling terminal is the session's pty (catches children that were re-parented after their parent exited).
- */
-function posixSessionPids(shellPid, ptsName) {
-  const pids = new Set([shellPid]);
-  const children = new Map();
-  for (const line of runPs(['-A', '-o', 'pid=,ppid=']).split('\n')) {
-    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
-    if (!pid || !ppid) continue;
-    if (!children.has(ppid)) children.set(ppid, []);
-    children.get(ppid).push(pid);
-  }
-  const queue = [shellPid];
-  while (queue.length) {
-    for (const child of children.get(queue.shift()) || []) {
-      if (!pids.has(child)) {
-        pids.add(child);
-        queue.push(child);
-      }
-    }
-  }
-  const tty = typeof ptsName === 'string' && ptsName.startsWith('/dev/') ? ptsName.slice('/dev/'.length) : '';
-  if (/^[A-Za-z0-9/]+$/.test(tty)) {
-    for (const line of runPs(['-t', tty, '-o', 'pid=']).split('\n')) {
-      const pid = Number(line.trim());
-      if (pid) pids.add(pid);
-    }
-  }
-  pids.delete(process.pid);
-  return [...pids];
-}
-
-function signalAll(pids, signal) {
-  for (const pid of pids) {
-    try {
-      process.kill(pid, signal);
-    } catch {
-      // already gone
-    }
-  }
-}
-
 /**
  * @param {{ pty: { spawn: Function }, platform?: string, env?: Record<string, string | undefined> }} options
  * `pty` is the node-pty module (injected so tests can run without Electron).
@@ -175,16 +115,43 @@ function createPtyManager(options) {
     sessions.delete(session.id);
   }
 
+  /**
+   * Windows: ends the shell's whole process tree with `taskkill /T /F`. The shell's exit then closes the pseudo
+   * console the same way as typing `exit`. node-pty's own kill() is only the fallback: it forks a helper through
+   * `process.execPath`, which in the packaged app (runAsNode fuse off) would start a second copy of the app.
+   * `sync` is for quitting, when no callback would run any more.
+   */
+  function killWindowsTrees(list, { sync = false, done = () => {} } = {}) {
+    if (!list.length) return done();
+    const fallback = (failed) => {
+      for (const session of list) {
+        if (failed && isAlive(session.pid)) {
+          try {
+            session.proc.kill();
+          } catch {}
+        }
+      }
+    };
+    const args = taskkillArgs(list.map((s) => s.pid));
+    if (sync) {
+      try {
+        execFileSync('taskkill', args, { windowsHide: true, timeout: 5000, stdio: 'ignore' });
+      } catch {
+        // taskkill exits non-zero when one of the trees was already gone; the pid check below decides.
+      }
+      fallback(true);
+      return done();
+    }
+    execFile('taskkill', args, { windowsHide: true, timeout: 5000 }, () => {
+      fallback(true);
+      done();
+    });
+  }
+
   /** Stops everything in the session right now. Synchronous, so it is safe while the app is quitting. */
   function forceKill(session, knownPids = []) {
     if (platform === 'win32') {
-      try {
-        session.proc.kill();
-      } catch {}
-      // node-pty ends the console's process list; taskkill is a second pass over the process tree.
-      try {
-        execFile('taskkill', ['/PID', String(session.pid), '/T', '/F'], { windowsHide: true }, () => {});
-      } catch {}
+      killWindowsTrees([session], { sync: true });
       return;
     }
     const pids = new Set([...knownPids.filter(isAlive), ...sessionPids(session).filter(isAlive)]);
@@ -282,9 +249,14 @@ function createPtyManager(options) {
       if (session.closing) return session.closed;
       session.closing = true;
       if (platform === 'win32') {
-        forceKill(session);
-        forget(session);
-        session.closed = Promise.resolve(true);
+        session.closed = new Promise((resolve) =>
+          killWindowsTrees([session], {
+            done: () => {
+              forget(session);
+              resolve(true);
+            }
+          })
+        );
         return session.closed;
       }
       const pids = sessionPids(session);
@@ -307,9 +279,11 @@ function createPtyManager(options) {
 
     /** Kills every session and its whole process tree immediately. Synchronous. */
     disposeAll() {
-      for (const session of [...sessions.values()]) {
-        session.closing = true;
-        forceKill(session);
+      const all = [...sessions.values()];
+      for (const session of all) session.closing = true;
+      if (platform === 'win32') killWindowsTrees(all, { sync: true });
+      for (const session of all) {
+        if (platform !== 'win32') forceKill(session);
         forget(session);
       }
     },
@@ -319,7 +293,9 @@ function createPtyManager(options) {
     /** Every live process of a session (shell and descendants). For tests and diagnostics. */
     pidsOf(id) {
       const session = sessions.get(id);
-      return session ? sessionPids(session).filter(isAlive) : [];
+      if (!session) return [];
+      const pids = platform === 'win32' ? windowsSessionPids(session.pid) : sessionPids(session);
+      return pids.filter(isAlive);
     },
 
     onData(listener) {
@@ -333,4 +309,11 @@ function createPtyManager(options) {
   };
 }
 
-module.exports = { DEFAULTS, createPtyManager, loadNodePty, resolveShell, sanitizeEnv, isAlive };
+module.exports = {
+  DEFAULTS,
+  createPtyManager,
+  loadNodePty,
+  resolveShell,
+  sanitizeEnv,
+  isAlive
+};

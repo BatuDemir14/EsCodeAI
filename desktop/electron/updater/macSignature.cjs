@@ -21,7 +21,8 @@ function isDeveloperIdSignature(codesignOutput) {
 }
 
 function isDeveloperIdSigned(executablePath, { run = execFile } = {}) {
-  const bundle = appBundleOf(path.resolve(executablePath));
+  // POSIX path rules: this only ever runs on macOS (and its tests run everywhere).
+  const bundle = appBundleOf(path.posix.resolve(executablePath));
   if (!bundle) return Promise.resolve(false);
   return new Promise((resolve) => {
     run('/usr/bin/codesign', ['-dv', '--verbose=2', bundle], { timeout: 5000 }, (err, stdout, stderr) => {

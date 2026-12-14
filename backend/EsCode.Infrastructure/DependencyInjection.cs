@@ -15,6 +15,7 @@ using EsCode.Infrastructure.Security;
 using EsCode.Infrastructure.Terminal;
 using EsCode.Infrastructure.Tools;
 using EsCode.Infrastructure.Verification;
+using EsCode.Infrastructure.Web;
 using EsCode.Infrastructure.Workspace;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -77,6 +78,13 @@ public static class DependencyInjection
         services.AddSingleton<ITerminalApprovalService, TerminalApprovalService>();
         services.AddSingleton<ICodeVerificationService, WorkspaceCodeVerifier>();
         services.AddSingleton<IMultiAgentManager, MultiAgentManager>();
+
+        // Web access (#20): SSRF-guarded page fetcher.
+        services.AddSingleton<IWebHostResolver, DnsWebHostResolver>();
+        services.AddSingleton<IWebConnector, SocketWebConnector>();
+        services.AddSingleton(new WebFetchOptions());
+        services.AddSingleton(sp => new WebAddressGuard(sp.GetRequiredService<IWebHostResolver>()));
+        services.AddSingleton<WebPageFetcher>();
 
         // Register SOLID Open/Closed IToolHandlers
         services.AddSingleton<IToolHandler, ListDirectoryTool>();

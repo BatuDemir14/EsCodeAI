@@ -16,6 +16,9 @@ namespace EsCode.Application.Services;
 /// </summary>
 public sealed class AgentOrchestrator : IAgentOrchestrator
 {
+    public const string RestoreInProgressMessage =
+        "Bu çalışma alanında bir geri yükleme sürüyor; bittiğinde mesajı tekrar gönderin.";
+
     private readonly TurnInitializer _turnInitializer;
     private readonly MultitaskCoordinator _multitaskCoordinator;
     private readonly LlmTurnStreamer _llmTurnStreamer;
@@ -27,6 +30,8 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
     private readonly TurnRecorder _turnRecorder;
     private readonly QuickActionService _quickActionService;
     private readonly TurnCompactionStep _turnCompactionStep;
+    private readonly ICheckpointService _checkpointService;
+    private readonly ISessionTurnTracker _turnTracker;
 
     public AgentOrchestrator(
         TurnInitializer turnInitializer,
@@ -39,8 +44,12 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         PlanTurnHandler planTurnHandler,
         TurnRecorder turnRecorder,
         QuickActionService quickActionService,
-        TurnCompactionStep turnCompactionStep)
+        TurnCompactionStep turnCompactionStep,
+        ICheckpointService checkpointService,
+        ISessionTurnTracker turnTracker)
     {
+        _checkpointService = checkpointService;
+        _turnTracker = turnTracker;
         _turnCompactionStep = turnCompactionStep;
         _turnInitializer = turnInitializer;
         _multitaskCoordinator = multitaskCoordinator;
@@ -59,10 +68,32 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
         var state = await _turnInitializer.CreateStateAsync(request, ct);
+        // Registered until the turn ends: a checkpoint restore is refused on this session and its folders
+        // meanwhile, and the turn itself does not start while a restore is rewriting them.
+        using var runningTurn = _turnTracker.TryBeginTurn(state.Session.Id, state.OpenWorkspace.Roots.Select(r => r.Path));
+        if (runningTurn is null)
+        {
+            yield return new AgentStreamEvent(
+                "error",
+                Text: RestoreInProgressMessage,
+                Error: new AgentErrorInfo(nameof(LlmErrorKind.Unknown), RestoreInProgressMessage, string.Empty));
+            yield break;
+        }
         yield return new AgentStreamEvent("session", Text: state.Session.Id);
 
         await _turnInitializer.PrepareContextAndJobAsync(state, ct);
         yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
+
+        // Snapshot the workspace before anything in this turn can change it; a failed snapshot never stops the turn.
+        var capture = await _checkpointService.CaptureForTurnAsync(state.Session.Id, state.UserMessage.Id, state.OpenWorkspace, ct);
+        if (capture.Checkpoint is not null)
+        {
+            yield return new AgentStreamEvent("checkpoint", MessageId: state.UserMessage.Id, Checkpoint: capture.Checkpoint);
+        }
+        else if (capture.Notice is not null)
+        {
+            yield return new AgentStreamEvent("notice", Text: capture.Notice);
+        }
 
         string multitaskSynthesisContext = string.Empty;
         if (state.Mode.ModeType == AgentModeType.Multitask &&

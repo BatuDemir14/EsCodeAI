@@ -297,14 +297,7 @@ export interface AgentSkill {
   isEnabled: boolean;
 }
 
-export interface McpServerConfig {
-  id: string;
-  name: string;
-  transport: string;
-  commandOrUrl: string;
-  arguments: string;
-  isEnabled: boolean;
-}
+export type { McpServerConfig } from './mcp';
 
 export interface AuditLogEntry {
   id: string;
@@ -326,9 +319,11 @@ export interface TerminalCommandResult {
 
 export interface PendingTerminalApproval {
   approvalId: string;
+  /** terminal: a command line; mcp: an MCP tool call (command = tool and arguments, workingDirectory = server). */
   command: string;
   workingDirectory: string;
   reason: string;
+  kind?: 'terminal' | 'mcp';
 }
 
 export type AgentErrorKind =

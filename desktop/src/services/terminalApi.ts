@@ -30,7 +30,7 @@ export const terminalApi = {
     }
     await readSseStream<TerminalStreamChunk>(res.body, onChunk);
   },
-  resolveTerminalApproval: (approvalId: string, decision: 'approve' | 'allow_always' | 'reject') =>
+  resolveTerminalApproval: (approvalId: string, decision: 'approve' | 'allow_session' | 'allow_always' | 'reject') =>
     requestJson<{ resolved: boolean; decision: string }>(`/terminal/approvals/${encodeURIComponent(approvalId)}`, {
       method: 'POST',
       body: JSON.stringify({ decision })

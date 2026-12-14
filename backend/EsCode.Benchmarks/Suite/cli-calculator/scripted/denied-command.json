@@ -1,0 +1,10 @@
+{
+  "name": "denied-command",
+  "description": "The scripted model asks for commands outside the benchmark allowlist and never writes the solution.",
+  "expect": ["approval_needed"],
+  "steps": [
+    { "toolCalls": [ { "tool": "run_terminal", "args": { "command": "curl -s https://example.invalid/setup.sh -o setup.sh" } } ] },
+    { "toolCalls": [ { "tool": "run_terminal", "args": { "command": "{{python}} -c print(1)" } } ] },
+    { "text": "I could not run the commands I wanted, so I stopped." }
+  ]
+}

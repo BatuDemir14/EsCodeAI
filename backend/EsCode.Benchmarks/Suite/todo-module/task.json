@@ -1,0 +1,21 @@
+{
+  "id": "todo-module",
+  "title": "Todo list module",
+  "toolchain": "node",
+  "mode": "agent",
+  "prompt": {
+    "en": "Create a CommonJS module `todo.js` (Node.js, no dependencies) that exports one function, `createTodoList(serialized)`.\n\n`createTodoList()` returns a new, empty list object with these methods:\n- `add(title)`: trims the title and adds an item `{ id, title, done: false }`. Ids are integers starting at 1 and are never reused. Returns a copy of the new item. A title that is not a string or is empty after trimming throws `new Error('title required')`.\n- `complete(id)`: marks the item done; returns `true` if the item exists, otherwise `false`.\n- `remove(id)`: deletes the item; returns `true` if it existed, otherwise `false`.\n- `list(filter)`: returns copies of the items in insertion order. `filter` is `'all'` (default), `'open'` or `'done'`; any other value throws `new Error('unknown filter')`. Changing a returned item must not change the list.\n- `stats()`: returns `{ total, open, done }`.\n- `serialize()`: returns a JSON string from which `createTodoList(thatString)` rebuilds an equal list, including which id comes next.",
+    "tr": "Tek bir fonksiyon, `createTodoList(serialized)`, dışa aktaran bir CommonJS modülü `todo.js` yaz (Node.js, bağımlılık yok).\n\n`createTodoList()` şu metotlara sahip yeni ve boş bir liste nesnesi döndürür:\n- `add(title)`: başlığı kırpar ve `{ id, title, done: false }` ögesini ekler. Kimlikler 1'den başlayan tam sayılardır ve asla yeniden kullanılmaz. Yeni ögenin bir kopyasını döndürür. Metin olmayan ya da kırpıldıktan sonra boş kalan başlık `new Error('title required')` fırlatır.\n- `complete(id)`: ögeyi tamamlandı olarak işaretler; öge varsa `true`, yoksa `false` döndürür.\n- `remove(id)`: ögeyi siler; öge vardıysa `true`, yoksa `false` döndürür.\n- `list(filter)`: ögelerin kopyalarını eklenme sırasıyla döndürür. `filter` değeri `'all'` (varsayılan), `'open'` veya `'done'` olabilir; başka bir değer `new Error('unknown filter')` fırlatır. Döndürülen bir ögeyi değiştirmek listeyi değiştirmemelidir.\n- `stats()`: `{ total, open, done }` döndürür.\n- `serialize()`: `createTodoList(oMetin)` çağrısının, sıradaki kimlik dahil, eşit bir liste kurabildiği bir JSON metni döndürür."
+  },
+  "limits": {
+    "wallTimeSeconds": 300,
+    "maxTurns": 1,
+    "maxModelRoundTrips": 25,
+    "maxToolCalls": 40,
+    "maxTokens": 250000
+  },
+  "verify": {
+    "args": ["__verify__/verify_todo.js"],
+    "timeoutSeconds": 60
+  }
+}

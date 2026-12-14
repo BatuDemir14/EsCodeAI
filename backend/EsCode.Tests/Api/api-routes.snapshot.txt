@@ -10,6 +10,9 @@ GET /api/chat/sessions/{sessionId}/checkpoints
 GET /api/chat/sessions/{sessionId}/checkpoints/{checkpointId}/preview
 POST /api/chat/sessions/{sessionId}/checkpoints/{checkpointId}/restore
 POST /api/chat/stream
+GET /api/commands
+POST /api/completion/inline
+GET /api/completion/usage
 GET /api/customize/mcp
 POST /api/customize/mcp
 DELETE /api/customize/mcp/{id}
@@ -20,6 +23,12 @@ DELETE /api/customize/rules/{id}
 GET /api/customize/skills
 POST /api/customize/skills
 DELETE /api/customize/skills/{id}
+GET /api/diagnostics
+POST /api/diagnostics/documents
+POST /api/diagnostics/servers/start
+POST /api/diagnostics/servers/stop
+GET /api/diagnostics/status
+GET /api/diagnostics/stream
 GET /api/diffs
 POST /api/diffs/accept-all
 POST /api/diffs/reject-all
@@ -48,6 +57,12 @@ DELETE /api/index
 POST /api/index/build
 GET /api/index/graph
 GET /api/index/status
+POST /api/mcp/servers/{key}/approve
+GET /api/mcp/servers/{key}/log
+POST /api/mcp/servers/{key}/restart
+POST /api/mcp/servers/{key}/stop
+PUT /api/mcp/servers/{key}/tools/{toolName}/policy
+GET /api/mcp/status
 GET /api/models/providers
 POST /api/models/providers
 DELETE /api/models/providers/{id}
@@ -62,6 +77,8 @@ GET /api/settings/audit
 POST /api/terminal/approvals/{approvalId}
 POST /api/terminal/run
 POST /api/terminal/stream
+GET /api/web-search/settings
+PUT /api/web-search/settings
 GET /api/workspace/browse
 GET /api/workspace/file
 PUT /api/workspace/file

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ChevronDown,
+  CircleAlert,
   FileDiff,
   Maximize2,
   Minimize2,
@@ -12,6 +13,7 @@ import {
 import { isDockMaximized } from '../../../app/layoutMath';
 import { useLayoutStore } from '../../../app/layoutStore';
 import { useChatStore } from '../../chat/store';
+import { useProblemCounts } from '../../diagnostics/hooks';
 import { useEditorStore } from '../../editor/store';
 import { useWorkspaceRoots, useWorkspaceStore } from '../../explorer/store';
 import { useTerminalStore } from '../store';
@@ -38,6 +40,7 @@ export const DockTabs: React.FC<DockTabsProps> = ({
 }) => {
   const pendingDiffs = useEditorStore((s) => s.pendingDiffs);
   const auditLogs = useWorkspaceStore((s) => s.auditLogs);
+  const problems = useProblemCounts();
   const instances = useTerminalStore((s) => s.instances);
   const activeTermId = useTerminalStore((s) => s.activeTermId);
   const isMaximized = useLayoutStore((s) => isDockMaximized(s.bottomDockHeight, window.innerHeight));
@@ -71,6 +74,13 @@ export const DockTabs: React.FC<DockTabsProps> = ({
         <button className={`dock-tab-btn ${dockTab === 'audit' ? 'active' : ''}`} onClick={() => setDockTab('audit')}>
           <ShieldAlert size={12} style={{ marginRight: 5, verticalAlign: 'middle' }} />
           Tool Broker Audit ({auditLogs.length})
+        </button>
+        <button
+          className={`dock-tab-btn ${dockTab === 'problems' ? 'active' : ''}`}
+          onClick={() => setDockTab('problems')}
+        >
+          <CircleAlert size={12} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+          Sorunlar ({problems.errors + problems.warnings})
         </button>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

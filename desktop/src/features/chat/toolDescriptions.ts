@@ -1,4 +1,5 @@
 import type { ToolExecutionRecord } from '../../types/api';
+import { describeWebTool } from './webToolDescriptions';
 
 export type ToolStatus = 'running' | 'success' | 'failed' | 'blocked';
 
@@ -11,6 +12,8 @@ export function toolStatus(tool: ToolExecutionRecord): ToolStatus {
 
 /** Human-readable "verb + target" label for a tool call (for example `Editing src/app.ts`). */
 export function describeToolLive(tool: ToolExecutionRecord): { verb: string; target: string } {
+  const web = describeWebTool(tool);
+  if (web) return web;
   let target = '';
   try {
     const p = JSON.parse(tool.argumentsJson || '{}');
@@ -57,6 +60,10 @@ export function describeToolLive(tool: ToolExecutionRecord): { verb: string; tar
       return { verb: 'Graphing', target: codeIndexTarget(tool) || 'code' };
     case 'run_terminal':
       return { verb: 'Running', target: target.slice(0, 28) || 'terminal' };
+    case 'update_todos':
+      return { verb: 'Updating', target: 'to-do list' };
+    case 'get_diagnostics':
+      return { verb: 'Checking diagnostics', target: target || 'workspace' };
     case 'verify_changes':
       return { verb: 'Verifying', target: 'build & syntax' };
     default:

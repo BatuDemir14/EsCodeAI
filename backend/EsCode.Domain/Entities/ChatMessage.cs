@@ -48,4 +48,17 @@ public sealed class ChatMessage
 
     /// <summary>Input token budget <see cref="ContextUsedTokens"/> is measured against.</summary>
     public int? ContextLimitTokens { get; set; }
+
+    /// <summary>
+    /// For a user message that invoked a slash command: the expanded text the model received. <see cref="Content"/>
+    /// keeps what the user typed (e.g. <c>/fix-tests api</c>), which is what the chat shows. Null otherwise.
+    /// </summary>
+    public string? ExpandedContent { get; set; }
+
+    /// <summary>
+    /// For an assistant message: the agent's to-do list as it stood at the end of the turn, when the turn
+    /// changed it (<c>update_todos</c>); null when the turn left it alone. The session's current list is the
+    /// one on the latest message that has one.
+    /// </summary>
+    public List<TodoItem>? Todos { get; set; }
 }

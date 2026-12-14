@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { SettingsSectionProps } from '../types';
 import { CompactionSettings } from './CompactionSettings';
 import { LoopLimitSettings } from './LoopLimitSettings';
+import { WebFetchDomainSettings } from './WebFetchDomainSettings';
 
 export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, updateSetting }) => {
   const [allowlistPrefixInput, setAllowlistPrefixInput] = useState('');
@@ -142,6 +143,8 @@ export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, u
       <LoopLimitSettings draft={draft} updateSetting={updateSetting} />
 
       <CompactionSettings draft={draft} updateSetting={updateSetting} />
+
+      <WebFetchDomainSettings draft={draft} updateSetting={updateSetting} />
     </div>
   );
 };

@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { usePaneResize } from '../../../app/hooks/usePaneResize';
 import { DEFAULT_DOCK_HEIGHT } from '../../../app/layoutMath';
 import { useLayoutStore } from '../../../app/layoutStore';
+import { ProblemsPanel } from '../../diagnostics/components/ProblemsPanel';
 import { PendingDiffsPanel } from '../../editor/components/PendingDiffsPanel';
-import type { DockTab } from '../types';
 import { usePtyMode } from '../usePtyMode';
 import { AuditLogPanel } from './AuditLogPanel';
 import { CollapsedDockBar } from './CollapsedDockBar';
@@ -11,13 +11,14 @@ import { DockTabs } from './DockTabs';
 import { PtyTerminalPanel } from './PtyTerminalPanel';
 import { TerminalPanel } from './TerminalPanel';
 
-/** Bottom dock: terminal, pending review list and security audit log (or a collapsed bar). */
+/** Bottom dock: terminal, pending review list, problems and security audit log (or a collapsed bar). */
 export const BottomDock: React.FC = () => {
   const showBottomDock = useLayoutStore((s) => s.showBottomDock);
   const bottomDockHeight = useLayoutStore((s) => s.bottomDockHeight);
   const isResizing = useLayoutStore((s) => s.activeDragTarget === 'dock');
   const startResize = usePaneResize();
-  const [dockTab, setDockTab] = useState<DockTab>('terminal');
+  const dockTab = useLayoutStore((s) => s.dockTab);
+  const setDockTab = useLayoutStore((s) => s.setDockTab);
   const [selectedTerminalText, setSelectedTerminalText] = useState('');
   // Interactive (PTY) terminal in Electron; the single-command panel in a plain browser or without node-pty.
   const terminalMode = usePtyMode();
@@ -57,6 +58,7 @@ export const BottomDock: React.FC = () => {
         )}
         {dockTab === 'diffs' && <PendingDiffsPanel />}
         {dockTab === 'audit' && <AuditLogPanel />}
+        {dockTab === 'problems' && <ProblemsPanel />}
       </div>
     </>
   );

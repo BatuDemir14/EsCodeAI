@@ -2,17 +2,24 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
+using EsCode.Application.Services.Commands;
+using EsCode.Application.Services.Completion;
+using EsCode.Application.Services.Diagnostics;
 using EsCode.Application.Services.Rules;
 using EsCode.Infrastructure.Checkpoints;
 using EsCode.Infrastructure.CodeIndex;
 using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
+using EsCode.Infrastructure.LanguageServers;
 using EsCode.Infrastructure.Llm;
+using EsCode.Infrastructure.Mcp;
 using EsCode.Infrastructure.Persistence;
 using EsCode.Infrastructure.Security;
 using EsCode.Infrastructure.Terminal;
 using EsCode.Infrastructure.Tools;
 using EsCode.Infrastructure.Verification;
+using EsCode.Infrastructure.Web;
+using EsCode.Infrastructure.Web.Search;
 using EsCode.Infrastructure.Workspace;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -76,6 +83,25 @@ public static class DependencyInjection
         services.AddSingleton<ICodeVerificationService, WorkspaceCodeVerifier>();
         services.AddSingleton<IMultiAgentManager, MultiAgentManager>();
 
+        // Web access (#20): SSRF-guarded page fetcher.
+        services.AddSingleton<IWebHostResolver, DnsWebHostResolver>();
+        services.AddSingleton<IWebConnector, SocketWebConnector>();
+        services.AddSingleton(new WebFetchOptions());
+        services.AddSingleton(sp => new WebAddressGuard(sp.GetRequiredService<IWebHostResolver>()));
+        services.AddSingleton<WebPageFetcher>();
+        services.AddSingleton<WebDomainApprovalGate>();
+        services.AddSingleton<IWebDomainApprovals>(sp => sp.GetRequiredService<WebDomainApprovalGate>());
+        // Web search (#20): off until the user picks a provider and saves its key.
+        services.AddSingleton<IWebSearchSettingsStore, WebSearchSettingsRepository>();
+        services.AddSingleton(_ => new WebSearchHttp());
+        services.AddSingleton<IWebSearchProvider, BraveSearchProvider>();
+        services.AddSingleton<IWebSearchProvider, TavilySearchProvider>();
+        // Language-server diagnostics (issue #17); hosts and tests may replace the options.
+        services.AddSingleton(new LanguageServerOptions());
+        services.AddSingleton(new DiagnosticsFeedbackOptions());
+        services.AddSingleton<ILanguageServerManager, LanguageServerManager>();
+        services.AddSingleton<IEditDiagnosticsFeedback, EditDiagnosticsFeedback>();
+
         // Register SOLID Open/Closed IToolHandlers
         services.AddSingleton<IToolHandler, ListDirectoryTool>();
         services.AddSingleton<IToolHandler, ReadFileTool>();
@@ -87,12 +113,24 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, GitStatusTool>();
         services.AddSingleton<IToolHandler, GitDiffTool>();
         services.AddSingleton<IToolHandler, WebFetchTool>();
+        services.AddSingleton<IToolHandler, WebSearchTool>();
         services.AddSingleton<IToolHandler, CodeSearchSymbolsTool>();
         services.AddSingleton<IToolHandler, CodeDefinitionTool>();
         services.AddSingleton<IToolHandler, CodeReferencesTool>();
         services.AddSingleton<IToolHandler, CodeFileOutlineTool>();
         services.AddSingleton<IToolHandler, CodeDependentsTool>();
         services.AddSingleton<IToolHandler, CodeGraphTool>();
+        services.AddSingleton<IToolHandler, UpdateTodosTool>();
+        services.AddSingleton<IToolHandler, GetDiagnosticsTool>();
+
+        // MCP client (issue #15): servers' tools join the broker as mcp__<server>__<tool>
+        services.AddSingleton(new McpRuntimeOptions());
+        services.AddSingleton<IMcpTransportFactory, McpTransportFactory>();
+        services.AddSingleton<McpUserServerStore>();
+        services.AddSingleton<IMcpServerConfigService>(sp => sp.GetRequiredService<McpUserServerStore>());
+        services.AddSingleton<McpWorkspaceApprovalRepository>();
+        services.AddSingleton<McpApprovalGate>();
+        services.AddSingleton<IMcpClientManager, McpClientManager>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
         // Agent turn pipeline (collaborators of AgentOrchestrator)
@@ -100,6 +138,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolCallParser, ToolCallParser>();
         services.AddSingleton<IConversationHistoryBuilder, ConversationHistoryBuilder>();
         services.AddSingleton<IProjectRulesLoader, ProjectRulesLoader>();
+        services.AddSingleton<ISlashCommandService, SlashCommandService>();
         services.AddSingleton<IContextAssembler, ContextAssembler>();
         services.AddSingleton<IToolLoopRunner, ToolLoopRunner>();
         services.AddSingleton<IVerificationCoordinator, VerificationCoordinator>();
@@ -124,6 +163,12 @@ public static class DependencyInjection
         services.AddSingleton<IPendingDiffCanceller, PendingDiffCanceller>();
         services.AddSingleton<ISessionTurnTracker, SessionTurnTracker>();
         services.AddSingleton<ICheckpointService, CheckpointService>();
+
+        // Inline (ghost text) completion in the editor
+        services.AddSingleton(new InlineCompletionOptions());
+        services.AddSingleton(_ => new InlineCompletionBackoff(TimeProvider.System));
+        services.AddSingleton<InlineCompletionUsageTracker>();
+        services.AddSingleton<IInlineCompletionService, InlineCompletionService>();
 
         services.AddSingleton<IAgentOrchestrator, AgentOrchestrator>();
 

@@ -13,7 +13,7 @@ namespace EsCode.Benchmarks.Running;
 /// run's own data directory. Nothing is hosted and no port is opened. Four registrations differ from the
 /// application, all of them additions made here:
 /// the model client is metered, the provider comes from memory instead of the database, the
-/// <c>web_fetch</c> tool is left out so a task is not solved by fetching an answer with it, and commands are
+/// <c>web_fetch</c> and <c>web_search</c> tools are left out so a task is not solved by fetching an answer with it, and commands are
 /// started by the <see cref="BenchmarkTerminalService"/> (argument arrays, scrubbed environment).
 /// </summary>
 public sealed class BenchmarkHost : IDisposable
@@ -34,10 +34,14 @@ public sealed class BenchmarkHost : IDisposable
     {
         var services = new ServiceCollection();
         services.AddEsCodeCore(sandbox.DatabasePath);
+        // No language servers: runs stay deterministic and never start tsserver or csharp-ls in a task folder.
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
 
-        foreach (var webFetch in services.Where(d => d.ImplementationType == typeof(WebFetchTool)).ToList())
+        foreach (var webTool in services
+                     .Where(d => d.ImplementationType == typeof(WebFetchTool) || d.ImplementationType == typeof(WebSearchTool))
+                     .ToList())
         {
-            services.Remove(webFetch);
+            services.Remove(webTool);
         }
 
         services.AddSingleton<ITerminalService>(sp => new BenchmarkTerminalService(

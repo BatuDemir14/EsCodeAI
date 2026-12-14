@@ -15,5 +15,15 @@ public interface ITerminalApprovalService
         string commandLine,
         string reason,
         CancellationToken ct = default);
+    /// <summary>Same as <see cref="RequestApprovalAsync"/> for another kind of request (see <see cref="PendingTerminalApprovalDto.Kind"/>).</summary>
+    Task<TerminalApprovalDecision> RequestApprovalAsync(
+        string? sessionId,
+        string kind,
+        string subject,
+        string detail,
+        string reason,
+        CancellationToken ct = default) =>
+        RequestApprovalAsync(sessionId, detail, subject, reason, ct);
+
     bool ResolveApproval(string approvalId, TerminalApprovalDecision decision);
 }

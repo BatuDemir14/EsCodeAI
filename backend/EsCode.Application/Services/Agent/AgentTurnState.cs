@@ -22,7 +22,12 @@ public sealed class AgentTurnState
     // ---- Resolved inputs (set once during initialisation) ----
     public required ChatTurnRequest Request { get; init; }
     public required AppSettings Settings { get; init; }
+    /// <summary>The prompt as the model receives it: the expansion when the user invoked a slash command.</summary>
     public required string UserPromptText { get; init; }
+    /// <summary>The slash command the prompt invoked, if any.</summary>
+    public SlashCommandInvocation? SlashCommand { get; init; }
+    /// <summary>Notices from turn setup (e.g. a command's mode request that was ignored), streamed after the session event.</summary>
+    public IReadOnlyList<string> SetupNotices { get; init; } = [];
     /// <summary>Path of the first root of <see cref="OpenWorkspace"/>; empty when no folder is open.</summary>
     public required string Workspace { get; init; }
     /// <summary>The workspace the turn runs against, with all of its roots.</summary>
@@ -78,6 +83,11 @@ public sealed class AgentTurnState
     public List<ToolExecutionRecord> ExecutedTools { get; } = new();
     public List<PendingDiffChange> CreatedDiffs { get; } = new();
 
+    /// <summary>The agent's to-do list: the session's list when the turn started, then every accepted update.</summary>
+    public List<TodoItem>? Todos { get; set; }
+    /// <summary>True once an update_todos call changed <see cref="Todos"/> in this turn; the list is then stored with the turn.</summary>
+    public bool TodosChanged { get; set; }
+
     // ---- Counters and telemetry ----
     public int TotalPromptTokens { get; set; }
     public int TotalCompletionTokens { get; set; }
@@ -132,8 +142,8 @@ public sealed class AgentTurnState
     /// <summary>Tool context for this turn; falls back to the single folder when no workspace was resolved.</summary>
     public ToolExecutionContext CreateToolContext() =>
         OpenWorkspace.Roots.Count > 0
-            ? new ToolExecutionContext(OpenWorkspace, Mode, Settings, Session.Id)
-            : new ToolExecutionContext(Workspace, Mode, Settings, Session.Id);
+            ? new ToolExecutionContext(OpenWorkspace, Mode, Settings, Session.Id, UserMessage.Id)
+            : new ToolExecutionContext(Workspace, Mode, Settings, Session.Id, UserMessage.Id);
 
     public bool CanWriteFiles =>
         Mode.Permissions.HasFlag(Domain.Enums.ToolPermissionFlags.WriteFiles) && Settings.AllowAgentFileWrite;

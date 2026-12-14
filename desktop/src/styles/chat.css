@@ -380,3 +380,59 @@
 [data-theme='light'] .stream-error-retry:hover {
   background: rgba(0, 0, 0, 0.09);
 }
+
+/* Language-server diagnostics in a tool call of the work trace */
+.tool-diagnostics {
+  margin: 3px 0 0 17px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.tool-diagnostics-clean {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+}
+.tool-diagnostics-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.tool-diagnostics-list {
+  list-style: none;
+  margin: 3px 0 0;
+  padding: 0 0 0 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tool-diagnostics-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  word-break: break-word;
+}
+.tool-diagnostics-location {
+  font-family: var(--font-mono);
+  color: var(--accent);
+  cursor: pointer;
+}
+.tool-diagnostics-location:hover {
+  text-decoration: underline;
+}
+.tool-diagnostics-severity {
+  color: var(--warning);
+}
+.tool-diagnostics-code {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+.tool-diagnostics-more {
+  color: var(--text-muted);
+}

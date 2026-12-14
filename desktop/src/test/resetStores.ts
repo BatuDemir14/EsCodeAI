@@ -4,6 +4,8 @@ import { useCheckpointStore } from '../features/chat/checkpointStore';
 import { useChatStore } from '../features/chat/store';
 import { useCodeGraphStore } from '../features/codeGraph/store';
 import { stopCodeIndexPolling, useCodeIndexStore } from '../features/codeIndex/store';
+import { useDiagnosticsStore } from '../features/diagnostics/store';
+import { useInlineCompletionStore } from '../features/editor/inlineCompletion/store';
 import { useEditorStore } from '../features/editor/store';
 import { useWorkspaceStore } from '../features/explorer/store';
 import { useGitStore } from '../features/git/store';
@@ -21,7 +23,9 @@ const stores = [
   useCheckpointStore,
   useCodeIndexStore,
   useCodeGraphStore,
+  useDiagnosticsStore,
   useEditorStore,
+  useInlineCompletionStore,
   useWorkspaceStore,
   useGitStore,
   useSettingsStore,

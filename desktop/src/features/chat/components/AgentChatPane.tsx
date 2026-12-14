@@ -1,16 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLayoutStore } from '../../../app/layoutStore';
 import { useAgentsStore } from '../../agents/store';
 import { useEditorStore } from '../../editor/store';
+import { useWorkspaceStore } from '../../explorer/store';
 import { useSettingsStore } from '../../settings/store';
 import { mergePromptInsert } from '../composerText';
 import { useChatStore } from '../store';
+import { buildCommandList } from '../slashCommands/registry';
+import { runActionCommand } from '../slashCommands/runAction';
+import { useSlashCommandsStore } from '../slashCommands/store';
 import { thinkingModelKey } from '../thinking';
+import { currentTodos } from '../todos';
 import { ChangesDockTray } from './ChangesDockTray';
 import { ChatComposer } from './ChatComposer';
 import { ChatHistoryDrawer } from './ChatHistoryDrawer';
 import { ChatTopBar } from './ChatTopBar';
 import { MessageList } from './MessageList';
+import { TodoListPanel } from './TodoListPanel';
 
 /** Right-hand agent chat pane: header, history, message stream, pending changes and the composer. */
 export const AgentChatPane: React.FC = () => {
@@ -28,11 +34,28 @@ export const AgentChatPane: React.FC = () => {
   );
   const activeFilePath = useEditorStore((s) => s.activeFilePath);
   const skills = useAgentsStore((s) => s.skills);
+  const promptCommands = useSlashCommandsStore((s) => s.promptCommands);
+  const commands = useMemo(() => buildCommandList(promptCommands, skills), [promptCommands, skills]);
+  const workspacePath = useWorkspaceStore((s) => s.workspacePath);
+  const workspaceId = useWorkspaceStore((s) => s.workspaceId);
+  const rootCount = useWorkspaceStore((s) => s.roots.length);
+  const liveTodos = useChatStore((s) => s.liveTodos);
+  const storedTodos = useChatStore((s) => currentTodos(s.activeSession?.messages));
+  const todos = liveTodos ?? storedTodos;
 
   const [prompt, setPrompt] = useState('');
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Several roots: the commands of every root of the stored workspace; otherwise the open folder's.
+  const reloadCommands = useCallback(() => {
+    void useSlashCommandsStore
+      .getState()
+      .load(rootCount > 1 ? { workspaceId } : { workspacePath: workspacePath || null });
+  }, [rootCount, workspaceId, workspacePath]);
+
+  useEffect(() => reloadCommands(), [reloadCommands]);
 
   useEffect(() => {
     if (!externalPromptInsert) return;
@@ -56,13 +79,21 @@ export const AgentChatPane: React.FC = () => {
 
       <ChangesDockTray />
 
+      {todos && todos.length > 0 && <TodoListPanel items={todos} />}
+
       <ChatComposer
         prompt={prompt}
-        onPromptChange={setPrompt}
+        onPromptChange={(next) => {
+          // Command files are re-read when the menu opens, so a new .escode/commands file shows up at once.
+          if (next === '/') reloadCommands();
+          setPrompt(next);
+        }}
         showMenu={showPlusMenu}
         onShowMenuChange={setShowPlusMenu}
         activeFilePath={activeFilePath}
         skills={skills}
+        commands={commands}
+        onRunAction={(name, args) => runActionCommand(name, args, () => setPrompt('/'))}
         onSend={(text, attachedFiles) => useChatStore.getState().sendMessage(text, attachedFiles)}
         providers={providers}
         selectedProviderId={selectedProviderId}

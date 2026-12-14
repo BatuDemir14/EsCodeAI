@@ -160,8 +160,8 @@ public sealed class RepositoryTests : IDisposable
         await repo.DeleteRuleAsync(rule.Id);
         Assert.DoesNotContain(await repo.GetRulesAsync(), r => r.Id == rule.Id);
 
-        var server = await repo.SaveMcpServerAsync(new McpServerConfig { Name = "files", CommandOrUrl = "npx files" });
-        Assert.Contains(await repo.GetMcpServersAsync(), s => s.Id == server.Id && s.CommandOrUrl == "npx files");
+        var server = await repo.SaveMcpServerAsync(new McpServerConfig { Id = "mcp-files", Name = "files", Command = "npx", Args = ["files"] });
+        Assert.Contains(await repo.GetMcpServersAsync(), s => s.Id == server.Id && s.Command == "npx" && s.Args.SequenceEqual(new[] { "files" }));
         await repo.DeleteMcpServerAsync(server.Id);
         Assert.DoesNotContain(await repo.GetMcpServersAsync(), s => s.Id == server.Id);
     }

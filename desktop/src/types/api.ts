@@ -1,3 +1,7 @@
+import type { TodoItem } from './todos';
+import type { InlineCompletionSettingsFields } from './completion';
+import type { WebFetchSettingsFields } from './webSearch';
+
 export interface LlmModelInfo {
   id: string;
   displayName: string;
@@ -57,7 +61,7 @@ export interface Workspace {
   updatedAtUtc: string;
 }
 
-export interface AppSettings {
+export interface AppSettings extends InlineCompletionSettingsFields, WebFetchSettingsFields {
   activeWorkspacePath: string;
   activeWorkspaceId?: string | null;
   defaultProviderId: string;
@@ -229,6 +233,10 @@ export interface ChatMessage {
   /** Input tokens of the last model request of the turn, and the budget they are measured against. */
   contextUsedTokens?: number | null;
   contextLimitTokens?: number | null;
+  /** User message that invoked a slash command: what the model received (`content` is what was typed). */
+  expandedContent?: string | null;
+  /** Assistant message: the to-do list at the end of a turn that changed it. */
+  todos?: TodoItem[] | null;
 }
 
 /** Outcome of a compaction: payload of the `compaction` SSE event and of `POST /chat/sessions/{id}/compact`. */
@@ -290,14 +298,7 @@ export interface AgentSkill {
   isEnabled: boolean;
 }
 
-export interface McpServerConfig {
-  id: string;
-  name: string;
-  transport: string;
-  commandOrUrl: string;
-  arguments: string;
-  isEnabled: boolean;
-}
+export type { McpServerConfig } from './mcp';
 
 export interface AuditLogEntry {
   id: string;
@@ -319,9 +320,14 @@ export interface TerminalCommandResult {
 
 export interface PendingTerminalApproval {
   approvalId: string;
+  /**
+   * terminal: a command line; mcp: an MCP tool call (command = tool and arguments, workingDirectory = server);
+   * web: a web_fetch (command = the full URL with its query string, workingDirectory = the domain).
+   */
   command: string;
   workingDirectory: string;
   reason: string;
+  kind?: 'terminal' | 'mcp' | 'web';
 }
 
 export type AgentErrorKind =
@@ -360,6 +366,7 @@ export interface AgentStreamEvent {
     | 'compaction'
     | 'compaction_failed'
     | 'checkpoint'
+    | 'todos'
     | 'error'
     | 'done';
   text?: string;
@@ -380,6 +387,8 @@ export interface AgentStreamEvent {
   contextLimitTokens?: number | null;
   /** `done`: why the backend stopped the turn early; absent or null when the model finished on its own. */
   stopReason?: TurnStopReason | null;
+  /** `todos`: the agent's whole to-do list after an accepted update. */
+  todos?: TodoItem[] | null;
 }
 
 /** Reasons the backend reports in `done.stopReason` (see TurnStopReasons in the backend). */

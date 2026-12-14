@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <!-- tree-sitter bindings with prebuilt native libraries for Windows, Linux and macOS (MIT). -->
     <PackageReference Include="TreeSitter.DotNet" Version="1.3.0" />

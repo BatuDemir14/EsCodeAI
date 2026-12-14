@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
 using EsCode.Infrastructure.Checkpoints;
+using EsCode.Infrastructure.LanguageServers;
 using EsCode.Infrastructure.Persistence;
 using EsCode.Infrastructure.Security;
 using Microsoft.AspNetCore.Hosting;
@@ -32,6 +33,9 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
     public string DataDirectory { get; } =
         Path.Combine(Path.GetTempPath(), $"escode-api-test-data-{Guid.NewGuid():N}");
 
+    /// <summary>Language-server options of this host; off unless a test configures servers (no real server starts by accident).</summary>
+    public LanguageServerOptions LanguageServers { get; init; } = LanguageServerOptions.Disabled;
+
     /// <summary>Synthetic token for this in-memory host only.</summary>
     public const string TestToken = "test-session-token-0123456789abcdef0123456789abcdef";
 
@@ -60,6 +64,8 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<ISecretProtector>(_ => LocalSecretProtector.CreateDefault(_keyDirectory));
             services.RemoveAll<CheckpointStoreOptions>();
             services.AddSingleton(new CheckpointStoreOptions { RootDirectory = CheckpointDirectory });
+            services.RemoveAll<LanguageServerOptions>();
+            services.AddSingleton(LanguageServers);
             services.RemoveAll<ApiSessionToken>();
             services.AddSingleton(new ApiSessionToken(TestToken));
         });

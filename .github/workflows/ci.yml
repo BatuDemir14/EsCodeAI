@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, fix/windows-e2e] # TEMP: fix/windows-e2e for fork iteration, removed before the PR
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,9 +27,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
 
@@ -59,17 +60,22 @@ jobs:
         shell: bash
         run: if [ -f benchmark-results/report.md ]; then cat benchmark-results/report.md >> "$GITHUB_STEP_SUMMARY"; fi
 
+  # Issue #58: the same desktop checks on Windows (PowerShell in a ConPTY for the real-shell terminal tests).
   desktop:
-    name: Desktop
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: Desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -81,7 +87,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # A Windows checkout has CRLF line endings (core.autocrlf), so formatting is verified on Linux only.
       - name: Check formatting
+        if: matrix.os == 'ubuntu-latest'
         run: npm run format:check
 
       - name: Build
@@ -106,15 +114,15 @@ jobs:
     env:
       ESCODE_DISABLE_UPDATES: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -136,4 +144,111 @@ jobs:
         run: |
           sudo chown root:root release/linux-unpacked/chrome-sandbox
           sudo chmod 4755 release/linux-unpacked/chrome-sandbox
-          xvfb-run -a node scripts/smoke-packaged.mjs --app release/linux-unpacked/escode-ai-ide --occupy-preferred-port
+          xvfb-run -a node scripts/smoke-packaged.mjs --app release/linux-unpacked/escode-ai-ide --occupy-preferred-port --check-pty
+
+  # Issue #58: the launchers' smoke mode, without Electron: build the backend on first run, start it with a new token
+  # and a throw-away ESCODE_DATA_DIR, verify the HMAC token proof, call the API (settings, a folder with spaces and
+  # Turkish characters, UTF-8 file, file tree, chat session, one terminal command), stop it, check that no process is
+  # left. The repository is checked out into such a folder as well. Windows runs Start-EsCode.bat (Windows
+  # PowerShell 5.1) and Start-EsCode.ps1 under PowerShell 7; Linux and macOS run start-escode.sh.
+  launcher:
+    name: Launcher smoke test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    env:
+      REPO_DIR: escode çalışma ğüş
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: ${{ env.REPO_DIR }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Start-EsCode.bat -SmokeTest (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call "%REPO_DIR%\Start-EsCode.bat" -SmokeTest
+
+      - name: Start-EsCode.ps1 -SmokeTest (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '& (Join-Path $env:REPO_DIR "Start-EsCode.ps1") -SmokeTest; exit $LASTEXITCODE'
+
+      - name: start-escode.sh --smoke-test
+        if: runner.os != 'Windows'
+        shell: bash
+        run: '"./$REPO_DIR/start-escode.sh" --smoke-test'
+
+  # Issue #58: the Windows package, unsigned: NSIS installer (which also produces release/win-unpacked) and the
+  # packaged smoke test of the Linux job, plus the terminal check (--check-pty) inside the packaged main process.
+  # Then the installer is run silently into a folder with spaces and Turkish characters, the installed app gets the
+  # same smoke test, and it is uninstalled again. Chromium uses DPAPI on Windows (no keychain prompt).
+  package-windows:
+    name: Package smoke test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      ESCODE_DISABLE_UPDATES: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build UI
+        run: npm run build
+
+      - name: Publish backend (self-contained, win-x64)
+        run: node scripts/publish-backend.mjs --rid win-x64
+
+      - name: electron-builder (NSIS, unsigned)
+        run: npx electron-builder --config electron-builder.config.cjs --win nsis --x64 --publish never
+
+      - name: Smoke test (unpacked)
+        run: node scripts/smoke-packaged.mjs --app "release/win-unpacked/EsCode AI IDE.exe" --occupy-preferred-port --check-pty
+
+      - name: Install silently, smoke test the installed app, uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release -Filter "*Setup*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "No installer in release/" }
+          $dir = Join-Path $env:RUNNER_TEMP ("EsCode kurulum " + [char]0x011F + [char]0x00FC + [char]0x015F)
+          # NSIS: /D= must be the last argument and is not quoted.
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList "/S", "/D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
+          $exe = Join-Path $dir "EsCode AI IDE.exe"
+          if (-not (Test-Path $exe)) { throw "Not installed: $exe" }
+          node scripts/smoke-packaged.mjs --app $exe --check-pty
+          if ($LASTEXITCODE -ne 0) { throw "Smoke test of the installed app failed" }
+          $uninstaller = Get-ChildItem $dir -Filter "Uninstall*.exe" | Select-Object -First 1
+          $u = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Uninstaller exit code $($u.ExitCode)" }
+          for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $exe) { throw "Uninstall left $exe" }
+          Write-Host "Installed, smoke-tested and uninstalled: $dir"

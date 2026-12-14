@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { packagedCspPlugin } from './csp.mjs';
 
 /**
  * Splits third-party dependencies that the shell needs at start-up into long-lived chunks.
@@ -16,7 +17,7 @@ function vendorChunk(id: string): string | undefined {
 
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), packagedCspPlugin()],
   server: {
     host: '127.0.0.1',
     port: 5175,

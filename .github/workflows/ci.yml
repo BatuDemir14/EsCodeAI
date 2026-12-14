@@ -93,3 +93,47 @@ jobs:
         run: npm test
         env:
           ESCODE_REQUIRE_PTY: '1'
+
+  # Issue #19: every PR builds the Linux package unpacked (no installer, nothing published) and runs the packaged
+  # smoke test: start, /api/health 200, token proof, no CSP violations, quit, no backend process left.
+  package:
+    name: Package smoke test (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      ESCODE_DISABLE_UPDATES: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build UI
+        run: npm run build
+
+      - name: Publish backend (self-contained, linux-x64)
+        run: node scripts/publish-backend.mjs --rid linux-x64
+
+      - name: electron-builder --dir
+        run: npx electron-builder --config electron-builder.config.cjs --linux dir --x64 --publish never
+
+      - name: Smoke test
+        run: |
+          sudo chown root:root release/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 release/linux-unpacked/chrome-sandbox
+          xvfb-run -a node scripts/smoke-packaged.mjs --app release/linux-unpacked/escode-ai-ide --occupy-preferred-port

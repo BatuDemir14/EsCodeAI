@@ -2,6 +2,7 @@ import type { TodoItem } from './todos';
 import type { InlineCompletionSettingsFields } from './completion';
 import type { HookRunInfo } from './hooks';
 import type { WebFetchSettingsFields } from './webSearch';
+import type { UpdatesBridge } from './desktopUpdates';
 
 export interface LlmModelInfo {
   id: string;
@@ -442,6 +443,8 @@ declare global {
       getApiToken?: () => Promise<string>;
       /** Absent in a plain browser and in older preload scripts. */
       pty?: PtyBridge;
+      /** Application updates (packaged builds); absent in a plain browser. */
+      updates?: UpdatesBridge;
     };
   }
 }

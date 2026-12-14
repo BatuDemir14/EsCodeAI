@@ -10,10 +10,10 @@ public static class LocalOrigins
     /// </summary>
     public static readonly string[] AllowedOrigins = ["null", "http://127.0.0.1:5175", "http://localhost:5175"];
 
-    private static readonly string[] LoopbackHosts = ["127.0.0.1", "localhost", "[::1]"];
+    /// <summary>A packaged app has no dev server: only its <c>file://</c> page (origin <c>null</c>).</summary>
+    public static readonly string[] PackagedOrigins = ["null"];
 
-    public static bool IsAllowedOrigin(string? origin)
-        => origin is not null && AllowedOrigins.Contains(origin, StringComparer.Ordinal);
+    private static readonly string[] LoopbackHosts = ["127.0.0.1", "localhost", "[::1]"];
 
     /// <summary>True for the host part of a <c>Host</c> header or URL that names this machine's loopback interface.</summary>
     public static bool IsLoopbackHost(string? host)

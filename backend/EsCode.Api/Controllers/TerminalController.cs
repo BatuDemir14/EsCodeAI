@@ -37,6 +37,7 @@ public sealed class TerminalController : ControllerBase
         {
             "approve" or "approve_once" => TerminalApprovalDecision.ApproveOnce,
             "allow_always" or "approve_always" => TerminalApprovalDecision.ApproveAndAllowAlways,
+            "allow_session" => TerminalApprovalDecision.ApproveForSession,
             _ => TerminalApprovalDecision.Reject
         };
 

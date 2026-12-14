@@ -40,6 +40,7 @@ public sealed class CheckpointTestHost : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(TempDir, "state.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         services.AddSingleton(new CheckpointStoreOptions
         {
             RootDirectory = CheckpointDirectory,

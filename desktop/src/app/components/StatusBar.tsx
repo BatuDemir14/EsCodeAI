@@ -1,6 +1,7 @@
 import React from 'react';
-import { Bot, Cpu, FileDiff, GitBranch } from 'lucide-react';
+import { Bot, CircleX, Cpu, FileDiff, GitBranch, TriangleAlert } from 'lucide-react';
 import { useChatStore } from '../../features/chat/store';
+import { useProblemCounts } from '../../features/diagnostics/hooks';
 import { InlineCompletionStatus } from '../../features/editor/components/InlineCompletionStatus';
 import { useEditorStore } from '../../features/editor/store';
 import { isMultiRoot, tryLocate } from '../../features/explorer/roots';
@@ -23,6 +24,7 @@ export const StatusBar: React.FC = () => {
   const selectedModelId = useSettingsStore((s) => s.selectedModelId);
   const openSettings = useLayoutStore((s) => s.openSettings);
   const changeCount = repo?.changes.length ?? 0;
+  const problems = useProblemCounts();
 
   return (
     <footer className="statusbar">
@@ -44,6 +46,21 @@ export const StatusBar: React.FC = () => {
         <span className="status-item">
           <FileDiff size={12} />
           Pending Review: {pendingCount}
+        </span>
+        <span
+          className="status-item status-problems"
+          title="Sorunlar panelini aç"
+          aria-label={`Sorunlar: ${problems.errors} hata, ${problems.warnings} uyarı`}
+          {...pressable(() => useLayoutStore.getState().showDockTab('problems'))}
+        >
+          <span>
+            <CircleX size={12} color={problems.errors > 0 ? 'var(--danger)' : undefined} />
+            {problems.errors}
+          </span>
+          <span>
+            <TriangleAlert size={12} color={problems.warnings > 0 ? 'var(--warning)' : undefined} />
+            {problems.warnings}
+          </span>
         </span>
       </div>
 

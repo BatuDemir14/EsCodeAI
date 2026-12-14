@@ -28,6 +28,7 @@ builder.Services.AddSingleton(ApiSessionToken.FromEnvironment());
 builder.Services.AddSingleton<WorkspaceRootResolver>();
 builder.Services.AddEsCodeCore();
 builder.Services.AddHostedService<CodeIndexWorker>();
+builder.Services.AddHostedService<McpStartupWorker>();
 
 var app = builder.Build();
 

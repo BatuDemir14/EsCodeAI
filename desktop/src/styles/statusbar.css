@@ -23,3 +23,13 @@
   align-items: center;
   gap: 4px;
 }
+
+.status-problems {
+  cursor: pointer;
+  gap: 8px;
+}
+.status-problems > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}

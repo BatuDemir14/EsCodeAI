@@ -3,6 +3,7 @@ import { apiClient } from '../../services/apiClient';
 import { errorMessage } from '../../shared/helpers/errors';
 import { showToast } from '../../shared/stores/toastStore';
 import type { PendingDiffChange } from '../../types/api';
+import { useDiagnosticsStore } from '../diagnostics/store';
 import { diffAddress, effectiveRoots, tryLocate } from '../explorer/roots';
 import { locateFile, useWorkspaceStore, workspaceRoots } from '../explorer/store';
 import { useSettingsStore } from '../settings/store';
@@ -80,6 +81,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         activeFilePath: relativePath
       }));
       jump();
+      void useDiagnosticsStore.getState().syncDocument(root.path, rel);
     } catch (err: unknown) {
       showToast(errorMessage(err));
     }
@@ -108,6 +110,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => ({
       openFiles: s.openFiles.map((f) => (f.relativePath === relativePath ? { ...f, savedContent: f.content } : f))
     }));
+    void useDiagnosticsStore.getState().syncDocument(root.path, rel);
     await refresh();
     showToast(`Saved ${relativePath}`);
   },

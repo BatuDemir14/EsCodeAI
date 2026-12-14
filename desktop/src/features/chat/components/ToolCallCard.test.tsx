@@ -70,4 +70,45 @@ describe('ToolCallCard', () => {
     expect(screen.getByText('Graphing')).toBeInTheDocument();
     expect(screen.getByText('payment')).toBeInTheDocument();
   });
+
+  it('shows the diagnostics an edit returned, collapsed until opened', async () => {
+    const message = 'Edited a.ts.\n<diagnostics errors="1">\nsrc/a.ts:3:7 TS2322 Bad type.\n</diagnostics>';
+    render(
+      <ToolCallCard
+        tool={makeTool({ toolName: 'edit_file', resultContent: JSON.stringify({ message, __diff: {} }) })}
+        expanded={false}
+        onToggle={() => undefined}
+      />
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Tanılar (1 hata)' });
+    expect(screen.queryByText('Bad type.')).toBeNull();
+    await userEvent.click(toggle);
+    expect(screen.getByText('Bad type.')).toBeInTheDocument();
+    expect(screen.getByText('src/a.ts:3:7')).toBeInTheDocument();
+  });
+
+  it('labels get_diagnostics and says when an edit left no errors', () => {
+    render(
+      <>
+        <ToolCallCard
+          tool={makeTool({ toolName: 'get_diagnostics', argumentsJson: '{"path":"src/a.ts"}' })}
+          expanded={false}
+          onToggle={() => undefined}
+        />
+        <ToolCallCard
+          tool={makeTool({
+            callId: 'c2',
+            toolName: 'write_file',
+            resultContent: JSON.stringify({ message: 'Language server: no errors in the changed file(s).' })
+          })}
+          expanded={false}
+          onToggle={() => undefined}
+        />
+      </>
+    );
+
+    expect(screen.getByText('Checking diagnostics')).toBeInTheDocument();
+    expect(screen.getByText(/Tanılar: hata yok/)).toBeInTheDocument();
+  });
 });

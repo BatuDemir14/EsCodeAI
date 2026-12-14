@@ -1,4 +1,4 @@
-export type TerminalApprovalDecision = 'approve' | 'allow_always' | 'reject';
+export type TerminalApprovalDecision = 'approve' | 'allow_session' | 'allow_always' | 'reject';
 
 export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high';
 

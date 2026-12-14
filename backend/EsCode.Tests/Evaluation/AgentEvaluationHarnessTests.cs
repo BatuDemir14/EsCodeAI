@@ -243,6 +243,7 @@ public sealed class AgentEvaluationHarnessTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempRoot, dbName));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         services.AddSingleton<ILlmClient>(llm);
         services.AddSingleton<ILlmClientFactory>(new EvalMockFactory(llm));
 

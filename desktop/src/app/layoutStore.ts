@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { SettingsCategory } from '../features/settings/types';
+import type { DockTab } from '../features/terminal/types';
 import { readJson, writeJson } from '../shared/helpers/storage';
 import {
   DEFAULT_CHAT_WIDTH,
@@ -25,6 +26,8 @@ interface PersistedLayout {
 
 export interface LayoutState extends PersistedLayout {
   sidebarTab: SidebarTab;
+  /** View shown in the bottom dock. */
+  dockTab: DockTab;
   activeDragTarget: DragTarget | null;
   settingsModalCat: SettingsCategory | null;
   showFolderBrowser: boolean;
@@ -38,6 +41,9 @@ export interface LayoutState extends PersistedLayout {
   setShowChatPane: (show: boolean) => void;
   toggleChatPane: () => void;
   toggleBottomDock: () => void;
+  setDockTab: (tab: DockTab) => void;
+  /** Shows the bottom dock (expanded) on the given view. */
+  showDockTab: (tab: DockTab) => void;
   setSidebarWidth: (width: number) => void;
   setChatWidth: (width: number) => void;
   setBottomDockHeight: (height: number) => void;
@@ -64,6 +70,7 @@ function loadPersistedLayout(): PersistedLayout {
 export const useLayoutStore = create<LayoutState>((set, get) => ({
   ...loadPersistedLayout(),
   sidebarTab: 'explorer',
+  dockTab: 'terminal',
   activeDragTarget: null,
   settingsModalCat: null,
   showFolderBrowser: false,
@@ -83,6 +90,8 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   setShowChatPane: (showChatPane) => set({ showChatPane }),
   toggleChatPane: () => set((s) => ({ showChatPane: !s.showChatPane })),
   toggleBottomDock: () => set((s) => ({ showBottomDock: !s.showBottomDock })),
+  setDockTab: (dockTab) => set({ dockTab }),
+  showDockTab: (dockTab) => set({ dockTab, showBottomDock: true }),
   setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
   setChatWidth: (chatWidth) => set({ chatWidth }),
   setBottomDockHeight: (bottomDockHeight) => set({ bottomDockHeight }),

@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { useSettingsStore } from '../store';
 import { NewProviderForm } from './NewProviderForm';
 import { ProviderCard } from './ProviderCard';
+import { WebSearchSettings } from './WebSearchSettings';
 
 export const ModelStudioSection: React.FC = () => {
   const providers = useSettingsStore((s) => s.providers);
@@ -25,6 +26,8 @@ export const ModelStudioSection: React.FC = () => {
       {providers.map((p) => (
         <ProviderCard key={p.id} provider={p} />
       ))}
+
+      <WebSearchSettings />
     </>
   );
 };

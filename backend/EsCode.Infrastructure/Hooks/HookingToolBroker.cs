@@ -35,11 +35,15 @@ public sealed class HookingToolBroker : IToolBroker
     public IReadOnlyList<LlmToolDefinition> GetPermittedTools(ModeProfile mode, AppSettings settings) =>
         _inner.GetPermittedTools(mode, settings);
 
+    // Must forward explicitly: the interface's default body drops the workspace, and with it every MCP tool.
+    public IReadOnlyList<LlmToolDefinition> GetPermittedTools(ModeProfile mode, AppSettings settings, EsCode.Domain.Entities.Workspace? workspace) =>
+        _inner.GetPermittedTools(mode, settings, workspace);
+
     public bool IsToolConcurrencySafe(string toolName) => _inner.IsToolConcurrencySafe(toolName);
 
     public async Task<ToolExecutionRecord> ExecuteToolAsync(LlmToolCall call, ToolExecutionContext context, CancellationToken ct = default)
     {
-        bool permitted = _inner.GetPermittedTools(context.ActiveMode, context.Settings)
+        bool permitted = _inner.GetPermittedTools(context.ActiveMode, context.Settings, context.Workspace)
             .Any(t => t.Name.Equals(call.Name, StringComparison.OrdinalIgnoreCase));
         if (!permitted)
         {

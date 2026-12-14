@@ -1,6 +1,7 @@
 import type { TodoItem } from './todos';
 import type { InlineCompletionSettingsFields } from './completion';
 import type { HookRunInfo } from './hooks';
+import type { WebFetchSettingsFields } from './webSearch';
 
 export interface LlmModelInfo {
   id: string;
@@ -61,7 +62,7 @@ export interface Workspace {
   updatedAtUtc: string;
 }
 
-export interface AppSettings extends InlineCompletionSettingsFields {
+export interface AppSettings extends InlineCompletionSettingsFields, WebFetchSettingsFields {
   activeWorkspacePath: string;
   activeWorkspaceId?: string | null;
   defaultProviderId: string;
@@ -298,14 +299,7 @@ export interface AgentSkill {
   isEnabled: boolean;
 }
 
-export interface McpServerConfig {
-  id: string;
-  name: string;
-  transport: string;
-  commandOrUrl: string;
-  arguments: string;
-  isEnabled: boolean;
-}
+export type { McpServerConfig } from './mcp';
 
 export interface AuditLogEntry {
   id: string;
@@ -327,9 +321,14 @@ export interface TerminalCommandResult {
 
 export interface PendingTerminalApproval {
   approvalId: string;
+  /**
+   * terminal: a command line; mcp: an MCP tool call (command = tool and arguments, workingDirectory = server);
+   * web: a web_fetch (command = the full URL with its query string, workingDirectory = the domain).
+   */
   command: string;
   workingDirectory: string;
   reason: string;
+  kind?: 'terminal' | 'mcp' | 'web';
 }
 
 export type AgentErrorKind =

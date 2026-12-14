@@ -134,6 +134,7 @@ public sealed class BenchmarkIsolationTests : IDisposable
 
             var tools = host.Get<IEnumerable<EsCode.Application.Interfaces.IToolHandler>>().Select(t => t.Name).ToList();
             Assert.DoesNotContain("web_fetch", tools);
+            Assert.DoesNotContain("web_search", tools);
             Assert.Contains("write_file", tools);
             Assert.Contains("run_terminal", tools);
             Assert.IsType<BenchmarkTerminalService>(host.Get<EsCode.Application.Interfaces.ITerminalService>());

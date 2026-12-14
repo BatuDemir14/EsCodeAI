@@ -9,6 +9,8 @@ namespace EsCode.Infrastructure.Persistence;
 /// <summary>Chat sessions and their messages (chat_sessions, chat_messages).</summary>
 public sealed class ChatSessionRepository : IChatRepository
 {
+    private const string Columns = "id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id";
+
     private readonly SqliteConnectionFactory _db;
 
     public ChatSessionRepository(SqliteConnectionFactory db)
@@ -22,54 +24,62 @@ public sealed class ChatSessionRepository : IChatRepository
         using var cmd = conn.CreateCommand();
         if (!string.IsNullOrWhiteSpace(workspacePath))
         {
-            cmd.CommandText = "SELECT id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at FROM chat_sessions WHERE workspace_path = $ws OR workspace_path = '' ORDER BY updated_at DESC LIMIT 50;";
+            cmd.CommandText = $"SELECT {Columns} FROM chat_sessions WHERE workspace_path = $ws OR workspace_path = '' ORDER BY updated_at DESC LIMIT 50;";
             cmd.Parameters.AddWithValue("$ws", workspacePath);
         }
         else
         {
-            cmd.CommandText = "SELECT id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at FROM chat_sessions ORDER BY updated_at DESC LIMIT 50;";
+            cmd.CommandText = $"SELECT {Columns} FROM chat_sessions ORDER BY updated_at DESC LIMIT 50;";
         }
 
+        return Task.FromResult(ReadSessions(cmd));
+    }
+
+    public Task<List<ChatSession>> GetSessionsForWorkspaceAsync(string workspaceId, CancellationToken ct = default)
+    {
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        // Sessions never bound to a folder are shown everywhere, as the path filter does.
+        cmd.CommandText = $"SELECT {Columns} FROM chat_sessions WHERE workspace_id = $wid OR (workspace_id IS NULL AND workspace_path = '') ORDER BY updated_at DESC LIMIT 50;";
+        cmd.Parameters.AddWithValue("$wid", workspaceId);
+        return Task.FromResult(ReadSessions(cmd));
+    }
+
+    private static List<ChatSession> ReadSessions(SqliteCommand cmd)
+    {
         using var reader = cmd.ExecuteReader();
         var list = new List<ChatSession>();
         while (reader.Read())
         {
-            list.Add(new ChatSession
-            {
-                Id = reader.GetString(0),
-                WorkspacePath = reader.GetString(1),
-                Title = reader.GetString(2),
-                ActiveModeId = reader.GetString(3),
-                ProviderId = reader.IsDBNull(4) ? null : reader.GetString(4),
-                ModelId = reader.IsDBNull(5) ? null : reader.GetString(5),
-                CreatedAtUtc = DateTime.Parse(reader.GetString(6)).ToUniversalTime(),
-                UpdatedAtUtc = DateTime.Parse(reader.GetString(7)).ToUniversalTime()
-            });
+            list.Add(ReadSession(reader));
         }
-        return Task.FromResult(list);
+        return list;
     }
+
+    private static ChatSession ReadSession(SqliteDataReader reader) => new()
+    {
+        Id = reader.GetString(0),
+        WorkspacePath = reader.GetString(1),
+        Title = reader.GetString(2),
+        ActiveModeId = reader.GetString(3),
+        ProviderId = reader.IsDBNull(4) ? null : reader.GetString(4),
+        ModelId = reader.IsDBNull(5) ? null : reader.GetString(5),
+        CreatedAtUtc = DateTime.Parse(reader.GetString(6)).ToUniversalTime(),
+        UpdatedAtUtc = DateTime.Parse(reader.GetString(7)).ToUniversalTime(),
+        WorkspaceId = reader.IsDBNull(8) ? null : reader.GetString(8)
+    };
 
     public Task<ChatSession?> GetSessionAsync(string sessionId, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(sessionId)) return Task.FromResult<ChatSession?>(null);
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at FROM chat_sessions WHERE id = $id;";
+        cmd.CommandText = $"SELECT {Columns} FROM chat_sessions WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", sessionId);
         using var reader = cmd.ExecuteReader();
         if (!reader.Read()) return Task.FromResult<ChatSession?>(null);
 
-        var session = new ChatSession
-        {
-            Id = reader.GetString(0),
-            WorkspacePath = reader.GetString(1),
-            Title = reader.GetString(2),
-            ActiveModeId = reader.GetString(3),
-            ProviderId = reader.IsDBNull(4) ? null : reader.GetString(4),
-            ModelId = reader.IsDBNull(5) ? null : reader.GetString(5),
-            CreatedAtUtc = DateTime.Parse(reader.GetString(6)).ToUniversalTime(),
-            UpdatedAtUtc = DateTime.Parse(reader.GetString(7)).ToUniversalTime()
-        };
+        var session = ReadSession(reader);
         reader.Close();
 
         using var msgCmd = conn.CreateCommand();
@@ -91,10 +101,11 @@ public sealed class ChatSessionRepository : IChatRepository
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO chat_sessions (id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at)
-            VALUES ($id, $ws, $title, $mode, $prov, $model, $created, $updated)
+            INSERT INTO chat_sessions (id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id)
+            VALUES ($id, $ws, $title, $mode, $prov, $model, $created, $updated, $wid)
             ON CONFLICT(id) DO UPDATE SET
                 workspace_path = $ws,
+                workspace_id = $wid,
                 title = $title,
                 active_mode_id = $mode,
                 provider_id = $prov,
@@ -103,6 +114,7 @@ public sealed class ChatSessionRepository : IChatRepository
             """;
         cmd.Parameters.AddWithValue("$id", session.Id);
         cmd.Parameters.AddWithValue("$ws", session.WorkspacePath ?? string.Empty);
+        cmd.Parameters.AddWithValue("$wid", (object?)session.WorkspaceId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$title", session.Title);
         cmd.Parameters.AddWithValue("$mode", session.ActiveModeId);
         cmd.Parameters.AddWithValue("$prov", (object?)session.ProviderId ?? DBNull.Value);

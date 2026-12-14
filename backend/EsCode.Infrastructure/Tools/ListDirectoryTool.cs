@@ -13,21 +13,26 @@ public sealed class ListDirectoryTool : IToolHandler
     public ListDirectoryTool(IWorkspaceService workspaceService) => _workspaceService = workspaceService;
 
     public string Name => "list_directory";
-    public string Description => "List files and folders in the workspace or a subdirectory.";
+    public string Description => "List files and folders in the workspace or a subdirectory. In a workspace with several roots, calling it without a path lists the roots; use 'rootName:sub/dir' to list inside one.";
     public ToolPermissionFlags RequiredPermissions => ToolPermissionFlags.ReadFiles;
     public object ParametersSchema => new
     {
         type = "object",
         properties = new
         {
-            path = new { type = "string", description = "Relative directory path (use '.' for workspace root)" }
+            path = new { type = "string", description = "Relative directory path (use '.' for the workspace root, 'rootName:' or 'rootName:sub/dir' with several roots)" }
         }
     };
 
     public Task<ToolExecutionResult> ExecuteAsync(string argumentsJson, ToolExecutionContext context, CancellationToken ct = default)
     {
         var rel = ExtractStringAny(argumentsJson, "path", "dir", "directory", "folder") ?? ".";
-        var full = _workspaceService.ValidateAndResolvePath(context.WorkspacePath, rel);
+        if (context.Workspace.Roots.Count > 1 && rel.Trim() is "" or "." or "/" or "\\")
+        {
+            return Task.FromResult(new ToolExecutionResult(true, true, DescribeRoots(context)));
+        }
+
+        var full = _workspaceService.ResolveLocation(context.Workspace, rel).FullPath;
         if (!Directory.Exists(full))
         {
             return Task.FromResult(new ToolExecutionResult(true, false, $"Directory not found: {rel}"));
@@ -46,6 +51,17 @@ public sealed class ListDirectoryTool : IToolHandler
             sb.AppendLine($"[FILE] {fi.Name} ({fi.Length} bytes)");
         }
         return Task.FromResult(new ToolExecutionResult(true, true, sb.Length == 0 ? "(empty directory)" : sb.ToString()));
+    }
+
+    private static string DescribeRoots(ToolExecutionContext context)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Workspace roots (address files as rootName:relative/path):");
+        foreach (var root in context.Workspace.Roots)
+        {
+            sb.AppendLine($"[ROOT] {root.Name}: ({root.Path})");
+        }
+        return sb.ToString();
     }
 
     internal static string? ExtractString(string json, string key)

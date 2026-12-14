@@ -10,7 +10,13 @@ namespace EsCode.Infrastructure.Tools;
 public sealed class WriteFileTool : IToolHandler
 {
     private readonly IDiffReviewService _diffReviewService;
-    public WriteFileTool(IDiffReviewService diffReviewService) => _diffReviewService = diffReviewService;
+    private readonly IWorkspaceService _workspaceService;
+
+    public WriteFileTool(IDiffReviewService diffReviewService, IWorkspaceService workspaceService)
+    {
+        _diffReviewService = diffReviewService;
+        _workspaceService = workspaceService;
+    }
 
     public string Name => "write_file";
     public string Description => "Create a new file or overwrite an existing file in the workspace with complete working code, recording a reviewable Diff Checkpoint.";
@@ -20,7 +26,7 @@ public sealed class WriteFileTool : IToolHandler
         type = "object",
         properties = new
         {
-            path = new { type = "string", description = "Relative path to the file inside workspace" },
+            path = new { type = "string", description = "Relative path to the file inside workspace (rootName:relative/path when the workspace has several roots)" },
             content = new { type = "string", description = "Complete file content to write" }
         },
         required = new[] { "path", "content" }
@@ -36,17 +42,17 @@ public sealed class WriteFileTool : IToolHandler
 
         var content = ListDirectoryTool.ExtractStringAny(argumentsJson, "content", "code", "text", "body") ?? string.Empty;
 
+        var location = _workspaceService.ResolveLocation(context.Workspace, path);
         var diff = await _diffReviewService.ProposeFileChangeAsync(
-            context.WorkspacePath,
-            path,
+            location,
             content,
             context.Settings.ApplyChangesImmediatelyWithCheckpoint,
             context.SessionId,
             ct);
 
         var stateMsg = context.Settings.ApplyChangesImmediatelyWithCheckpoint
-            ? $"Wrote '{diff.RelativePath}' (+{diff.AddedLines}/-{diff.RemovedLines}) with review checkpoint."
-            : $"Staged pending diff for '{diff.RelativePath}' (+{diff.AddedLines}/-{diff.RemovedLines}) awaiting user Accept.";
+            ? $"Wrote '{location.Address}' (+{diff.AddedLines}/-{diff.RemovedLines}) with review checkpoint."
+            : $"Staged pending diff for '{location.Address}' (+{diff.AddedLines}/-{diff.RemovedLines}) awaiting user Accept.";
 
         return new ToolExecutionResult(true, true, stateMsg, CreatedDiff: diff);
     }

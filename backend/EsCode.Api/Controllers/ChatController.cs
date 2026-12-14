@@ -34,8 +34,13 @@ public sealed class ChatController : ControllerBase
     }
 
     [HttpGet("sessions")]
-    public async Task<ActionResult<List<ChatSession>>> GetSessions([FromQuery] string? workspacePath, CancellationToken ct)
-        => Ok(await _chatRepository.GetSessionsAsync(workspacePath, ct));
+    public async Task<ActionResult<List<ChatSession>>> GetSessions(
+        [FromQuery] string? workspacePath,
+        [FromQuery] string? workspaceId,
+        CancellationToken ct)
+        => Ok(string.IsNullOrWhiteSpace(workspaceId)
+            ? await _chatRepository.GetSessionsAsync(workspacePath, ct)
+            : await _chatRepository.GetSessionsForWorkspaceAsync(workspaceId, ct));
 
     [HttpGet("sessions/{id}")]
     public async Task<ActionResult<ChatSession>> GetSession(string id, CancellationToken ct)

@@ -10,7 +10,7 @@ public sealed record ChatTurnRequest(
     string ModeId,
     string? ProviderId,
     string? ModelId,
-    string WorkspacePath,
+    string? WorkspacePath,
     string? ActiveFilePath = null,
     string? ActiveFileContent = null,
     string? SelectedCode = null,
@@ -18,4 +18,5 @@ public sealed record ChatTurnRequest(
     string? PlanToExecute = null,
     string? ApprovedPlanPath = null,
     // "off" | "low" | "medium" | "high"; anything else (or null) means off.
-    string? ThinkingLevel = null);
+    string? ThinkingLevel = null,
+    string? WorkspaceId = null);

@@ -14,6 +14,13 @@ public interface IDiffReviewService
         bool applyToDiskWithCheckpoint,
         string? sessionId = null,
         CancellationToken ct = default);
+    /// <summary>Same as the path-based overload, for a location resolved from a workspace address; records the root on the diff.</summary>
+    Task<PendingDiffChange> ProposeFileChangeAsync(
+        WorkspaceFileLocation location,
+        string newContent,
+        bool applyToDiskWithCheckpoint,
+        string? sessionId = null,
+        CancellationToken ct = default);
     Task<List<PendingDiffChange>> GetDiffsAsync(string? workspaceRoot = null, DiffReviewStatus? status = null, CancellationToken ct = default);
     Task<PendingDiffChange> AcceptDiffAsync(string diffId, CancellationToken ct = default);
     Task<PendingDiffChange> RejectDiffAsync(string diffId, CancellationToken ct = default);

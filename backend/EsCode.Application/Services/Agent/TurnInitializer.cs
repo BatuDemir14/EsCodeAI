@@ -22,6 +22,7 @@ public sealed class TurnInitializer
     private readonly IMultiAgentManager _multiAgentManager;
     private readonly IToolBroker _toolBroker;
     private readonly ILlmClientFactory _llmClientFactory;
+    private readonly IWorkspaceRepository _workspaceRepository;
 
     public TurnInitializer(
         ISettingsService settingsService,
@@ -33,8 +34,10 @@ public sealed class TurnInitializer
         PlanTurnHandler planTurnHandler,
         IMultiAgentManager multiAgentManager,
         IToolBroker toolBroker,
-        ILlmClientFactory llmClientFactory)
+        ILlmClientFactory llmClientFactory,
+        IWorkspaceRepository workspaceRepository)
     {
+        _workspaceRepository = workspaceRepository;
         _settingsService = settingsService;
         _modePolicyService = modePolicyService;
         _providerModelResolver = providerModelResolver;
@@ -54,9 +57,9 @@ public sealed class TurnInitializer
 
         var settings = await _settingsService.GetSettingsAsync(ct);
         var userPromptText = request.UserPrompt ?? string.Empty;
-        var workspace = !string.IsNullOrWhiteSpace(request.WorkspacePath)
-            ? request.WorkspacePath
-            : settings.ActiveWorkspacePath;
+        var (openWorkspace, isStoredWorkspace) = await ResolveWorkspaceAsync(request, settings, ct);
+        var workspace = openWorkspace.Roots.FirstOrDefault()?.Path ?? string.Empty;
+        var workspaceId = isStoredWorkspace ? openWorkspace.Id : null;
 
         var mode = await _modePolicyService.GetModeAsync(request.ModeId, ct);
 
@@ -78,6 +81,7 @@ public sealed class TurnInitializer
                 Id = string.IsNullOrWhiteSpace(request.SessionId) ? Guid.NewGuid().ToString("N") : request.SessionId,
                 Title = AgentText.BuildTitle(userPromptText),
                 WorkspacePath = workspace,
+                WorkspaceId = workspaceId,
                 ActiveModeId = mode.Id,
                 ProviderId = provider.Id,
                 ModelId = modelId
@@ -92,6 +96,7 @@ public sealed class TurnInitializer
             if (!string.IsNullOrWhiteSpace(workspace))
             {
                 session.WorkspacePath = workspace;
+                session.WorkspaceId = workspaceId;
             }
             if (session.Title == "New Chat" && !string.IsNullOrWhiteSpace(userPromptText))
             {
@@ -110,6 +115,7 @@ public sealed class TurnInitializer
             Settings = settings,
             UserPromptText = userPromptText,
             Workspace = workspace,
+            OpenWorkspace = openWorkspace,
             Mode = mode,
             Provider = provider,
             ApiKey = apiKey,
@@ -124,6 +130,43 @@ public sealed class TurnInitializer
             IsApprovedPlanExecution = isApprovedPlanExecution,
             SetupMs = turnStopwatch.ElapsedMilliseconds
         };
+    }
+
+    /// <summary>
+    /// A request names a stored workspace by id, or (older clients) a single folder by path; a folder is
+    /// mapped to its single-root workspace so the session can be bound to it.
+    /// </summary>
+    private async Task<(Workspace Workspace, bool IsStored)> ResolveWorkspaceAsync(
+        ChatTurnRequest request,
+        AppSettings settings,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(request.WorkspaceId))
+        {
+            var byId = await _workspaceRepository.GetAsync(request.WorkspaceId, ct)
+                ?? throw new InvalidOperationException($"Workspace '{request.WorkspaceId}' not found.");
+            return (byId, true);
+        }
+
+        var path = !string.IsNullOrWhiteSpace(request.WorkspacePath)
+            ? request.WorkspacePath
+            : settings.ActiveWorkspacePath;
+
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || !Directory.Exists(path))
+        {
+            // Nothing to store: no folder, or one that does not exist (tools will report it).
+            return (Workspace.SingleRoot(path), false);
+        }
+
+        var stored = await _workspaceRepository.GetOrCreateForPathAsync(path, ct);
+
+        // Keep the folder spelled the way the client sent it; the stored workspace only provides identity.
+        var requested = Workspace.SingleRoot(path);
+        requested.Id = stored.Id;
+        requested.Name = stored.Name;
+        requested.Roots[0].Id = stored.Roots[0].Id;
+        requested.Roots[0].Name = stored.Roots[0].Name;
+        return (requested, true);
     }
 
     /// <summary>Step 2: builds workspace context, the user message, the system prompt and the main agent job.</summary>
@@ -146,7 +189,9 @@ public sealed class TurnInitializer
         var promptParts = await _contextAssembler.BuildSystemPromptPartsAsync(state.Mode, state.Workspace, state.UserPromptText, ct);
         state.ProjectRules = promptParts.ProjectRules;
         state.SystemPromptStableLength = promptParts.Stable.Length;
-        state.SystemPrompt = promptParts.Full + await _planTurnHandler.BeginApprovedPlanExecutionAsync(state, ct);
+        state.SystemPrompt = promptParts.Full
+            + WorkspacePromptSection.Build(state.OpenWorkspace)
+            + await _planTurnHandler.BeginApprovedPlanExecutionAsync(state, ct);
 
         state.MainJob = _multiAgentManager.CreateJob(
             $"{state.Mode.Name}: {AgentText.BuildTitle(state.UserPromptText)}",

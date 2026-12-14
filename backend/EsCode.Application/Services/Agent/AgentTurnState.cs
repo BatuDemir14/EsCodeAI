@@ -22,7 +22,10 @@ public sealed class AgentTurnState
     public required ChatTurnRequest Request { get; init; }
     public required AppSettings Settings { get; init; }
     public required string UserPromptText { get; init; }
+    /// <summary>Path of the first root of <see cref="OpenWorkspace"/>; empty when no folder is open.</summary>
     public required string Workspace { get; init; }
+    /// <summary>The workspace the turn runs against, with all of its roots.</summary>
+    public Domain.Entities.Workspace OpenWorkspace { get; init; } = new();
     public required ModeProfile Mode { get; init; }
     public required LlmProviderConfig Provider { get; init; }
     public required string ApiKey { get; init; }
@@ -102,6 +105,12 @@ public sealed class AgentTurnState
         TotalCompletionTokens,
         TotalCacheReadTokens,
         TotalCacheCreationTokens);
+
+    /// <summary>Tool context for this turn; falls back to the single folder when no workspace was resolved.</summary>
+    public ToolExecutionContext CreateToolContext() =>
+        OpenWorkspace.Roots.Count > 0
+            ? new ToolExecutionContext(OpenWorkspace, Mode, Settings, Session.Id)
+            : new ToolExecutionContext(Workspace, Mode, Settings, Session.Id);
 
     public bool CanWriteFiles =>
         Mode.Permissions.HasFlag(Domain.Enums.ToolPermissionFlags.WriteFiles) && Settings.AllowAgentFileWrite;

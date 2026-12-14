@@ -366,6 +366,30 @@ export interface AgentStreamEvent {
   contextLimitTokens?: number | null;
 }
 
+/** A shell session started by the Electron main process. `id` is an opaque random handle. */
+export interface PtySessionInfo {
+  id: string;
+  shell: string;
+  cwd: string;
+}
+
+/**
+ * Preload bridge to the interactive terminal (PTY sessions in the Electron main process).
+ * Only the human user's terminal panel uses it; the agent's `run_terminal` tool never does.
+ */
+export interface PtyBridge {
+  isAvailable: () => Promise<{ available: boolean; reason?: string }>;
+  /** `cwd` must be an open workspace folder (or below one); the main process rejects anything else. */
+  create: (options: { cwd: string; cols: number; rows: number }) => Promise<PtySessionInfo>;
+  kill: (id: string) => Promise<boolean>;
+  write: (id: string, data: string) => void;
+  resize: (id: string, cols: number, rows: number) => void;
+  /** Confirms that `chars` of output were rendered (flow control). */
+  ack: (id: string, chars: number) => void;
+  onData: (listener: (id: string, data: string) => void) => () => void;
+  onExit: (listener: (id: string, info: { exitCode: number; signal: number }) => void) => () => void;
+}
+
 declare global {
   interface Window {
     escodeDesktop?: {
@@ -374,6 +398,8 @@ declare global {
       getBackendUrl: () => Promise<string>;
       /** Per-launch API session token, held by the Electron main process. */
       getApiToken?: () => Promise<string>;
+      /** Absent in a plain browser and in older preload scripts. */
+      pty?: PtyBridge;
     };
   }
 }

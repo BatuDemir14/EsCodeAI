@@ -4,10 +4,12 @@ import { errorMessage, isAbortError } from '../../shared/helpers/errors';
 import { terminalLabels } from '../../shared/helpers/platform';
 import { readJson, writeJson } from '../../shared/helpers/storage';
 import { useWorkspaceStore } from '../explorer/store';
+import { stripAnsi } from './ansi';
+
+export { stripAnsi };
 
 export const TERMINAL_HISTORY_STORAGE_KEY = 'escode.terminal.history.v1';
 const MAX_HISTORY = 100;
-const ANSI_ESCAPE_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[a-zA-Z]`, 'g');
 
 export interface TerminalInstance {
   id: string;
@@ -18,11 +20,6 @@ export interface TerminalInstance {
   /** Folder the terminal runs in (a workspace root). Unset: the first root of the open workspace. */
   rootPath?: string;
   rootName?: string;
-}
-
-/** Removes ANSI colour / cursor escape sequences from terminal output. */
-export function stripAnsi(chunk: string): string {
-  return chunk.replace(ANSI_ESCAPE_PATTERN, '');
 }
 
 /** Appends a command to the history, skipping an immediate repeat and capping the length. */

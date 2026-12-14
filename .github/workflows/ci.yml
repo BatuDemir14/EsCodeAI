@@ -150,11 +150,12 @@ jobs:
   # and a throw-away ESCODE_DATA_DIR, verify the HMAC token proof, call the API (settings, a folder with spaces and
   # Turkish characters, UTF-8 file, file tree, chat session, one terminal command), stop it, check that no process is
   # left. The repository is checked out into such a folder as well. Windows runs Start-EsCode.bat (Windows
-  # PowerShell 5.1) and Start-EsCode.ps1 under PowerShell 7; Linux and macOS run start-escode.sh.
+  # PowerShell 5.1) and Start-EsCode.ps1 under PowerShell 7, then the normal start with the Electron window; Linux
+  # and macOS run start-escode.sh.
   launcher:
     name: Launcher smoke test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -184,6 +185,19 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '& (Join-Path $env:REPO_DIR "Start-EsCode.ps1") -SmokeTest; exit $LASTEXITCODE'
+
+      # The start the team uses, with the window: Start-EsCode.ps1 (Windows PowerShell 5.1) installs the desktop
+      # dependencies, builds the UI, starts the backend on 5188 and opens Electron from node_modules with an
+      # isolated ESCODE_DATA_DIR. The check waits for the page, the token proof, the token handed to the page and one
+      # terminal session in the main process, closes the window like a user, and checks that the launcher exits and
+      # stops its backend.
+      - name: Start-EsCode.ps1 with the Electron window (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: ${{ env.REPO_DIR }}/desktop
+        env:
+          ESCODE_SMOKE_TIMEOUT_MS: '900000'
+        run: node scripts/smoke-packaged.mjs --launcher ../Start-EsCode.ps1 --check-pty
 
       - name: start-escode.sh --smoke-test
         if: runner.os != 'Windows'

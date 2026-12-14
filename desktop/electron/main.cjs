@@ -306,6 +306,7 @@ function writeLaunchInfo(extra) {
   Object.assign(launchInfo, extra, {
     backendUrl,
     backendPid: backendProcess ? backendProcess.pid : null,
+    appPid: process.pid,
     version: app.getVersion()
   });
   try {

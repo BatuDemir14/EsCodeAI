@@ -8,7 +8,7 @@ public sealed class SecretFileScannerTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
+        EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(_dir);
     }
 
     [Fact]

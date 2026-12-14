@@ -17,7 +17,7 @@ public sealed class McpApprovalAndPolicyTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+        EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(_root);
     }
 
     private static ToolExecutionContext Context(string mode = "agent", string session = "s1") => new(

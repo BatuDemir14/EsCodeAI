@@ -103,7 +103,7 @@ public sealed class CodeIndexApiTests : IClassFixture<EsCodeApiFactory>, IDispos
         }
         finally
         {
-            try { Directory.Delete(second, recursive: true); } catch (IOException) { }
+            EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(second);
         }
     }
 

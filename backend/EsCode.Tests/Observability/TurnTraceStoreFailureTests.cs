@@ -54,7 +54,7 @@ public sealed class TurnTraceStoreFailureTests : IDisposable
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
+        EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(_dir);
     }
 
     private sealed class Factory(ILlmClient client) : ILlmClientFactory

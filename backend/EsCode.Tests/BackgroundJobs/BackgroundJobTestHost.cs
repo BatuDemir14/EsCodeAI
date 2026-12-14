@@ -105,7 +105,9 @@ public sealed class BackgroundJobTestHost : IDisposable
     /// The user's branch, index and working tree: hashes of every file outside <c>.git</c>, of <c>.git/HEAD</c>,
     /// <c>.git/index</c> and <c>.git/config</c>, the commit HEAD points at and <c>git status</c>.
     /// </summary>
-    public static SortedDictionary<string, string> Snapshot(string repo)
+    /// <param name="indexEntries">Compare the index by its entries (<c>git ls-files --stage</c>) instead of its bytes: an
+    /// aborted merge writes the same entries back with new file-system timestamps.</param>
+    public static SortedDictionary<string, string> Snapshot(string repo, bool indexEntries = false)
     {
         var result = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var file in Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories))
@@ -118,6 +120,7 @@ public sealed class BackgroundJobTestHost : IDisposable
             }
             result[relative] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
         }
+        if (indexEntries) result[".git/index"] = Git(repo, "ls-files", "--stage");
         result["@HEAD"] = Git(repo, "rev-parse", "HEAD");
         result["@branch"] = Git(repo, "symbolic-ref", "HEAD");
         result["@status"] = Git(repo, "status", "--porcelain=v1", "--untracked-files=all");

@@ -113,7 +113,9 @@ public sealed class BackgroundJobRunner
         }
 
         var timedOut = wallClock.IsCancellationRequested;
-        var cancelled = !timedOut && jobToken.IsCancellationRequested;
+        // A cancelled turn records the job as Cancelled; checked too because the turn can finish inside the Cancel()
+        // call itself, before this job's own linked token has been signalled.
+        var cancelled = !timedOut && (jobToken.IsCancellationRequested || job.Status == AgentTaskStatus.Cancelled);
         await FinishAsync(job, stopReason, error, cancelled, timedOut);
     }
 

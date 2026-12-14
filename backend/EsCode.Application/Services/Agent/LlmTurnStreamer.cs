@@ -50,105 +50,127 @@ public sealed class LlmTurnStreamer
         int turnCacheReadTok = 0;
         int turnCacheCreationTok = 0;
 
-        var thinking = EffectiveThinkingLevel(state);
-        var completionReq = new LlmCompletionRequest(
-            state.Provider,
-            state.ApiKey,
-            state.ModelId,
-            state.LlmMessages,
-            state.PermittedTools.Count > 0 ? state.PermittedTools : null,
-            state.Settings.DefaultTemperature,
-            state.MaxOutputTokens,
-            thinking,
-            LlmTimeouts.FirstByte(state.Settings, thinking));
-
         LlmApiException? modelUnavailable = null;
-        var llmCallSw = Stopwatch.StartNew();
-        var enumerator = state.LlmClient.StreamChatAsync(completionReq, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);
-        try
+        while (true)
         {
-            while (true)
+            // Set when the provider stayed overloaded through its retries before sending anything and the
+            // provider has a fallback model: the call is made once more with that model.
+            string? fallbackModel = null;
+            var receivedAnything = false;
+            var thinking = EffectiveThinkingLevel(state);
+            var completionReq = new LlmCompletionRequest(
+                state.Provider,
+                state.ApiKey,
+                state.ModelId,
+                state.LlmMessages,
+                state.PermittedTools.Count > 0 ? state.PermittedTools : null,
+                state.Settings.DefaultTemperature,
+                state.MaxOutputTokens,
+                thinking,
+                LlmTimeouts.FirstByte(state.Settings, thinking));
+
+            var llmCallSw = Stopwatch.StartNew();
+            var enumerator = state.LlmClient.StreamChatAsync(completionReq, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);
+            try
             {
-                bool moved;
-                try
+                while (true)
                 {
-                    moved = await enumerator.MoveNextAsync();
-                }
-                catch (OperationCanceledException)
-                {
-                    state.WasCancelled = true;
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    result.Error = LlmErrorPresenter.FromException(ex, state.Provider.Id, state.ModelId);
-                    if (ex is LlmApiException { Kind: LlmErrorKind.ModelUnavailable } api) modelUnavailable = api;
-                    break;
-                }
-
-                if (!moved) break;
-                var chunk = enumerator.Current;
-
-                if (chunk.Retry is not null)
-                {
-                    yield return RetryingEvent(chunk.Retry);
-                }
-
-                if (chunk.Notice == LlmStreamNotice.TextToolProtocolFallback && MarkTextProtocolNoticeDue(state.Session.Id))
-                {
-                    yield return new AgentStreamEvent("notice", Text: TextToolProtocolNotice);
-                }
-
-                if (chunk.Notice == LlmStreamNotice.ThinkingUnsupported && MarkThinkingUnsupported(state))
-                {
-                    yield return new AgentStreamEvent("thinking_unsupported", Text: ThinkingUnsupportedNotice);
-                }
-
-                if (!string.IsNullOrEmpty(chunk.ReasoningDelta))
-                {
-                    turnReasoning.Append(chunk.ReasoningDelta);
-                    state.FullReasoningText.Append(chunk.ReasoningDelta);
-                    yield return new AgentStreamEvent("reasoning", Text: chunk.ReasoningDelta);
-                }
-
-                if (!string.IsNullOrEmpty(chunk.ContentDelta))
-                {
-                    turnContent.Append(chunk.ContentDelta);
-                    var cleanChunk = AgentText.StripPlanMarkers(toolCallFilter.Append(chunk.ContentDelta));
-                    if (cleanChunk.Length > 0)
+                    bool moved;
+                    try
                     {
-                        yield return state.AppendDelta(cleanChunk);
+                        moved = await enumerator.MoveNextAsync();
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        state.WasCancelled = true;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (ex is LlmApiException { Kind: LlmErrorKind.Overloaded } &&
+                            !receivedAnything && OverloadFallback.TryGetModel(state, out var fallback))
+                        {
+                            fallbackModel = fallback;
+                            break;
+                        }
+
+                        result.Error = LlmErrorPresenter.FromException(ex, state.Provider.Id, state.ModelId);
+                        if (ex is LlmApiException { Kind: LlmErrorKind.ModelUnavailable } api) modelUnavailable = api;
+                        break;
+                    }
+
+                    if (!moved) break;
+                    var chunk = enumerator.Current;
+                    receivedAnything |= chunk.ContentDelta is { Length: > 0 } || chunk.ReasoningDelta is { Length: > 0 } ||
+                        chunk.CompletedToolCall is not null;
+
+                    if (chunk.Retry is not null)
+                    {
+                        yield return RetryingEvent(chunk.Retry);
+                    }
+
+                    if (chunk.Notice == LlmStreamNotice.TextToolProtocolFallback && MarkTextProtocolNoticeDue(state.Session.Id))
+                    {
+                        yield return new AgentStreamEvent("notice", Text: TextToolProtocolNotice);
+                    }
+
+                    if (chunk.Notice == LlmStreamNotice.ThinkingUnsupported && MarkThinkingUnsupported(state))
+                    {
+                        yield return new AgentStreamEvent("thinking_unsupported", Text: ThinkingUnsupportedNotice);
+                    }
+
+                    if (!string.IsNullOrEmpty(chunk.ReasoningDelta))
+                    {
+                        turnReasoning.Append(chunk.ReasoningDelta);
+                        state.FullReasoningText.Append(chunk.ReasoningDelta);
+                        yield return new AgentStreamEvent("reasoning", Text: chunk.ReasoningDelta);
+                    }
+
+                    if (!string.IsNullOrEmpty(chunk.ContentDelta))
+                    {
+                        turnContent.Append(chunk.ContentDelta);
+                        var cleanChunk = AgentText.StripPlanMarkers(toolCallFilter.Append(chunk.ContentDelta));
+                        if (cleanChunk.Length > 0)
+                        {
+                            yield return state.AppendDelta(cleanChunk);
+                        }
+                    }
+
+                    if (chunk.CompletedToolCall is not null)
+                    {
+                        result.ToolCalls.Add(chunk.CompletedToolCall);
+                    }
+
+                    if (chunk.PromptTokens.HasValue && chunk.PromptTokens.Value > 0)
+                    {
+                        turnPromptTok = chunk.PromptTokens.Value;
+                    }
+                    if (chunk.CompletionTokens.HasValue && chunk.CompletionTokens.Value > 0)
+                    {
+                        turnCompletionTok = chunk.CompletionTokens.Value;
+                    }
+                    if (chunk.CacheReadTokens is > 0)
+                    {
+                        turnCacheReadTok = chunk.CacheReadTokens.Value;
+                    }
+                    if (chunk.CacheCreationTokens is > 0)
+                    {
+                        turnCacheCreationTok = chunk.CacheCreationTokens.Value;
                     }
                 }
-
-                if (chunk.CompletedToolCall is not null)
-                {
-                    result.ToolCalls.Add(chunk.CompletedToolCall);
-                }
-
-                if (chunk.PromptTokens.HasValue && chunk.PromptTokens.Value > 0)
-                {
-                    turnPromptTok = chunk.PromptTokens.Value;
-                }
-                if (chunk.CompletionTokens.HasValue && chunk.CompletionTokens.Value > 0)
-                {
-                    turnCompletionTok = chunk.CompletionTokens.Value;
-                }
-                if (chunk.CacheReadTokens is > 0)
-                {
-                    turnCacheReadTok = chunk.CacheReadTokens.Value;
-                }
-                if (chunk.CacheCreationTokens is > 0)
-                {
-                    turnCacheCreationTok = chunk.CacheCreationTokens.Value;
-                }
             }
-        }
-        finally
-        {
-            llmCallSw.Stop();
-            state.TotalLlmMs += llmCallSw.ElapsedMilliseconds;
-            await enumerator.DisposeAsync();
+            finally
+            {
+                llmCallSw.Stop();
+                state.TotalLlmMs += llmCallSw.ElapsedMilliseconds;
+                await enumerator.DisposeAsync();
+            }
+
+            if (fallbackModel is null) break;
+
+            yield return new AgentStreamEvent("notice", Text: OverloadFallback.Notice(state.ModelId, fallbackModel));
+            state.ModelId = fallbackModel;
+            state.UsedOverloadFallback = true;
         }
 
         if (modelUnavailable is not null)

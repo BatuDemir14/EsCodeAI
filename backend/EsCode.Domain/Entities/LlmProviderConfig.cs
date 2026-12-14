@@ -13,6 +13,11 @@ public sealed class LlmProviderConfig
     public bool IsLocal { get; set; } = true;
     public bool IsEnabled { get; set; } = true;
     public string DefaultModel { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional model of this provider used once when a call stays overloaded (503) after the retries; empty = off.
+    /// </summary>
+    public string? FallbackModel { get; set; }
     public List<LlmModelInfo> Models { get; set; } = new();
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }

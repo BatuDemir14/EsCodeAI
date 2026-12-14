@@ -182,6 +182,8 @@ export interface ToolExecutionRecord {
   allowed: boolean;
   success: boolean;
   durationMs: number;
+  /** Structured result for a card (JSON), e.g. the graph of `code_graph`. The model never reads it. */
+  displayJson?: string | null;
 }
 
 export interface ChatMessage {

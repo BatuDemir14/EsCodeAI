@@ -92,6 +92,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, CodeReferencesTool>();
         services.AddSingleton<IToolHandler, CodeFileOutlineTool>();
         services.AddSingleton<IToolHandler, CodeDependentsTool>();
+        services.AddSingleton<IToolHandler, CodeGraphTool>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
         // Agent turn pipeline (collaborators of AgentOrchestrator)

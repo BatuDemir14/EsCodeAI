@@ -1,3 +1,4 @@
+import type { CodeGraph, CodeGraphEdge, CodeGraphNode } from '../features/codeGraph/types';
 import type { CodeIndexStatus } from '../features/codeIndex/types';
 import type {
   AgentSkill,
@@ -214,4 +215,79 @@ export function makeIndexStatus(overrides: Partial<CodeIndexStatus> = {}): CodeI
     lastRun: null,
     ...overrides
   };
+}
+
+export function makeGraphNode(id: string, overrides: Partial<CodeGraphNode> = {}): CodeGraphNode {
+  const [root, path] = id.split(':');
+  const file = path.slice(path.lastIndexOf('/') + 1);
+  return {
+    id,
+    root,
+    path,
+    symbol: file.slice(0, file.indexOf('.')),
+    kind: 'class',
+    line: 3,
+    depth: 1,
+    seed: false,
+    layerRule: 'directory services',
+    ...overrides
+  };
+}
+
+export function makeGraphEdge(from: string, to: string, overrides: Partial<CodeGraphEdge> = {}): CodeGraphEdge {
+  return { from, to, kind: 'imports', crossRoot: false, target: './x', line: 1, ...overrides };
+}
+
+/** A small payment graph over two roots: a screen (UI), a controller (API), a service and a repository. */
+export function makeGraph(overrides: Partial<CodeGraph> = {}): CodeGraph {
+  const screen = makeGraphNode('mobil:src/screens/CheckoutScreen.tsx', {
+    kind: 'function',
+    layerRule: 'directory screens'
+  });
+  const controller = makeGraphNode('api:src/controllers/PaymentController.ts', { layerRule: 'directory controllers' });
+  const service = makeGraphNode('api:src/services/PaymentService.ts', { seed: true, depth: 0, line: 4 });
+  const repository = makeGraphNode('api:src/repositories/PaymentRepository.ts', {
+    layerRule: 'directory repositories'
+  });
+  return {
+    query: 'payment',
+    indexed: true,
+    unindexedRoots: [],
+    layers: [
+      { id: 'ui', label: 'UI', nodes: [screen] },
+      { id: 'api', label: 'API', nodes: [controller] },
+      { id: 'application', label: 'Application', nodes: [service] },
+      { id: 'infrastructure', label: 'Infrastructure', nodes: [repository] }
+    ],
+    edges: [
+      makeGraphEdge(controller.id, service.id, { target: '../services/PaymentService' }),
+      makeGraphEdge(screen.id, service.id, { kind: 'calls', crossRoot: true, target: 'PaymentService', line: 6 }),
+      makeGraphEdge(service.id, repository.id, { kind: 'references', target: 'PaymentRepository', line: 5 })
+    ],
+    truncated: { nodes: false, depth: false, seeds: false },
+    depth: 2,
+    maxNodes: 60,
+    layersInferred: true,
+    ...overrides
+  };
+}
+
+/** A generated graph of `count` files spread over six layers, each file using the next two. */
+export function makeLargeGraph(count: number): CodeGraph {
+  const layerIds = ['ui', 'api', 'application', 'domain', 'infrastructure', 'tests'];
+  const nodes = Array.from({ length: count }, (_, i) =>
+    makeGraphNode(`api:src/${layerIds[i % layerIds.length]}/File${i}.ts`, { depth: 1 + (i % 3), seed: i < 8 })
+  );
+  return makeGraph({
+    query: 'large',
+    layers: layerIds.map((id, index) => ({
+      id,
+      label: id,
+      nodes: nodes.filter((_, i) => i % layerIds.length === index)
+    })),
+    edges: nodes.flatMap((node, i) => [
+      makeGraphEdge(node.id, nodes[(i + 1) % count].id, { kind: 'calls' }),
+      makeGraphEdge(node.id, nodes[(i + 7) % count].id, { kind: 'references' })
+    ])
+  });
 }

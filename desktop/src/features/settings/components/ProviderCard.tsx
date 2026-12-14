@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { CheckCircle2, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
+import { CheckCircle2, KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import type { ProviderViewDto } from '../../../types/api';
 import { useSettingsStore } from '../store';
+import { ModelChip } from './ModelChip';
+import { ModelLimitsEditor } from './ModelLimitsEditor';
 import { ModelPriceEditor } from './ModelPriceEditor';
+import { ProviderOptions } from './ProviderOptions';
 
 export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider: p }) => {
   const store = useSettingsStore.getState();
@@ -147,14 +150,22 @@ export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider
       {/* Registered Models List + Manual Add */}
       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
         {p.models.map((m) => (
-          <span key={m.id} className="chip">
-            {m.id}
-            <X
-              size={10}
-              style={{ cursor: 'pointer' }}
-              onClick={() => store.saveProvider({ ...p, models: p.models.filter((x) => x.id !== m.id) }, null)}
-            />
-          </span>
+          <ModelChip
+            key={m.id}
+            model={m}
+            onRemove={() => store.saveProvider({ ...p, models: p.models.filter((x) => x.id !== m.id) }, null)}
+            onClearUnavailable={() =>
+              store.saveProvider(
+                {
+                  ...p,
+                  models: p.models.map((x) =>
+                    x.id === m.id ? { ...x, isUnavailable: false, unavailableReason: null } : x
+                  )
+                },
+                null
+              )
+            }
+          />
         ))}
         <input
           className="input-field"
@@ -190,6 +201,8 @@ export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider
         />
       </div>
 
+      <ProviderOptions provider={p} />
+      <ModelLimitsEditor provider={p} />
       <ModelPriceEditor provider={p} />
     </div>
   );

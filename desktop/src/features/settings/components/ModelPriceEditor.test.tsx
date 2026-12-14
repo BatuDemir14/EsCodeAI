@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../../../services/apiClient';
 import { makeModel, makeProvider } from '../../../test/factories';
 import { resetStores } from '../../../test/resetStores';
+import { useLayoutStore } from '../../../app/layoutStore';
 import { ModelPriceEditor } from './ModelPriceEditor';
 
 const provider = makeProvider({
@@ -74,5 +75,13 @@ describe('ModelPriceEditor', () => {
     await userEvent.tab();
 
     expect(saveProvider).not.toHaveBeenCalled();
+  });
+
+  it('starts expanded when opened from the chat header price link', () => {
+    useLayoutStore.getState().openSettings('models', 'prices');
+    render(<ModelPriceEditor provider={provider} />);
+
+    expect(screen.getByRole('button', { name: /Model fiyatları/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('model-a Giriş fiyatı (USD / 1M token)')).toBeVisible();
   });
 });

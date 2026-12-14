@@ -108,5 +108,7 @@ public sealed class ProvidersController : ControllerBase
             p.IsLocal,
             p.IsEnabled,
             p.DefaultModel,
-            p.Models);
+            p.Models,
+            p.FallbackModel,
+            p.IsFreeTier);
 }

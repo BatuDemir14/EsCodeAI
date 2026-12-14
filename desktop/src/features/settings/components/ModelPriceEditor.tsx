@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import type { ProviderViewDto } from '../../../types/api';
 import { parsePrice, PRICE_FIELDS, withModelPrice, type PriceField } from '../modelPrices';
+import { useLayoutStore } from '../../../app/layoutStore';
 import { useSettingsStore } from '../store';
 
 /** Per-model prices (USD per million tokens) used for the session cost estimate in the chat header. */
 export const ModelPriceEditor: React.FC<{ provider: ProviderViewDto }> = ({ provider: p }) => {
-  const [open, setOpen] = useState(false);
+  // Opened from the chat header's "Fiyat tanımlı değil" link: start expanded.
+  const [open, setOpen] = useState(() => useLayoutStore.getState().settingsFocus === 'prices');
   const [invalid, setInvalid] = useState('');
   if (p.models.length === 0) return null;
 
@@ -25,7 +27,7 @@ export const ModelPriceEditor: React.FC<{ provider: ProviderViewDto }> = ({ prov
   };
 
   return (
-    <div>
+    <div id={`model-prices-${p.id}`}>
       <button className="btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         Model fiyatları (USD / 1M token)
       </button>
@@ -33,7 +35,9 @@ export const ModelPriceEditor: React.FC<{ provider: ProviderViewDto }> = ({ prov
         <div style={{ display: 'grid', gap: 6, marginTop: 6 }}>
           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
             Sohbet başlığındaki maliyet tahmini bu fiyatlarla hesaplanır. Giriş ve çıkış fiyatı boşsa
-            {p.kind === 1 ? ' modelin yerleşik Anthropic liste fiyatı (varsa) kullanılır; bilinmeyen modelde' : ''}{' '}
+            {p.kind === 1 || p.baseUrl.includes('generativelanguage.googleapis.com')
+              ? ' modelin yerleşik liste fiyatı (varsa) kullanılır; bilinmeyen modelde'
+              : ''}{' '}
             yalnızca token sayısı gösterilir. Fiyatlar değişir; sağlayıcının güncel fiyat sayfasını kontrol edin.
           </div>
           {p.models.map((m) => (

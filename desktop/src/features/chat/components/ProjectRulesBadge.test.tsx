@@ -50,6 +50,31 @@ describe('ProjectRulesBadge', () => {
     expect(badge.title).toContain('6000 token sınırı aşıldı');
   });
 
+  it('asks for the rule files of every root when several roots are open', async () => {
+    const byPath = vi.spyOn(apiClient, 'getProjectRules');
+    const byWorkspace = vi.spyOn(apiClient, 'getProjectRulesForWorkspace').mockResolvedValue({
+      files: [file({ rootLabel: 'api' }), file({ rootLabel: 'mobil', relativePath: 'CLAUDE.md' })],
+      truncated: false,
+      maxTotalTokens: 6000
+    });
+    useWorkspaceStore.setState({
+      workspacePath: '/ws/api',
+      workspaceId: 'ws-1',
+      roots: [
+        { id: 'r1', name: 'api', path: '/ws/api' },
+        { id: 'r2', name: 'mobil', path: '/ws/mobil' }
+      ]
+    });
+
+    render(<ProjectRulesBadge />);
+
+    const badge = await screen.findByTestId('project-rules');
+    expect(byWorkspace).toHaveBeenCalledExactlyOnceWith('ws-1');
+    expect(byPath).not.toHaveBeenCalled();
+    expect(badge.getAttribute('title')).toContain('api/AGENTS.md');
+    expect(badge.getAttribute('title')).toContain('mobil/CLAUDE.md');
+  });
+
   it('renders nothing when the workspace has no rule files or none is open', async () => {
     const getProjectRules = vi
       .spyOn(apiClient, 'getProjectRules')

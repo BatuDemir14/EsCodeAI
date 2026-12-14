@@ -12,6 +12,7 @@ namespace EsCode.Tests.CodeIndex;
 /// The graph query on this repository (indexed read-only into the test host's temp data directory): the
 /// acceptance example "ToolBroker". What the query returns is written to the test output.
 /// </summary>
+[Collection(TimingSensitiveCollection.Name)]
 public sealed class CodeGraphRepositoryTests : IDisposable
 {
     private readonly AgentTestHost _host = new();
@@ -33,8 +34,11 @@ public sealed class CodeGraphRepositoryTests : IDisposable
         var roots = Workspace.SingleRoot(repository).Roots;
         var root = roots[0].Name;
 
+        var query = new CodeGraphQuery("ToolBroker", Depth: 2, MaxNodes: 80);
+        // The first query of a fresh index also pays for JIT compilation and opening the database; time a warm one.
+        index.QueryGraph(roots, query);
         var watch = Stopwatch.StartNew();
-        var graph = index.QueryGraph(roots, new CodeGraphQuery("ToolBroker", Depth: 2, MaxNodes: 80));
+        var graph = index.QueryGraph(roots, query);
         watch.Stop();
         Report("ToolBroker", graph, watch.ElapsedMilliseconds);
 

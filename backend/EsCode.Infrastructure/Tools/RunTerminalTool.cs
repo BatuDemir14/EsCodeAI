@@ -35,7 +35,8 @@ public sealed class RunTerminalTool : IToolHandler
         type = "object",
         properties = new
         {
-            command = new { type = "string", description = "Command line to run in workspace" }
+            command = new { type = "string", description = "Command line to run in workspace" },
+            root = new { type = "string", description = "Optional name of the workspace root to run in (default: the first root)" }
         },
         required = new[] { "command" }
     };
@@ -47,6 +48,21 @@ public sealed class RunTerminalTool : IToolHandler
         {
             return new ToolExecutionResult(true, false, "Parameter error: 'command' is required.");
         }
+
+        var workingRoot = context.Workspace.Roots.FirstOrDefault();
+        var rootName = ListDirectoryTool.ExtractStringAny(argumentsJson, "root", "rootName", "root_name")?.Trim().TrimEnd(':');
+        if (!string.IsNullOrEmpty(rootName))
+        {
+            workingRoot = context.Workspace.FindRootByName(rootName);
+            if (workingRoot is null)
+            {
+                return new ToolExecutionResult(
+                    true,
+                    false,
+                    $"Parameter error: unknown workspace root '{rootName}'. Open roots: {string.Join(", ", context.Workspace.Roots.Select(r => r.Name))}.");
+            }
+        }
+        var workingDirectory = workingRoot?.Path ?? string.Empty;
 
         if (_terminalService.IsDeniedCommand(cmd, context.Settings))
         {
@@ -69,7 +85,7 @@ public sealed class RunTerminalTool : IToolHandler
         {
             var decision = await _approvalService.RequestApprovalAsync(
                 context.SessionId,
-                context.WorkspacePath,
+                workingDirectory,
                 cmd,
                 "Agent terminal komutu çalıştırmak için onayınızı bekliyor.",
                 ct);
@@ -91,7 +107,7 @@ public sealed class RunTerminalTool : IToolHandler
         }
 
         var res = await _terminalService.RunCommandAsync(
-            context.WorkspacePath,
+            workingDirectory,
             cmd,
             Math.Clamp(context.Settings.AgentTimeoutSeconds, 10, 180),
             ct);

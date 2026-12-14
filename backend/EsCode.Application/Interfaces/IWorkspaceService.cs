@@ -8,6 +8,12 @@ namespace EsCode.Application.Interfaces;
 public interface IWorkspaceService
 {
     string ValidateAndResolvePath(string workspaceRoot, string relativeOrFullPath);
+
+    /// <summary>
+    /// Resolves a <c>root:relative/path</c> address against the roots of a workspace (the prefix is optional
+    /// with a single root). Throws when the root is unknown or the path is inside no root.
+    /// </summary>
+    WorkspaceFileLocation ResolveLocation(Workspace workspace, string? address);
     Task<WorkspaceNode> GetWorkspaceTreeAsync(string workspaceRoot, CancellationToken ct = default);
     Task<string> ReadFileAsync(string workspaceRoot, string relativePath, CancellationToken ct = default);
     Task WriteFileDirectAsync(string workspaceRoot, string relativePath, string content, CancellationToken ct = default);

@@ -10,10 +10,11 @@ public sealed record ChatTurnRequest(
     string ModeId,
     string? ProviderId,
     string? ModelId,
-    string WorkspacePath,
+    string? WorkspacePath,
     string? ActiveFilePath = null,
     string? ActiveFileContent = null,
     string? SelectedCode = null,
     List<string>? AttachedFiles = null,
     string? PlanToExecute = null,
-    string? ApprovedPlanPath = null);
+    string? ApprovedPlanPath = null,
+    string? WorkspaceId = null);

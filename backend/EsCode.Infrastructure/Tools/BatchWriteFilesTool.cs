@@ -10,7 +10,13 @@ namespace EsCode.Infrastructure.Tools;
 public sealed class BatchWriteFilesTool : IToolHandler
 {
     private readonly IDiffReviewService _diffReviewService;
-    public BatchWriteFilesTool(IDiffReviewService diffReviewService) => _diffReviewService = diffReviewService;
+    private readonly IWorkspaceService _workspaceService;
+
+    public BatchWriteFilesTool(IDiffReviewService diffReviewService, IWorkspaceService workspaceService)
+    {
+        _diffReviewService = diffReviewService;
+        _workspaceService = workspaceService;
+    }
 
     public string Name => "batch_write_files";
     public string Description => "High-efficiency multi-file writer: create or overwrite multiple project files in a single tool call instead of writing one file per turn.";
@@ -29,7 +35,7 @@ public sealed class BatchWriteFilesTool : IToolHandler
                     type = "object",
                     properties = new
                     {
-                        path = new { type = "string", description = "Relative file path inside workspace" },
+                        path = new { type = "string", description = "Relative file path inside workspace (rootName:relative/path when the workspace has several roots)" },
                         content = new { type = "string", description = "Complete working content of the file" }
                     },
                     required = new[] { "path", "content" }
@@ -63,16 +69,16 @@ public sealed class BatchWriteFilesTool : IToolHandler
             if (string.IsNullOrWhiteSpace(path)) continue;
             var content = ListDirectoryTool.ExtractStringAny(rawItem, "content", "code", "text", "body") ?? string.Empty;
 
+            var location = _workspaceService.ResolveLocation(context.Workspace, path);
             var diff = await _diffReviewService.ProposeFileChangeAsync(
-                context.WorkspacePath,
-                path,
+                location,
                 content,
                 context.Settings.ApplyChangesImmediatelyWithCheckpoint,
                 context.SessionId,
                 ct);
 
             diffs.Add(diff);
-            summaries.Add($"{diff.RelativePath} (+{diff.AddedLines}/-{diff.RemovedLines})");
+            summaries.Add($"{location.Address} (+{diff.AddedLines}/-{diff.RemovedLines})");
         }
 
         if (diffs.Count == 0)

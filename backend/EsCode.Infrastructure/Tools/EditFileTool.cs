@@ -26,7 +26,7 @@ public sealed class EditFileTool : IToolHandler
         type = "object",
         properties = new
         {
-            path = new { type = "string", description = "Relative path to existing file" },
+            path = new { type = "string", description = "Relative path to existing file (rootName:relative/path when the workspace has several roots)" },
             target = new { type = "string", description = "Existing snippet to replace (when making a single edit)" },
             replacement = new { type = "string", description = "New snippet to substitute (when making a single edit)" },
             edits = new
@@ -82,7 +82,8 @@ public sealed class EditFileTool : IToolHandler
             editPairs.Add((singleTarget, singleReplacement));
         }
 
-        var current = await _workspaceService.ReadFileAsync(context.WorkspacePath, path, ct);
+        var location = _workspaceService.ResolveLocation(context.Workspace, path);
+        var current = await _workspaceService.ReadFileAsync(location.Root.Path, location.RelativePath, ct);
         string working = current;
 
         foreach (var (target, replacement) in editPairs)
@@ -99,8 +100,7 @@ public sealed class EditFileTool : IToolHandler
         }
 
         var diff = await _diffReviewService.ProposeFileChangeAsync(
-            context.WorkspacePath,
-            path,
+            location,
             working,
             context.Settings.ApplyChangesImmediatelyWithCheckpoint,
             context.SessionId,
@@ -109,7 +109,7 @@ public sealed class EditFileTool : IToolHandler
         return new ToolExecutionResult(
             true,
             true,
-            $"Applied {editPairs.Count} edit(s) to '{diff.RelativePath}' (+{diff.AddedLines}/-{diff.RemovedLines}) with review checkpoint.",
+            $"Applied {editPairs.Count} edit(s) to '{location.Address}' (+{diff.AddedLines}/-{diff.RemovedLines}) with review checkpoint.",
             CreatedDiff: diff);
     }
 

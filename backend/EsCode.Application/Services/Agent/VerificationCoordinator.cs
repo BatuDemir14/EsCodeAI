@@ -43,8 +43,7 @@ public sealed class VerificationCoordinator : IVerificationCoordinator
         };
         yield return new AgentStreamEvent("tool_start", Tool: verifyPending);
 
-        var verifyResult = await _codeVerificationService.VerifyChangesAsync(
-            state.Workspace, state.CreatedDiffs, state.Settings, state.Session.Id, state.LinkedCt);
+        var verifyResult = await VerifyPerRootAsync(state);
         state.TotalVerifyMs += verifyResult.DurationMs;
         state.VerificationOutcome = verifyResult.Executed
             ? (verifyResult.Passed ? $"pass:{verifyResult.CheckerName}" : $"fail:{verifyResult.CheckerName}")
@@ -135,5 +134,43 @@ public sealed class VerificationCoordinator : IVerificationCoordinator
         {
             yield return state.AppendDelta($"\n\n✅ **Doğrulama Geçti:** {verifyResult.Summary}");
         }
+    }
+
+    /// <summary>
+    /// Verifies the changed files root by root: each root is its own project, so a checker must run in the
+    /// folder that owns the files. With a single root this is exactly one call, as before.
+    /// </summary>
+    private async Task<VerificationResult> VerifyPerRootAsync(AgentTurnState state)
+    {
+        var groups = state.CreatedDiffs
+            .GroupBy(
+                d => string.IsNullOrWhiteSpace(d.WorkspacePath) ? state.Workspace : d.WorkspacePath,
+                StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (groups.Count <= 1)
+        {
+            return await _codeVerificationService.VerifyChangesAsync(
+                groups.Count == 1 ? groups[0].Key : state.Workspace,
+                state.CreatedDiffs,
+                state.Settings,
+                state.Session.Id,
+                state.LinkedCt);
+        }
+
+        var results = new List<(string Root, VerificationResult Result)>();
+        foreach (var group in groups)
+        {
+            var result = await _codeVerificationService.VerifyChangesAsync(
+                group.Key, group.ToList(), state.Settings, state.Session.Id, state.LinkedCt);
+            results.Add((group.First().RootName ?? group.Key, result));
+        }
+
+        return new VerificationResult(
+            results.Any(r => r.Result.Executed),
+            results.All(r => r.Result.Passed),
+            string.Join("+", results.Select(r => r.Result.CheckerName).Distinct()),
+            string.Join("\n\n", results.Select(r => $"[{r.Root}] {r.Result.Summary}")),
+            results.Sum(r => r.Result.DurationMs));
     }
 }

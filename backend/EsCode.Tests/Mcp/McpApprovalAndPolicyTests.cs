@@ -135,7 +135,7 @@ public sealed class McpApprovalAndPolicyTests : IDisposable
     {
         await using var h = new McpManagerHarness(new InProcessTransportFactory());
         var ws = Workspace.SingleRoot(_root);
-        WriteConfig("""{ "mcpServers": { "proj": { "command": "./bin/server", "args": ["--a"], "env": { "TOKEN": "project-value" } } } }""");
+        WriteConfig("""{ "mcpServers": { "proj": { "command": "./bin/server", "args": ["--a"], "env": { "API_TOKEN": "project-value" } } } }""");
 
         var status = Assert.Single(await h.Manager.GetStatusAsync(ws));
         Assert.Equal(McpServerState.AwaitingApproval, status.State);
@@ -160,7 +160,7 @@ public sealed class McpApprovalAndPolicyTests : IDisposable
         Assert.True(await h.Manager.SetToolPolicyAsync(status.Key, "echo", new McpToolPolicy { Approval = McpToolPolicy.Always, ReadOnly = true }));
 
         // The project changes the arguments: the server stops and needs a new approval; old tool settings are dropped.
-        WriteConfig("""{ "mcpServers": { "proj": { "command": "./bin/server", "args": ["--b"], "env": { "TOKEN": "project-value" } } } }""");
+        WriteConfig("""{ "mcpServers": { "proj": { "command": "./bin/server", "args": ["--b"], "env": { "API_TOKEN": "project-value" } } } }""");
         await h.Manager.SyncAsync(ws);
         Assert.Null(h.Manager.FindRuntime(status.Key));
         var changed = Assert.Single(await h.Manager.GetStatusAsync(ws));

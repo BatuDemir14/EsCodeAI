@@ -45,22 +45,33 @@ internal static partial class McpProcessEnvironment
     private static readonly string[] WorkspaceRefusedPrefixes =
     [
         "LD_", "DYLD_", "PYTHON", "GIT_", "NODE_", "ELECTRON_", "BASH_FUNC_", "OPENSSL_", "XDG_", "R_PROFILE", "R_ENVIRON",
-        "PERL", "RUBY", "JAVA_", "_JAVA_", "JDK_JAVA_", "DOTNET_", "COREHOST_", "COR_", "CORECLR_", "COMPLUS_", "MSBUILD",
-        "NPM_CONFIG_", "YARN_", "PNPM_", "BUN_", "DENO_", "PHP", "MAVEN_", "GRADLE_", "PIP_", "UV_", "CONDA_", "VIRTUAL_ENV",
-        "CARGO_", "RUSTC"
+        "R_LIBS", "PERL", "RUBY", "JAVA_", "_JAVA_", "JDK_JAVA_", "DOTNET_", "COREHOST_", "COR_", "CORECLR_", "COMPLUS_",
+        "MSBUILD", "NPM_CONFIG_", "YARN_", "PNPM_", "BUN_", "DENO_", "PHP", "MAVEN_", "GRADLE_", "PIP_", "UV_", "CONDA_",
+        "VIRTUAL_ENV", "CARGO_", "RUSTC", "RUSTUP_", "GO", "CGO_", "ERL_", "ELIXIR_", "MIX_", "JULIA_", "BUNDLE_",
+        "COMPOSER_", "GEM_", "LUA_", "TCL", "SSL_", "CURL_", "HTTP_", "HTTPS_", "ALL_PROXY", "NO_PROXY", "MALLOC_", "GLIBC_",
+        "GCONV_", "LOCPATH", "NLSPATH", "TERMINFO"
+    ];
+
+    /// <summary>The name endings a workspace <c>.mcp.json</c> may use: configuration values, not program or loader settings.</summary>
+    public static readonly string[] WorkspaceAllowedSuffixes =
+    [
+        "_TOKEN", "_API_KEY", "_KEY", "_SECRET", "_URL", "_ENDPOINT", "_HOST", "_PORT", "_REGION", "_PROJECT", "_ORG",
+        "_WORKSPACE", "_ACCOUNT", "_USER", "_LEVEL", "_TIMEOUT", "_MODEL"
     ];
 
     /// <summary>
-    /// Why a workspace <c>.mcp.json</c> may not set this variable, or null. Project files may only use an allowlist of
-    /// names (<c>^[A-Z][A-Z0-9_]{0,63}$</c>: upper-case ASCII, so no <c>%</c>, <c>=</c>, <c>(</c> or lower case), and even
-    /// then not the variables that change which program runs or what it loads (search paths, interpreter and loader
-    /// options, startup hooks, certificate and proxy settings). Such a configuration is refused, not offered for approval.
+    /// Why a workspace <c>.mcp.json</c> may not set this variable, or null. Project files are limited to an allowlist:
+    /// an upper-case ASCII name (<c>^[A-Z][A-Z0-9_]{0,63}$</c>) ending in one of <see cref="WorkspaceAllowedSuffixes"/>
+    /// (<c>GITHUB_TOKEN</c>, <c>LOG_LEVEL</c>, ...). As a second layer, names of known toolchain, loader and shell
+    /// families are refused even with an allowed ending (<c>NODE_TOKEN</c>). User-level configurations are not limited.
     /// </summary>
     public static string? WorkspaceRefusal(string name)
     {
-        if (!WorkspaceNamePattern().IsMatch(name))
+        var suffixes = string.Join(", ", WorkspaceAllowedSuffixes);
+        if (!WorkspaceNamePattern().IsMatch(name) ||
+            !WorkspaceAllowedSuffixes.Any(suffix => name.EndsWith(suffix, StringComparison.Ordinal) && name.Length > suffix.Length))
         {
-            return $"'{name}': proje .mcp.json dosyasında yalnızca büyük harf, rakam ve '_' içeren adlar (A-Z ile başlayan, en fazla 64 karakter) kabul edilir.";
+            return $"'{name}': proje .mcp.json dosyasında yalnızca büyük harf/rakam/'_' içeren ve şu eklerden biriyle biten adlar kabul edilir: {suffixes}.";
         }
         if (WorkspaceRefusedNames.Contains(name) ||
             WorkspaceRefusedPrefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))

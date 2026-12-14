@@ -92,6 +92,7 @@ public sealed class McpUnitTests : IDisposable
     }
 
     public static TheoryData<string> RefusedWorkspaceVariables => new(
+        // Families from both reviews (none ends in an allowed suffix).
         "PATH", "PATHEXT", "COMSPEC", "SHELL", "BASH_ENV", "ENV", "ZDOTDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
         "TMP", "TEMP", "TMPDIR", "GLIBC_TUNABLES", "PHPRC", "PHP_INI_SCAN_DIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE",
         "REQUESTS_CA_BUNDLE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
@@ -100,9 +101,14 @@ public sealed class McpUnitTests : IDisposable
         "OPENSSL_MODULES", "XDG_CONFIG_HOME", "R_PROFILE_USER", "R_ENVIRON_USER", "PERL5LIB", "PERL5OPT", "RUBYOPT",
         "RUBYLIB", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "DOTNET_STARTUP_HOOKS", "DOTNET_ADDITIONAL_DEPS", "COR_PROFILER",
         "CORECLR_PROFILER", "MSBUILDEXTENSIONSPATH", "NPM_CONFIG_PREFIX", "YARN_RC_FILENAME",
-        // Not upper-case ASCII: lower/mixed case, '%', '=', '(' and other characters.
-        "path", "Path", "node_options", "PSModulePath", "psmodulepath", "Api_Token", "BASH_FUNC_x%%", "A%B", "A=B",
-        "PROGRAMFILES(X86)", "1TOKEN", "_TOKEN", "TOKEN-NAME", "TOKEN.NAME", "ÄPI_KEY");
+        "GOPATH", "GOFLAGS", "CGO_CFLAGS", "ERL_LIBS", "ELIXIR_ERL_OPTIONS", "JULIA_LOAD_PATH", "R_LIBS_USER",
+        "BUNDLE_GEMFILE", "COMPOSER_HOME", "CARGO_HOME", "RUSTC_WRAPPER", "DEBUG", "CONFIG",
+        // An allowed suffix does not help a dangerous family.
+        "NODE_TOKEN", "GIT_API_KEY", "PYTHON_KEY", "LD_URL", "DOTNET_SECRET", "GO_TOKEN", "CGO_HOST", "ELECTRON_URL",
+        "NPM_CONFIG_REGISTRY_URL", "HTTP_PROXY_URL", "PERL_USER", "JAVA_HOST", "XDG_LEVEL",
+        // Not upper-case ASCII, or only the suffix itself.
+        "path", "Path", "node_options", "PSModulePath", "psmodulepath", "Api_Token", "api_token", "BASH_FUNC_x%%",
+        "A%B_TOKEN", "A=B_TOKEN", "PROGRAMFILES(X86)", "1_TOKEN", "_TOKEN", "TOKEN-NAME_KEY", "TOKEN.NAME_KEY", "ÄPI_KEY", "_KEY");
 
     [Theory]
     [MemberData(nameof(RefusedWorkspaceVariables))]
@@ -112,19 +118,38 @@ public sealed class McpUnitTests : IDisposable
     }
 
     [Theory]
-    [InlineData("API_TOKEN")]
-    [InlineData("GITHUB_PERSONAL_ACCESS_TOKEN")]
+    [InlineData("GITHUB_TOKEN")]
     [InlineData("BRAVE_API_KEY")]
-    [InlineData("DEBUG")]
-    [InlineData("A")]
-    [InlineData("LOG_LEVEL_2")]
-    public void WorkspaceEnv_AcceptsPlainUpperCaseNames(string name)
+    [InlineData("STRIPE_KEY")]
+    [InlineData("CLIENT_SECRET")]
+    [InlineData("SERVICE_URL")]
+    [InlineData("SEARCH_ENDPOINT")]
+    [InlineData("DB_HOST")]
+    [InlineData("DB_PORT")]
+    [InlineData("AWS_REGION")]
+    [InlineData("GCP_PROJECT")]
+    [InlineData("SENTRY_ORG")]
+    [InlineData("SLACK_WORKSPACE")]
+    [InlineData("STORAGE_ACCOUNT")]
+    [InlineData("DB_USER")]
+    [InlineData("LOG_LEVEL")]
+    [InlineData("REQUEST_TIMEOUT")]
+    [InlineData("OPENAI_MODEL")]
+    public void WorkspaceEnv_AcceptsAllowedSuffixes(string name)
     {
         Assert.Null(McpProcessEnvironment.WorkspaceRefusal(name));
     }
 
+    [Fact]
+    public void WorkspaceEnv_RefusalListsTheAcceptedSuffixes()
+    {
+        var reason = McpProcessEnvironment.WorkspaceRefusal("DEBUG");
+        Assert.All(McpProcessEnvironment.WorkspaceAllowedSuffixes, suffix => Assert.Contains(suffix, reason));
+    }
+
     [Theory]
-    [InlineData("NODE_OPTIONS", "kabul edilmez")]
+    [InlineData("NODE_OPTIONS", "eklerden")]
+    [InlineData("NODE_TOKEN", "kabul edilmez")]
     [InlineData("node_options", "büyük harf")]
     [InlineData("BASH_FUNC_x%%", "büyük harf")]
     public void McpJson_WithARefusedVariable_IsAConfigError(string name, string reason)
@@ -141,7 +166,7 @@ public sealed class McpUnitTests : IDisposable
     [InlineData("a\\u0000b", "NUL")]
     public void McpJson_RefusesValuesWithControlCharacters(string jsonValue, string reason)
     {
-        WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "TOKEN": "{{jsonValue}}" } } } }""");
+        WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "API_TOKEN": "{{jsonValue}}" } } } }""");
         Assert.Contains(reason, Assert.Single(McpWorkspaceConfigReader.Read(_root, 64 * 1024)).ConfigError);
         WriteConfig($$"""{ "mcpServers": { "a": { "type": "http", "url": "https://x.test/", "headers": { "X-Token": "{{jsonValue}}" } } } }""");
         Assert.Contains(reason, Assert.Single(McpWorkspaceConfigReader.Read(_root, 64 * 1024)).ConfigError);
@@ -150,9 +175,9 @@ public sealed class McpUnitTests : IDisposable
     [Fact]
     public void McpJson_LimitsValueLength()
     {
-        WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "TOKEN": "{{new string('v', 4096)}}" } } } }""");
+        WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "API_TOKEN": "{{new string('v', 4096)}}" } } } }""");
         Assert.Null(Assert.Single(McpWorkspaceConfigReader.Read(_root, 64 * 1024)).ConfigError);
-        WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "TOKEN": "{{new string('v', 4097)}}" } } } }""");
+        WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "API_TOKEN": "{{new string('v', 4097)}}" } } } }""");
         Assert.Contains("4096", Assert.Single(McpWorkspaceConfigReader.Read(_root, 64 * 1024)).ConfigError);
     }
 

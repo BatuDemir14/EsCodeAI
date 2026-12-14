@@ -14,7 +14,7 @@ namespace EsCode.Infrastructure.Mcp;
 /// app data directory, workspace servers in their root. Everything is stopped, process trees included, when the app
 /// shuts down (and killed on process exit).
 /// </summary>
-internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
+internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable, IDisposable
 {
     private readonly McpUserServerStore _userServers;
     private readonly McpWorkspaceApprovalRepository _approvals;
@@ -102,8 +102,7 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
                          ?? (_runtimes.TryGetValue(serverKey, out var known) ? known.Definition : null);
         if (definition is null || !ShouldRun(definition)) return false;
 
-        var runtime = _runtimes.GetOrAdd(definition.Key, _ => CreateRuntime(definition));
-        if (runtime.Definition.Fingerprint != definition.Fingerprint) _gate.ClearServer(definition.Key);
+        if (await GetOrCreateRuntimeAsync(definition) is not { } runtime) return false;
         await runtime.StartAsync(definition, resetRestarts: true, ct);
         return true;
     }
@@ -213,9 +212,23 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
             if (existing.State is McpServerState.Ready or McpServerState.Starting or McpServerState.Failed) return;
         }
 
-        var runtime = _runtimes.GetOrAdd(definition.Key, _ => CreateRuntime(definition));
-        if (runtime.Definition.Fingerprint != definition.Fingerprint) _gate.ClearServer(definition.Key);
+        if (await GetOrCreateRuntimeAsync(definition) is not { } runtime) return;
         await runtime.StartAsync(definition, resetRestarts: true, ct);
+    }
+
+    /// <summary>Null once the manager is disposed: nothing may start after shutdown began (no orphaned servers).</summary>
+    private async Task<McpServerRuntime?> GetOrCreateRuntimeAsync(McpServerDefinition definition)
+    {
+        if (Volatile.Read(ref _disposed) == 1) return null;
+        var runtime = _runtimes.GetOrAdd(definition.Key, _ => CreateRuntime(definition));
+        if (Volatile.Read(ref _disposed) == 1)
+        {
+            _runtimes.TryRemove(definition.Key, out _);
+            await runtime.DisposeAsync();
+            return null;
+        }
+        if (runtime.Definition.Fingerprint != definition.Fingerprint) _gate.ClearServer(definition.Key);
+        return runtime;
     }
 
     private McpServerRuntime CreateRuntime(McpServerDefinition definition)
@@ -339,12 +352,24 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable
         foreach (var runtime in _runtimes.Values) runtime.KillNow();
     }
 
+    /// <summary>For containers disposed synchronously (tests, the benchmark host): same as <see cref="DisposeAsync"/>.</summary>
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
-        var runtimes = _runtimes.Values.ToList();
-        _runtimes.Clear();
-        await Task.WhenAll(runtimes.Select(r => r.DisposeAsync().AsTask()));
+        // Let a running sync finish (it starts nothing new once _disposed is set), then stop everything.
+        var locked = await _syncLock.WaitAsync(TimeSpan.FromSeconds(30));
+        try
+        {
+            var runtimes = _runtimes.Values.ToList();
+            _runtimes.Clear();
+            await Task.WhenAll(runtimes.Select(r => r.DisposeAsync().AsTask()));
+        }
+        finally
+        {
+            if (locked) _syncLock.Release();
+        }
     }
 }

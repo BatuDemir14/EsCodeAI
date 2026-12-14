@@ -183,28 +183,59 @@ public sealed class LlmTurnStreamer
 
     private static string ThinkingKey(AgentTurnState state) => state.Provider.Id + "\n" + state.ModelId;
 
-    /// <summary>A tool-less follow-up call (delivery summary, wrap-up) whose text goes straight to the answer.</summary>
+    /// <summary>
+    /// A tool-less follow-up call (delivery summary, wrap-up) whose text goes straight to the answer. It is
+    /// best effort and never throws: a provider error ends it with the text received so far, and a cancelled
+    /// turn sets <see cref="AgentTurnState.WasCancelled"/>.
+    /// </summary>
     public async IAsyncEnumerable<AgentStreamEvent> StreamFollowUpAsync(AgentTurnState state, int maxTokens)
     {
         var request = new LlmCompletionRequest(
             state.Provider, state.ApiKey, state.ModelId, state.LlmMessages, Tools: null, 0.2, maxTokens);
 
         var toolCallFilter = new ToolCallStreamFilter();
-        await foreach (var chunk in state.LlmClient.StreamChatAsync(request, state.LinkedCt))
+        var enumerator = state.LlmClient.StreamChatAsync(request, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);
+        try
         {
-            if (chunk.Retry is not null)
+            while (true)
             {
-                yield return RetryingEvent(chunk.Retry);
-            }
-
-            if (!string.IsNullOrEmpty(chunk.ContentDelta))
-            {
-                var visible = toolCallFilter.Append(chunk.ContentDelta);
-                if (visible.Length > 0)
+                bool moved;
+                try
                 {
-                    yield return state.AppendDelta(visible);
+                    moved = await enumerator.MoveNextAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                    state.WasCancelled = true;
+                    break;
+                }
+                catch (Exception)
+                {
+                    // The turn's work is done; a failed closing call must not turn it into an error.
+                    break;
+                }
+
+                if (!moved) break;
+                var chunk = enumerator.Current;
+
+                if (chunk.Retry is not null)
+                {
+                    yield return RetryingEvent(chunk.Retry);
+                }
+
+                if (!string.IsNullOrEmpty(chunk.ContentDelta))
+                {
+                    var visible = toolCallFilter.Append(chunk.ContentDelta);
+                    if (visible.Length > 0)
+                    {
+                        yield return state.AppendDelta(visible);
+                    }
                 }
             }
+        }
+        finally
+        {
+            await enumerator.DisposeAsync();
         }
 
         var heldText = toolCallFilter.Flush();

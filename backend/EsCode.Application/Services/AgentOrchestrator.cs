@@ -154,6 +154,12 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             {
                 yield return evt;
             }
+            if (state.WasCancelled)
+            {
+                await _turnRecorder.RecordCancelledAsync(state);
+                yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
+                yield break;
+            }
             await foreach (var evt in _planTurnHandler.SaveGeneratedPlanAsync(state))
             {
                 yield return evt;

@@ -51,7 +51,7 @@ public sealed class ThinkingLevelRequestTests : IDisposable
         return chunks;
     }
 
-    private JsonElement Body(int index) => JsonDocument.Parse(_handler.RequestBodies[index]).RootElement.Clone();
+    private JsonElement Body(int index) => JsonElement.Parse(_handler.RequestBodies[index]);
 
     // ---- Anthropic ----
 

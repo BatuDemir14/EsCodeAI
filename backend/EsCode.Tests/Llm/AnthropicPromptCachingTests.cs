@@ -41,7 +41,7 @@ public sealed class AnthropicPromptCachingTests : IDisposable
     {
         _handler.EnqueueSse(AnthropicSse.Text("ok"));
         await foreach (var _ in Client().StreamChatAsync(request)) { }
-        return JsonDocument.Parse(_handler.RequestBodies[^1]).RootElement.Clone();
+        return JsonElement.Parse(_handler.RequestBodies[^1]);
     }
 
     private static bool HasCacheControl(JsonElement block) =>

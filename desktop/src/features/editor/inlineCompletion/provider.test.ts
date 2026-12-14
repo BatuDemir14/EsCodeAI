@@ -2,7 +2,12 @@ import type * as Monaco from 'monaco-editor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InlineCompletionResponse } from '../../../types/completion';
 import { InlineCompletionController } from './controller';
-import { buildRequest, createInlineCompletionsProvider, noteModelEdit, type InlineCompletionEnvironment } from './provider';
+import {
+  buildRequest,
+  createInlineCompletionsProvider,
+  noteModelEdit,
+  type InlineCompletionEnvironment
+} from './provider';
 
 const READ_ONLY_OPTION = 90;
 
@@ -46,9 +51,10 @@ const position = (lineNumber: number, column: number) => ({ lineNumber, column }
 
 function setup(env: Partial<InlineCompletionEnvironment> = {}, monacoOpts = {}, text = 'function add(a, b) {\n\n}') {
   const model = fakeModel(text);
-  const fetchCompletion = vi.fn(
-    async (): Promise<InlineCompletionResponse> => ({ completion: '  return a + b;', status: 'ok' })
-  );
+  const fetchCompletion = vi.fn(async (): Promise<InlineCompletionResponse> => ({
+    completion: '  return a + b;',
+    status: 'ok'
+  }));
   const controller = new InlineCompletionController({ fetchCompletion, debounceMs: () => 300 });
   const provider = createInlineCompletionsProvider(fakeMonaco(model, monacoOpts), controller, {
     isEnabled: () => true,
@@ -123,9 +129,12 @@ describe('inline completions provider', () => {
 
   it('sends nothing after one character typed inside a comment', async () => {
     const { run, model, fetchCompletion } = setup({}, {}, '// compute the to\nx');
-    noteModelEdit(model as unknown as Monaco.editor.ITextModel, {
-      changes: [{ rangeLength: 0, text: 'o' }]
-    } as unknown as Monaco.editor.IModelContentChangedEvent);
+    noteModelEdit(
+      model as unknown as Monaco.editor.ITextModel,
+      {
+        changes: [{ rangeLength: 0, text: 'o' }]
+      } as unknown as Monaco.editor.IModelContentChangedEvent
+    );
     const pending = run(position(1, 18));
     await vi.advanceTimersByTimeAsync(1000);
     expect((await pending).items).toEqual([]);

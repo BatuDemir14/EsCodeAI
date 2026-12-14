@@ -162,6 +162,8 @@ public sealed class TurnRecorder
         CacheReadTokens = state.TotalCacheReadTokens,
         CacheCreationTokens = state.TotalCacheCreationTokens,
         EstimatedCostUsd = state.EstimatedCostUsd,
+        ContextUsedTokens = state.ContextUsedTokens > 0 ? state.ContextUsedTokens : null,
+        ContextLimitTokens = state.ContextUsedTokens > 0 ? state.AvailableInputBudget : null,
         DurationSeconds = Math.Max(1, (int)Math.Round(state.TurnStopwatch.Elapsed.TotalSeconds)),
         CreatedAtUtc = DateTime.UtcNow
     };

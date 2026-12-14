@@ -173,6 +173,42 @@ describe('reduceStreamEvent', () => {
     expect(run([{ type: 'error', text: 'x' }], waiting).retryStatus).toBeNull();
   });
 
+  it('compaction_start / compaction: marks the summary call as running, then as finished', () => {
+    const running = run([{ type: 'compaction_start' }]);
+    expect(running.isCompacting).toBe(true);
+
+    const done = run([{ type: 'compaction', compaction: { status: 'Compacted' } }], running);
+    expect(done.isCompacting).toBe(false);
+  });
+
+  it('compaction_failed: the turn goes on, so the indicator is cleared', () => {
+    const s = run([{ type: 'compaction_start' }, { type: 'compaction_failed', text: 'Sohbet özetlenemedi' }]);
+    expect(s.isCompacting).toBe(false);
+    expect(s.streamError).toBeNull();
+  });
+
+  it('usage: records the context size and keeps the last one when an event has none', () => {
+    const first = run([{ type: 'usage', promptTokens: 10, contextUsedTokens: 800, contextLimitTokens: 2000 }]);
+    expect(first.contextUsage).toEqual({ usedTokens: 800, limitTokens: 2000 });
+
+    expect(run([{ type: 'usage', promptTokens: 5 }], first).contextUsage).toEqual({
+      usedTokens: 800,
+      limitTokens: 2000
+    });
+  });
+
+  it('beginStream keeps the last known context size and clears the compaction indicator', () => {
+    const before = run([
+      { type: 'usage', contextUsedTokens: 800, contextLimitTokens: 2000 },
+      { type: 'compaction_start' }
+    ]);
+
+    expect(beginStream(before, 's1')).toMatchObject({
+      isCompacting: false,
+      contextUsage: { usedTokens: 800, limitTokens: 2000 }
+    });
+  });
+
   it('does not mutate the previous state', () => {
     const before = run([{ type: 'tool_start', tool: makeTool({ callId: 'a' }) }]);
     const snapshot = structuredClone(before);

@@ -39,6 +39,19 @@ describe('summarizeSessionUsage', () => {
     expect(usage.costUsd).toBeCloseTo(0.012, 6);
   });
 
+  it('counts the summary calls of the session: each summary message carries its own usage', () => {
+    const usage = summarizeSessionUsage(
+      [
+        assistant({ promptTokens: 1000, completionTokens: 100, estimatedCostUsd: 0.01 }),
+        assistant({ role: 'summary', promptTokens: 900, completionTokens: 120, estimatedCostUsd: 0.0015 })
+      ],
+      null
+    );
+
+    expect(usage).toMatchObject({ promptTokens: 1900, completionTokens: 220, unpricedTurns: 0 });
+    expect(usage.costUsd).toBeCloseTo(0.0115, 6);
+  });
+
   it('has no cost when no turn has a price: only tokens are known', () => {
     const usage = summarizeSessionUsage(
       [assistant({ promptTokens: 500, completionTokens: 50 }), assistant({ promptTokens: 10, estimatedCostUsd: null })],

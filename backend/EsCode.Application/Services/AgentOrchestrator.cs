@@ -11,7 +11,8 @@ namespace EsCode.Application.Services;
 /// turn setup (<see cref="TurnInitializer"/>), model calls (<see cref="LlmTurnStreamer"/>), tool-call
 /// extraction (<see cref="IToolCallParser"/>), self-correction (<see cref="SelfCorrectionPolicy"/>),
 /// verification (<see cref="IVerificationCoordinator"/>), tool execution (<see cref="IToolLoopRunner"/>),
-/// plan files (<see cref="PlanTurnHandler"/>) and persistence (<see cref="TurnRecorder"/>).
+/// plan files (<see cref="PlanTurnHandler"/>), summarising a full context (<see cref="TurnCompactionStep"/>)
+/// and persistence (<see cref="TurnRecorder"/>).
 /// </summary>
 public sealed class AgentOrchestrator : IAgentOrchestrator
 {
@@ -25,6 +26,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
     private readonly PlanTurnHandler _planTurnHandler;
     private readonly TurnRecorder _turnRecorder;
     private readonly QuickActionService _quickActionService;
+    private readonly TurnCompactionStep _turnCompactionStep;
 
     public AgentOrchestrator(
         TurnInitializer turnInitializer,
@@ -36,8 +38,10 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         IToolLoopRunner toolLoopRunner,
         PlanTurnHandler planTurnHandler,
         TurnRecorder turnRecorder,
-        QuickActionService quickActionService)
+        QuickActionService quickActionService,
+        TurnCompactionStep turnCompactionStep)
     {
+        _turnCompactionStep = turnCompactionStep;
         _turnInitializer = turnInitializer;
         _multitaskCoordinator = multitaskCoordinator;
         _llmTurnStreamer = llmTurnStreamer;
@@ -76,6 +80,17 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                     yield return subEvt;
                 }
             }
+        }
+
+        await foreach (var evt in _turnCompactionStep.RunAsync(state, multitaskSynthesisContext))
+        {
+            yield return evt;
+        }
+        if (state.WasCancelled)
+        {
+            await _turnRecorder.RecordCancelledAsync(state);
+            yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
+            yield break;
         }
 
         await _turnInitializer.PrepareConversationAsync(state, multitaskSynthesisContext);
@@ -158,7 +173,9 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 MessageId: assistantMsg.Id,
                 CacheReadTokens: state.TotalCacheReadTokens,
                 CacheCreationTokens: state.TotalCacheCreationTokens,
-                EstimatedCostUsd: state.EstimatedCostUsd);
+                EstimatedCostUsd: state.EstimatedCostUsd,
+                ContextUsedTokens: state.ContextUsedTokens,
+                ContextLimitTokens: state.AvailableInputBudget);
             yield return new AgentStreamEvent("done", MessageId: assistantMsg.Id);
         }
         finally

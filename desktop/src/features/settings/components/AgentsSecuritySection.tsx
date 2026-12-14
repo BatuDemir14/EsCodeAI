@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import type { SettingsSectionProps } from '../types';
+import { CompactionSettings } from './CompactionSettings';
 
 export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, updateSetting }) => {
   const [allowlistPrefixInput, setAllowlistPrefixInput] = useState('');
@@ -135,6 +136,8 @@ export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, u
           onChange={(e) => updateSetting('defaultMaxTokens', Number(e.target.value))}
         />
       </div>
+
+      <CompactionSettings draft={draft} updateSetting={updateSetting} />
     </div>
   );
 };

@@ -142,6 +142,40 @@ public sealed class ChatSessionRepository : IChatRepository
         return Task.CompletedTask;
     }
 
+    public Task ApplyCompactionAsync(ChatMessage summary, IReadOnlyCollection<ChatMessage> compactedMessages, CancellationToken ct = default)
+    {
+        using var conn = _db.OpenConnection();
+        using var tx = conn.BeginTransaction();
+
+        foreach (var message in compactedMessages)
+        {
+            using var update = conn.CreateCommand();
+            update.Transaction = tx;
+            update.CommandText = "UPDATE chat_messages SET json_value = $json WHERE id = $id AND session_id = $sid;";
+            update.Parameters.AddWithValue("$id", message.Id);
+            update.Parameters.AddWithValue("$sid", summary.SessionId);
+            update.Parameters.AddWithValue("$json", JsonSerializer.Serialize(message, SqliteJson.Options));
+            update.ExecuteNonQuery();
+        }
+
+        using (var insert = conn.CreateCommand())
+        {
+            insert.Transaction = tx;
+            insert.CommandText = """
+                INSERT INTO chat_messages (id, session_id, json_value, created_at)
+                VALUES ($id, $sid, $json, $created);
+                """;
+            insert.Parameters.AddWithValue("$id", summary.Id);
+            insert.Parameters.AddWithValue("$sid", summary.SessionId);
+            insert.Parameters.AddWithValue("$json", JsonSerializer.Serialize(summary, SqliteJson.Options));
+            insert.Parameters.AddWithValue("$created", summary.CreatedAtUtc.ToString("O"));
+            insert.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return Task.CompletedTask;
+    }
+
     public Task DeleteSessionAsync(string sessionId, CancellationToken ct = default)
     {
         using var conn = _db.OpenConnection();

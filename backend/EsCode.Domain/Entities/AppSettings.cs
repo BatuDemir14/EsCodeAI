@@ -27,6 +27,18 @@ public sealed class AppSettings
     public int AgentTimeoutSeconds { get; set; } = 180;
     public double DefaultTemperature { get; set; } = 0.2;
     public int DefaultMaxTokens { get; set; } = 8192;
+
+    /// <summary>Summarise the oldest chat messages with the model when the context fills up, instead of only trimming them.</summary>
+    public bool AutoCompactEnabled { get; set; } = true;
+
+    /// <summary>Share of the model's input budget (percent) above which a turn summarises older messages first.</summary>
+    public int CompactionThresholdPercent { get; set; } = 80;
+
+    /// <summary>Provider of the model that writes summaries; null or empty uses the session's provider.</summary>
+    public string? CompactionProviderId { get; set; }
+
+    /// <summary>Model that writes summaries; null or empty uses the session's model.</summary>
+    public string? CompactionModelId { get; set; }
     public List<string> CommandDenylist { get; set; } = new()
     {
         "format ", "shutdown", "del /s /q c:\\", "rm -rf /", "diskpart"

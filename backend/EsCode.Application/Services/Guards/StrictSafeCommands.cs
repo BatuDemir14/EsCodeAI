@@ -13,6 +13,8 @@ namespace EsCode.Application.Services.Guards;
 /// and file operands; <c>echo</c> with plain words. Every path operand must resolve (symlinks included) inside the
 /// workspace. No recursive listing or search (a symlink could lead out), and no <c>git</c>: a repository's own
 /// <c>.git/config</c> can make even <c>git status</c> run commands.</para>
+/// <para>Windows (PowerShell/cmd) read commands are in <see cref="WindowsSafeCommands"/>. Environment files (<c>.env*</c>)
+/// are never a safe operand.</para>
 /// <para><b>Entry points</b> (no prompt under <c>auto_build</c>/<c>auto_all</c>; asked under <c>ask</c> as before) — exact forms:
 /// <c>npm test</c>, <c>npm run test</c>, <c>npm run build</c>, <c>npm run lint</c>, <c>npm run typecheck</c>; <c>dotnet build</c>/<c>dotnet test</c>
 /// (+ <c>--no-build</c>, <c>--no-restore</c>, <c>--nologo</c>, <c>--filter V</c>, <c>-v/--verbosity q|quiet|m|minimal|n|normal</c>,
@@ -47,6 +49,7 @@ public static class StrictSafeCommands
         var args = words.Skip(1).ToList();
 
         if (IsSafe(program, args) && OperandsInside(program, args, paths)) return Kind.Safe;
+        if (WindowsSafeCommands.Operands(program, args) is { } windowsOperands && AllInside(windowsOperands, paths)) return Kind.Safe;
         return EntryPoints.Matches(program, args) ? Kind.EntryPoint : Kind.NotSafe;
     }
 
@@ -72,7 +75,14 @@ public static class StrictSafeCommands
             _ => args.Where(a => !a.StartsWith('-') && !a.All(char.IsAsciiDigit)).ToList()
         };
         if (program == "ls" && operands.Count == 0) operands.Add(".");
+        return AllInside(operands, paths);
+    }
+
+    /// <summary>Every operand resolves inside the workspace and none is an environment (secret) file.</summary>
+    private static bool AllInside(List<string> operands, PathProbe? paths)
+    {
         if (operands.Count == 0) return true;
+        if (operands.Any(o => ProtectedPaths.RuleFor(o) == ProtectedPaths.EnvFileRule)) return false;
         return paths?.IsInsideWorkspace is { } inside && operands.All(inside);
     }
 

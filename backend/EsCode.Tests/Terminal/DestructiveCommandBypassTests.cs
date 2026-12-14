@@ -243,4 +243,50 @@ public sealed class DestructiveCommandBypassTests
 
         Assert.Equal(CommandSafety.Destructive, assessment.Level);
     }
+
+    [Theory]
+    [InlineData("dir")]
+    [InlineData("dir /b src")]
+    [InlineData("DIR /B")]
+    [InlineData("type notes.md")]
+    [InlineData("findstr /i foo notes.md")]
+    [InlineData("where node")]
+    [InlineData("cd")]
+    [InlineData("Get-ChildItem")]
+    [InlineData("gci -Name src")]
+    [InlineData("Get-Content notes.md")]
+    [InlineData("gc -Tail 5 notes.md")]
+    [InlineData("Select-String -Pattern foo -Path notes.md")]
+    [InlineData("sls foo notes.md")]
+    [InlineData("Get-Location")]
+    [InlineData("pwd")]
+    public void WindowsReadCommands_AreSafe_OnTheWindowsClassifierPath(string command)
+    {
+        foreach (var dialect in new[] { ShellDialect.PowerShell, ShellDialect.Cmd })
+        {
+            Assert.Equal(CommandSafety.Safe, CommandGuard.Assess(command, Probe, dialect).Level);
+        }
+    }
+
+    [Theory]
+    [InlineData("dir /s")]
+    [InlineData("dir /s /b src")]
+    [InlineData("type .env")]
+    [InlineData("type .env.local")]
+    [InlineData("Get-Content .env")]
+    [InlineData("type missing.txt")]
+    [InlineData("Get-ChildItem -Recurse")]
+    [InlineData("gci -Force")]
+    [InlineData("Get-Content notes.md | Set-Content out.txt")]
+    [InlineData("type notes.md > out.txt")]
+    [InlineData("findstr /s foo notes.md")]
+    [InlineData("findstr foo")]
+    [InlineData("cd ..")]
+    [InlineData("cd src")]
+    [InlineData("Get-Content -Encoding utf8 notes.md")]
+    [InlineData("Select-String foo")]
+    [InlineData("where -Property x")]
+    [InlineData("dir C:")]
+    public void WindowsReadCommands_OutsideTheAllowlist_AreNotSafe(string command) =>
+        Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, ShellDialect.PowerShell).Level);
 }

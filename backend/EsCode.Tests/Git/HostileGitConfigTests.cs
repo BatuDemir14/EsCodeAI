@@ -302,12 +302,21 @@ public sealed class HostileGitConfigTests : IDisposable
         Assert.True(tool.Success, tool.ResultContent);
         Assert.False(File.Exists(Marker), "the LFS filter ran for a read");
 
-        // A write the human makes from the Git panel uses the normal config, so the real filter runs: the fake, or the
-        // machine's own git-lfs when it is installed globally (its filter.lfs.process wins over clean/smudge).
-        bool realLfs = GitTestRepos.TryGit(repo, "config", "--global", "--get", "filter.lfs.process") is { Length: > 0 };
-        await git.StageAllAsync(repo);
-        if (realLfs) Assert.True(Directory.Exists(Path.Combine(repo, ".git", "lfs")), "the panel's stage did not use git-lfs");
-        else Assert.True(File.Exists(Marker), "the panel's stage did not use the repository's LFS filter");
+        // A write the human makes from the Git panel uses the normal (repository) config, so the repository's filter runs.
+        // The machine's global config is isolated for this async flow only, so its git-lfs "process" cannot take over.
+        var emptyGlobal = Path.Combine(_repos.BaseDir, "empty-global-panel");
+        File.WriteAllText(emptyGlobal, string.Empty);
+        EsCode.Infrastructure.Git.SafeGitInvocation.UserWriteEnvironmentForTests.Value =
+            new Dictionary<string, string> { ["GIT_CONFIG_GLOBAL"] = emptyGlobal, ["GIT_CONFIG_NOSYSTEM"] = "1" };
+        try
+        {
+            await git.StageAllAsync(repo);
+        }
+        finally
+        {
+            EsCode.Infrastructure.Git.SafeGitInvocation.UserWriteEnvironmentForTests.Value = null;
+        }
+        Assert.True(File.Exists(Marker), "the panel's stage did not use the repository's LFS filter");
     }
 
     private void GitWithoutGlobalConfig(string folder, params string[] arguments)

@@ -17,12 +17,15 @@ public sealed class CustomizationController : ControllerBase
     private readonly IRulesSkillsService _rulesSkillsService;
     private readonly IProjectRulesLoader _projectRulesLoader;
     private readonly ISettingsService _settingsService;
+    private readonly WorkspaceRootResolver _roots;
 
     public CustomizationController(
         IRulesSkillsService rulesSkillsService,
         IProjectRulesLoader projectRulesLoader,
-        ISettingsService settingsService)
+        ISettingsService settingsService,
+        WorkspaceRootResolver roots)
     {
+        _roots = roots;
         _rulesSkillsService = rulesSkillsService;
         _projectRulesLoader = projectRulesLoader;
         _settingsService = settingsService;
@@ -33,12 +36,27 @@ public sealed class CustomizationController : ControllerBase
     /// system prompt for this workspace. Only names and sizes are returned, never file contents.
     /// </summary>
     [HttpGet("customize/project-rules")]
-    public async Task<ActionResult<ProjectRulesDto>> GetProjectRules([FromQuery] string? workspacePath, CancellationToken ct)
+    [WorkspaceTargetErrors]
+    public async Task<ActionResult<ProjectRulesDto>> GetProjectRules(
+        [FromQuery] string? workspacePath,
+        [FromQuery] string? workspaceId,
+        CancellationToken ct)
     {
-        var workspace = !string.IsNullOrWhiteSpace(workspacePath)
-            ? workspacePath
-            : (await _settingsService.GetSettingsAsync(ct)).ActiveWorkspacePath;
-        var rules = string.IsNullOrWhiteSpace(workspace) ? ProjectRules.Empty : _projectRulesLoader.Load([workspace]);
+        List<string> roots;
+        if (!string.IsNullOrWhiteSpace(workspaceId))
+        {
+            // Every root of the workspace, the same set the agent's system prompt is built from.
+            roots = (await _roots.LoadAsync(workspaceId, ct)).Roots.Select(r => r.Path).ToList();
+        }
+        else
+        {
+            var workspace = !string.IsNullOrWhiteSpace(workspacePath)
+                ? workspacePath
+                : (await _settingsService.GetSettingsAsync(ct)).ActiveWorkspacePath;
+            roots = string.IsNullOrWhiteSpace(workspace) ? [] : [workspace];
+        }
+
+        var rules = roots.Count == 0 ? ProjectRules.Empty : _projectRulesLoader.Load(roots);
         return Ok(new ProjectRulesDto(rules.Files, rules.Truncated, ProjectRulesLoader.MaxTotalTokens));
     }
 

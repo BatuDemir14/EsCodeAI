@@ -36,6 +36,27 @@ public sealed class WorkspacesController : ControllerBase
     public async Task<ActionResult<Workspace>> Create([FromBody] CreateWorkspaceDto dto, CancellationToken ct)
         => Ok(await _workspaces.CreateAsync(dto.Name, dto.Paths ?? [], ct));
 
+    /// <summary>
+    /// Opens one folder: returns its single-root workspace (created when missing) and makes it the active
+    /// workspace, so it is the one restored on the next start.
+    /// </summary>
+    [HttpPost("open")]
+    [BadRequestOnError]
+    public async Task<ActionResult<Workspace>> OpenFolder([FromBody] OpenFolderDto dto, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Path) || !Path.IsPathFullyQualified(dto.Path) || !Directory.Exists(dto.Path))
+        {
+            return BadRequest(new ApiError($"Workspace directory does not exist: '{dto.Path}'"));
+        }
+
+        var workspace = await _workspaces.GetOrCreateForPathAsync(dto.Path, ct);
+        var settings = await _settingsService.GetSettingsAsync(ct);
+        settings.ActiveWorkspaceId = workspace.Id;
+        settings.ActiveWorkspacePath = workspace.Roots[0].Path;
+        await _settingsService.SaveSettingsAsync(settings, ct);
+        return Ok(workspace);
+    }
+
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(string id, CancellationToken ct)
     {

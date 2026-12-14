@@ -278,8 +278,66 @@ public sealed class WorkspacesApiTests : IClassFixture<EsCodeApiFactory>, IDispo
         Assert.Contains(byPath.EnumerateArray(), s => s.GetProperty("id").GetString() == sessionId);
     }
 
+    [Fact]
+    public async Task OpenFolder_ReturnsTheSingleRootWorkspace_AndMakesItActive()
+    {
+        var multi = await CreateTwoRootWorkspaceAsync();
+        await JsonAsync(await _client.GetAsync($"/api/workspace/tree?workspaceId={multi.Id}"));
+
+        var opened = await JsonAsync(await _client.PostAsJsonAsync("/api/workspaces/open", new { path = _folders.ApiPath }));
+        var again = await JsonAsync(await _client.PostAsJsonAsync("/api/workspaces/open", new { path = _folders.ApiPath }));
+
+        // The folder is also a root of the two-root workspace, but opening it alone gives its own workspace.
+        var id = opened.GetProperty("id").GetString()!;
+        Assert.NotEqual(multi.Id, id);
+        Assert.Equal(id, again.GetProperty("id").GetString());
+        Assert.Equal("api", Assert.Single(opened.GetProperty("roots").EnumerateArray()).GetProperty("name").GetString());
+        var settings = await JsonAsync(await _client.GetAsync("/api/settings"));
+        Assert.Equal(id, settings.GetProperty("activeWorkspaceId").GetString());
+
+        await JsonAsync(await _client.PostAsJsonAsync("/api/workspaces/open", new { path = Path.Combine(_folders.BaseDir, "missing") }), HttpStatusCode.BadRequest);
+        await JsonAsync(await _client.PostAsJsonAsync("/api/workspaces/open", new { path = "relative/dir" }), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task ActiveWorkspace_SurvivesASettingsSave_ThatCarriesItsId()
+    {
+        var (id, _, _) = await CreateTwoRootWorkspaceAsync();
+        await JsonAsync(await _client.GetAsync($"/api/workspace/tree?workspaceId={id}"));
+
+        // What the desktop app does on any settings change: read, edit, write the whole object back.
+        var settings = await _client.GetFromJsonAsync<Dictionary<string, JsonElement>>("/api/settings");
+        Assert.Equal(id, settings!["activeWorkspaceId"].GetString());
+        settings["theme"] = JsonSerializer.SerializeToElement("light");
+        await JsonAsync(await _client.PutAsJsonAsync("/api/settings", settings));
+
+        var reloaded = await JsonAsync(await _client.GetAsync("/api/settings"));
+        Assert.Equal(id, reloaded.GetProperty("activeWorkspaceId").GetString());
+        var restored = await JsonAsync(await _client.GetAsync($"/api/workspaces/{id}"));
+        Assert.Equal(new[] { _folders.ApiPath, _folders.MobilPath },
+            restored.GetProperty("roots").EnumerateArray().Select(r => r.GetProperty("path").GetString()).ToArray());
+    }
+
+    [Fact]
+    public async Task ProjectRules_ByWorkspaceId_CoverEveryRoot()
+    {
+        _folders.Write(_folders.ApiPath, "AGENTS.md", "api rules");
+        _folders.Write(_folders.MobilPath, "CLAUDE.md", "mobil rules");
+        var (id, _, _) = await CreateTwoRootWorkspaceAsync();
+
+        var rules = await JsonAsync(await _client.GetAsync($"/api/customize/project-rules?workspaceId={id}"));
+        var onlyApi = await JsonAsync(await _client.GetAsync($"/api/customize/project-rules?workspacePath={Q(_folders.ApiPath)}"));
+
+        Assert.Equal(new[] { "api/AGENTS.md", "mobil/CLAUDE.md" }, rules.GetProperty("files").EnumerateArray()
+            .Select(f => $"{f.GetProperty("rootLabel").GetString()}/{f.GetProperty("relativePath").GetString()}").ToArray());
+        Assert.Equal("AGENTS.md", Assert.Single(onlyApi.GetProperty("files").EnumerateArray()).GetProperty("relativePath").GetString());
+        await JsonAsync(await _client.GetAsync("/api/customize/project-rules?workspaceId=nope"), HttpStatusCode.NotFound);
+    }
+
     [Theory]
     [InlineData("GET", "/api/workspaces")]
+    [InlineData("POST", "/api/workspaces/open")]
+    [InlineData("GET", "/api/git/status-all?workspaceId=any")]
     [InlineData("POST", "/api/workspaces")]
     [InlineData("DELETE", "/api/workspaces/any")]
     [InlineData("POST", "/api/workspaces/any/roots")]

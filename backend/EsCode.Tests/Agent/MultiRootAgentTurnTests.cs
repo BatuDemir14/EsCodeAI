@@ -98,6 +98,23 @@ public sealed class MultiRootAgentTurnTests : IDisposable
     }
 
     [Fact]
+    public async Task SystemPrompt_LoadsTheProjectRuleFilesOfEveryRoot()
+    {
+        _folders.Write(_folders.ApiPath, "AGENTS.md", "API-RULE: controllers stay thin.");
+        _folders.Write(_folders.MobilPath, "AGENTS.md", "MOBIL-RULE: no inline styles.");
+        var workspace = await CreateWorkspaceAsync();
+        _host.Llm.EnqueueText("Both projects already follow their own rule files, so there is nothing to change.");
+
+        await RunTurnAsync("multi-root-rules", workspace.Id);
+
+        var system = _host.Llm.Requests[0].Messages.First(m => m.Role == "system").Content;
+        Assert.Contains("API-RULE: controllers stay thin.", system);
+        Assert.Contains("MOBIL-RULE: no inline styles.", system);
+        Assert.Contains("root=\"api\"", system);
+        Assert.Contains("root=\"mobil\"", system);
+    }
+
+    [Fact]
     public async Task EscapeAttemptDuringATurn_IsBlocked_AndTheModelIsTold()
     {
         var workspace = await CreateWorkspaceAsync();

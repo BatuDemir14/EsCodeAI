@@ -142,9 +142,12 @@ public sealed class CodeIndexApiTests : IClassFixture<EsCodeApiFactory>, IDispos
         using var deleted = await client.DeleteAsync("/api/index?" + target);
         deleted.EnsureSuccessStatusCode();
 
-        // Whether the build had started or was still queued, the delete wins.
-        await Task.Delay(300);
-        var status = await StatusAsync(client, "/api/index/status?" + target);
+        // Whether the build had started or was still queued, the delete wins. A queued build is only dropped once the
+        // background worker reaches it, so wait (bounded) until nothing is queued or running instead of a fixed delay.
+        var status = await WaitForAsync(
+            client,
+            "/api/index/status?" + target,
+            s => s.GetProperty("state").GetString() is not ("queued" or "indexing"));
         Assert.False(status.GetProperty("exists").GetBoolean());
         Assert.Equal("none", status.GetProperty("state").GetString());
     }

@@ -1,4 +1,4 @@
-// electron-builder configuration (issue #19). Builds:
+// electron-builder configuration (issue #19), used by electron-builder.config.cjs. Builds:
 //   macOS   dmg + zip (zip is what electron-updater installs), arm64 and x64 as separate builds
 //   Windows NSIS installer, x64
 //   Linux   AppImage (self-updating) + deb, x64
@@ -23,7 +23,6 @@ function createConfig(env = process.env) {
   return {
     appId: 'com.escode.ai-ide',
     productName: 'EsCode AI IDE',
-    executableName: 'escode-ai-ide',
     copyright: 'Copyright © EsCode AI',
     directories: { output: 'release', buildResources: 'buildResources' },
 
@@ -38,6 +37,9 @@ function createConfig(env = process.env) {
       '!**/node_modules/node-pty/{src,deps,third_party,scripts,typings,binding.gyp}/**',
       '!**/node_modules/node-pty/{src,deps,third_party,scripts,typings,binding.gyp}',
       '!**/node_modules/node-pty/build/{deps,node_gyp_bins}/**',
+      '!**/node_modules/node-pty/lib/**/*.test.js',
+      // Build-time headers of node-pty's addon.
+      '!**/node_modules/node-addon-api/**',
       '!**/*.{map,md,ts,pdb}'
     ],
     // Native code cannot be loaded from inside app.asar: node-pty's addon and its macOS spawn-helper are unpacked.
@@ -57,7 +59,10 @@ function createConfig(env = process.env) {
       enableNodeCliInspectArguments: false,
       enableEmbeddedAsarIntegrityValidation: true,
       onlyLoadAppFromAsar: true,
-      enableCookieEncryption: true,
+      // The app keeps no cookies worth protecting (the API uses a per-launch bearer token), and Chromium's cookie
+      // encryption reads a key from the macOS Keychain at start-up, which prompts again after every re-signing of
+      // an unsigned build. Off.
+      enableCookieEncryption: false,
       loadBrowserProcessSpecificV8Snapshot: false,
       // Kept on: the app page and its Monaco workers are served from file://.
       grantFileProtocolExtraPrivileges: true
@@ -69,6 +74,8 @@ function createConfig(env = process.env) {
 
     mac: {
       category: 'public.app-category.developer-tools',
+      // node-pty prebuilds of the other operating system.
+      files: ['!**/node_modules/node-pty/prebuilds/win32-*/**'],
       target: [
         { target: 'dmg', arch: ['arm64', 'x64'] },
         { target: 'zip', arch: ['arm64', 'x64'] }
@@ -87,6 +94,7 @@ function createConfig(env = process.env) {
 
     win: {
       target: [{ target: 'nsis', arch: ['x64'] }],
+      files: ['!**/node_modules/node-pty/prebuilds/darwin-*/**', '!**/node_modules/node-pty/prebuilds/win32-arm64/**'],
       // Authenticode with WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD when present. Only a signed build records the
       // publisher name (WIN_PUBLISHER_NAME, the certificate subject's CN) in app-update.yml; electron-updater then
       // verifies every downloaded installer against it, and the app refuses to self-update without it.
@@ -105,12 +113,12 @@ function createConfig(env = process.env) {
         { target: 'deb', arch: ['x64'] }
       ],
       category: 'Development',
+      files: ['!**/node_modules/node-pty/prebuilds/**'],
+      executableName: 'escode-ai-ide',
       maintainer: 'EsCode AI <https://github.com/emresoyleriz/EsCodeAI>',
       synopsis: 'Local AI coding IDE'
     }
   };
 }
 
-module.exports = createConfig();
-module.exports.createConfig = createConfig;
-module.exports.hasMacSigningIdentity = hasMacSigningIdentity;
+module.exports = { createConfig, hasMacSigningIdentity, hasWindowsSigning };

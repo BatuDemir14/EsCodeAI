@@ -7,7 +7,7 @@ import { PACKAGED_CSP, packagedCspPlugin } from '../csp.mjs';
 import { assertVersion, builderFolderFor, publishArgs, ridFor } from '../scripts/publish-backend.mjs';
 
 const require = createRequire(import.meta.url);
-const { createConfig } = require('../electron-builder.config.cjs');
+const { createConfig } = require('../scripts/builderConfig.cjs');
 const { checkPackagedApp } = require('../scripts/afterPack.cjs');
 const { UPDATE_SOURCE } = require('./updater/updatePolicy.cjs');
 
@@ -74,7 +74,7 @@ describe('electron-builder configuration', () => {
   });
 
   it('contains no secret values', () => {
-    const text = fs.readFileSync(require.resolve('../electron-builder.config.cjs'), 'utf8');
+    const text = fs.readFileSync(require.resolve('../scripts/builderConfig.cjs'), 'utf8');
     expect(text).not.toMatch(/-----BEGIN|password\s*[:=]\s*['"][^'"]+['"]/i);
   });
 });
@@ -89,7 +89,7 @@ describe('packaged Content-Security-Policy', () => {
     );
     expect(directives['default-src']).toEqual(["'none'"]);
     expect(directives['script-src']).toEqual(["'self'"]);
-    expect(directives['connect-src']).toEqual(['http://127.0.0.1:*', 'http://localhost:*', 'http://[::1]:*']);
+    expect(directives['connect-src']).toEqual(['http://127.0.0.1:*', 'http://localhost:*']);
     expect(directives['object-src']).toEqual(["'none'"]);
     expect(directives['frame-src']).toEqual(["'none'"]);
     expect(directives['base-uri']).toEqual(["'none'"]);

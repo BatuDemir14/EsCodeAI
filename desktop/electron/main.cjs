@@ -26,6 +26,8 @@ const userDataDir = userDataOverride(process.env);
 if (userDataDir) {
   app.setPath('userData', userDataDir);
   app.setAppLogsPath(path.join(userDataDir, 'logs'));
+  // An isolated profile stays out of the user's login Keychain too (Chromium's macOS "Safe Storage" key).
+  if (process.platform === 'darwin') app.commandLine.appendSwitch('use-mock-keychain');
 }
 
 // A packaged app always starts its own bundled backend on a port it chooses; ESCODE_API_URL (reuse a backend a
@@ -230,6 +232,7 @@ function createMainWindow() {
     mainWindow.on('closed', () => ptyManager.disposeAll());
   }
   mainWindow.on('closed', () => (mainWindow = null));
+  watchPageForLaunchInfo(mainWindow.webContents);
 
   if (IS_PACKAGED || process.env.ESCODE_USE_DIST === '1') {
     if (fs.existsSync(DIST_INDEX)) mainWindow.loadFile(DIST_INDEX);
@@ -288,16 +291,42 @@ async function shutDownChildren() {
   await stopBackend(child);
 }
 
-/** For the packaged smoke test only: where the backend listens, its pid and whether it accepted our token. */
+/**
+ * For the packaged smoke test only (ESCODE_LAUNCH_INFO_FILE, scripts/smoke-packaged.mjs): where the backend
+ * listens, its pid, whether it proved it holds our token, whether the page loaded and any CSP violations it logged.
+ * Never the token.
+ */
+const launchInfo = {};
 function writeLaunchInfo(extra) {
   const file = process.env.ESCODE_LAUNCH_INFO_FILE;
   if (!file || !path.isAbsolute(file)) return;
-  const info = { backendUrl, backendPid: backendProcess ? backendProcess.pid : null, version: app.getVersion() };
+  Object.assign(launchInfo, extra, {
+    backendUrl,
+    backendPid: backendProcess ? backendProcess.pid : null,
+    version: app.getVersion()
+  });
   try {
-    fs.writeFileSync(file, JSON.stringify({ ...info, ...extra }), { mode: 0o600 });
+    fs.writeFileSync(file, JSON.stringify(launchInfo), { mode: 0o600 });
   } catch {
     // diagnostics only
   }
+}
+
+function watchPageForLaunchInfo(contents) {
+  if (!process.env.ESCODE_LAUNCH_INFO_FILE) return;
+  const cspViolations = [];
+  contents.on('console-message', (_event, _level, message) => {
+    if (/Content Security Policy/i.test(String(message))) {
+      cspViolations.push(String(message).slice(0, 300));
+      writeLaunchInfo({ cspViolations });
+    }
+  });
+  contents.on('did-finish-load', () =>
+    writeLaunchInfo({ pageLoaded: contents.getURL().startsWith('file:'), cspViolations })
+  );
+  contents.on('did-fail-load', (_e, code, description) =>
+    writeLaunchInfo({ pageLoaded: false, loadError: `${code} ${description}` })
+  );
 }
 
 app.whenReady().then(async () => {

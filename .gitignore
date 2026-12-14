@@ -21,3 +21,7 @@ desktop/dist/
 
 # Agent benchmark output (dotnet run --project backend/EsCode.Benchmarks)
 benchmark-results/
+
+# Packaging output (desktop/scripts/publish-backend.mjs, electron-builder)
+desktop/build/
+desktop/release/

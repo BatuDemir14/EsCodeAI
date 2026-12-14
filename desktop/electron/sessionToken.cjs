@@ -25,10 +25,27 @@ function backendEnv(env, token) {
 }
 
 /**
+ * Two file-URL paths name the same file: percent-encoding is compared decoded (Chromium and Node encode non-ASCII
+ * folder names differently), and on Windows without regard to case (`file:///C:/...` from Chromium against a
+ * `c:\\...` that came from how the app was started).
+ */
+function sameFilePath(a, b, platform) {
+  let left;
+  let right;
+  try {
+    left = decodeURIComponent(a);
+    right = decodeURIComponent(b);
+  } catch {
+    return false;
+  }
+  return platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+/**
  * Only the app's own page may read the token: the packaged index.html, or the Vite dev server when the app is
  * not packaged. A window that was navigated anywhere else gets nothing.
  */
-function isTrustedRendererUrl(rawUrl, { distIndexPath, devServerOrigins, isPackaged }) {
+function isTrustedRendererUrl(rawUrl, { distIndexPath, devServerOrigins, isPackaged, platform = process.platform }) {
   let url;
   try {
     url = new URL(rawUrl);
@@ -36,7 +53,7 @@ function isTrustedRendererUrl(rawUrl, { distIndexPath, devServerOrigins, isPacka
     return false;
   }
   if (url.protocol === 'file:') {
-    return url.pathname === pathToFileURL(distIndexPath).pathname;
+    return sameFilePath(url.pathname, pathToFileURL(distIndexPath).pathname, platform);
   }
   return !isPackaged && devServerOrigins.includes(url.origin);
 }

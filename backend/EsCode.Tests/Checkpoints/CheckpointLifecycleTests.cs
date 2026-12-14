@@ -112,9 +112,12 @@ public sealed class CheckpointLifecycleTests : IDisposable
         _output.WriteLine($"CHECKPOINT-TIMING files={files} first={first.ElapsedMilliseconds}ms incremental={next.ElapsedMilliseconds}ms unchanged={unchanged.ElapsedMilliseconds}ms");
         Assert.Equal(files, initial.FileCount);
         Assert.Equal(files, incremental.FileCount);
-        // Generous bounds (CI machines are slow); the measured numbers are in the test output.
-        Assert.True(first.Elapsed < TimeSpan.FromSeconds(60), $"first snapshot took {first.Elapsed}");
-        Assert.True(next.Elapsed < TimeSpan.FromSeconds(20), $"incremental snapshot took {next.Elapsed}");
+        // The first snapshot hashes every file once; on the Windows CI runner it took about 70 s for these freshly
+        // written files (about 3 s on macOS), so its bound only proves it finishes within SnapshotGitTimeout.
+        // What every later turn pays is the incremental snapshot, which is held to a tight bound.
+        Assert.True(first.Elapsed < TimeSpan.FromMinutes(4), $"first snapshot took {first.Elapsed}");
+        Assert.True(next.Elapsed < TimeSpan.FromSeconds(10), $"incremental snapshot took {next.Elapsed}");
+        Assert.True(unchanged.Elapsed < TimeSpan.FromSeconds(10), $"unchanged snapshot took {unchanged.Elapsed}");
     }
 
     [Fact]

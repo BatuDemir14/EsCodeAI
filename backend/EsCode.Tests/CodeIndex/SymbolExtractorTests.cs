@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using EsCode.Infrastructure.CodeIndex.Extraction;
+using Xunit.Abstractions;
 
 namespace EsCode.Tests.CodeIndex;
 
@@ -7,8 +8,10 @@ namespace EsCode.Tests.CodeIndex;
 /// Expected symbols and edges for a small sample of each supported language. These run the real tree-sitter
 /// grammars, so they also prove the native libraries load on the platform the tests run on.
 /// </summary>
-public sealed class SymbolExtractorTests
+public sealed class SymbolExtractorTests(ITestOutputHelper output)
 {
+    private readonly ITestOutputHelper _output = output;
+
     private static string[] Symbols(FileExtraction x) =>
         x.Symbols.Select(s => $"{s.Kind} {(s.Container is null ? "" : s.Container + ".")}{s.Name} {s.StartLine}-{s.EndLine}").ToArray();
 
@@ -300,8 +303,9 @@ public sealed class SymbolExtractorTests
     }
 
     /// <summary>
-    /// A file at the size limit made of nothing but opening brackets: parsing and walking must finish and
-    /// must not overflow the stack. The time is printed; the bound is deliberately generous for slow CI machines.
+    /// Hostile input made of nothing but opening brackets: parsing and walking must finish and must not overflow
+    /// the stack. At the scanner's 1 MB limit the file goes to the regex fallback; at the tree-sitter limit it
+    /// goes through tree-sitter. The bound is deliberately generous for slow, busy CI machines.
     /// </summary>
     [Theory]
     [InlineData("a.cs", "((((((((")]
@@ -309,18 +313,33 @@ public sealed class SymbolExtractorTests
     [InlineData("a.py", "((((([[[[")]
     [InlineData("a.js", "a?b:c?")]
     [InlineData("b.cs", "class A { void M() { if (x) { ")]
-    public void HostileOneMegabyteFile_FinishesAndStaysBounded(string path, string unit)
+    public void HostileFile_FinishesAndStaysBounded_AtBothSizeLimits(string path, string unit)
     {
-        var source = string.Concat(Enumerable.Repeat(unit, 1_000_000 / unit.Length));
         var registry = SymbolExtractorRegistry.CreateDefault();
+        foreach (var length in new[] { SymbolExtractorRegistry.MaxTreeSitterChars, 1_000_000 })
+        {
+            var source = string.Concat(Enumerable.Repeat(unit, length / unit.Length));
 
-        var watch = Stopwatch.StartNew();
-        var result = registry.Extract(path, source);
-        watch.Stop();
+            var watch = Stopwatch.StartNew();
+            var result = registry.Extract(path, source);
+            watch.Stop();
 
-        Assert.True(result.Symbols.Count <= ExtractionSink.MaxSymbols);
-        Assert.True(result.Edges.Count <= ExtractionSink.MaxEdges);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), $"{path} took {watch.Elapsed}");
+            _output.WriteLine($"HOSTILE {path} {source.Length} chars: {watch.ElapsedMilliseconds} ms");
+            Assert.True(result.Symbols.Count <= ExtractionSink.MaxSymbols);
+            Assert.True(result.Edges.Count <= ExtractionSink.MaxEdges);
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"{path} ({source.Length} chars) took {watch.Elapsed}");
+        }
+    }
+
+    [Fact]
+    public void FileAboveTheTreeSitterLimit_IsStillIndexed_WithTheRegexFallback()
+    {
+        var registry = SymbolExtractorRegistry.CreateDefault();
+        var padding = new string(' ', SymbolExtractorRegistry.MaxTreeSitterChars);
+        var result = registry.Extract("big.cs", "public class Generated\n{\n}\n" + padding);
+
+        Assert.Contains(result.Symbols, s => s.Name == "Generated");
+        Assert.Null(registry.LastGrammarFailure);
     }
 
     [Fact]

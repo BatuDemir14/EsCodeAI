@@ -20,6 +20,13 @@ internal sealed class SymbolExtractorRegistry
         }
     }
 
+    /// <summary>
+    /// Largest text handed to tree-sitter. The binding offers no parse timeout and pathological input (deeply
+    /// nested brackets) can take many seconds per megabyte, so bigger files (rare, usually generated) are
+    /// extracted with the regex fallback instead.
+    /// </summary>
+    public const int MaxTreeSitterChars = 256 * 1024;
+
     /// <summary>The message of the last grammar load failure, or null when every grammar loaded.</summary>
     public string? LastGrammarFailure { get; private set; }
 
@@ -40,6 +47,11 @@ internal sealed class SymbolExtractorRegistry
         if (!_byExtension.TryGetValue(Path.GetExtension(relativePath), out var extractor))
         {
             return FileExtraction.FileOnly("other");
+        }
+
+        if (text.Length > MaxTreeSitterChars && extractor is TreeSitterSymbolExtractor)
+        {
+            return new RegexSymbolExtractor(extractor.Language).Extract(relativePath, text);
         }
 
         try

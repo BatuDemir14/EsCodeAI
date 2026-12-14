@@ -32,7 +32,7 @@ public sealed class WorkspacesApiTests : IClassFixture<EsCodeApiFactory>, IDispo
     {
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {body}");
-        return JsonDocument.Parse(body).RootElement.Clone();
+        return JsonElement.Parse(body);
     }
 
     private async Task<(string Id, string ApiRootId, string MobilRootId)> CreateTwoRootWorkspaceAsync()

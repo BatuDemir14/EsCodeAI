@@ -1,6 +1,7 @@
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Agent;
+using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Domain.Entities;
 
 namespace EsCode.Tests.Agent;
@@ -110,15 +111,16 @@ public sealed class ConversationHistoryBuilderTests : IDisposable
 
         var messages = await _builder.BuildAsync(session, _host.Workspace, "SYSTEM", string.Empty, string.Empty, 20000, false, systemPromptStableLength: 3);
 
-        Assert.Equal(new[] { "system", "system", "user", "assistant", "user" }, messages.Select(m => m.Role).ToArray());
-        Assert.StartsWith("[Summary of the earlier conversation. It replaces 2 older message(s)", messages[1].Content);
-        Assert.EndsWith("## User goal\n- ship it", messages[1].Content);
-        Assert.Equal("recent question", messages[2].Content);
-        Assert.Equal("LATEST PROMPT", messages[4].Content);
+        Assert.Equal(new[] { "system", "user", "assistant", "user", "assistant", "user" }, messages.Select(m => m.Role).ToArray());
+        Assert.StartsWith("[Summary of the earlier part of this conversation. It replaces 2 older message(s)", messages[1].Content);
+        Assert.EndsWith("<conversation_summary>\n## User goal\n- ship it\n</conversation_summary>", messages[1].Content);
+        Assert.Equal(PriorMessageFormatter.SummaryAcknowledgement, messages[2].Content);
+        Assert.Equal("recent question", messages[3].Content);
+        Assert.Equal("LATEST PROMPT", messages[5].Content);
         Assert.DoesNotContain(messages, m => m.Content.Contains("old question") || m.Content.Contains("old answer"));
         // Cache layout is unchanged: stable system prefix, and the last prior message closes the history prefix.
         Assert.Equal(3, messages[0].CacheablePrefixLength);
-        Assert.True(messages[3].CacheBreakpoint);
+        Assert.True(messages[4].CacheBreakpoint);
         Assert.False(messages[1].CacheBreakpoint);
     }
 
@@ -134,7 +136,7 @@ public sealed class ConversationHistoryBuilderTests : IDisposable
 
         Assert.Single(messages, m => m.Content.Contains("SECOND SUMMARY"));
         Assert.DoesNotContain(messages, m => m.Content.Contains("FIRST SUMMARY"));
-        Assert.Equal(new[] { "system", "system", "user", "assistant", "user" }, messages.Select(m => m.Role).ToArray());
+        Assert.Equal(new[] { "system", "user", "assistant", "user", "assistant", "user" }, messages.Select(m => m.Role).ToArray());
     }
 
     [Fact]
@@ -148,7 +150,7 @@ public sealed class ConversationHistoryBuilderTests : IDisposable
 
         var messages = await _builder.BuildAsync(session, _host.Workspace, "SYSTEM", string.Empty, string.Empty, 10, false);
 
-        Assert.Contains(messages, m => m.Role == "system" && m.Content.Contains("SUMMARY MUST SURVIVE"));
+        Assert.Contains(messages, m => m.Role == "user" && m.Content.Contains("SUMMARY MUST SURVIVE"));
         Assert.Equal("LATEST PROMPT MUST SURVIVE", messages[^1].Content);
     }
 
@@ -196,7 +198,8 @@ public sealed class ConversationHistoryBuilderTests : IDisposable
         var messages = new List<LlmChatMessage>
         {
             new("system", "SYSTEM"),
-            new("system", "[Summary of the earlier conversation. It replaces 8 older message(s)] " + new string('s', 2000)),
+            new("user", PriorMessageFormatter.FormatSummary(new ChatMessage { Content = new string('s', 2000), CompactedMessageCount = 8 })),
+            new("assistant", PriorMessageFormatter.SummaryAcknowledgement),
             new("user", "old question " + new string('a', 6000)),
             new("assistant", "old answer " + new string('b', 6000)),
             new("user", "CURRENT PROMPT")
@@ -220,6 +223,10 @@ public sealed class ConversationHistoryBuilderTests : IDisposable
         var resultIds = messages.Where(m => m.Role == "tool").Select(m => m.ToolCallId!).ToList();
         Assert.Equal(12, callIds.Count);
         Assert.Equal(callIds, resultIds); // every call still has its result, in the same order
+        // The summary is only ever dropped together with the fixed reply that follows it.
+        Assert.Equal(
+            messages.Any(m => PriorMessageFormatter.IsSummaryText(m.Content)),
+            messages.Any(m => m.Content == PriorMessageFormatter.SummaryAcknowledgement));
         for (int i = 0; i < messages.Count; i++)
         {
             if (messages[i].Role != "tool") continue;

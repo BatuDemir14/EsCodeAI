@@ -47,14 +47,18 @@ public sealed class ChatCompactionTurnTests : IDisposable
                 Assert.Equal("compaction_start", events[events.FindIndex(e => e.Type == "compaction") - 1].Type);
 
                 var sent = _llm.TurnRequests[^1].Messages;
+                // system prompt, then the summary (as user-role data plus the fixed reply), then the last six messages and the new one.
                 Assert.Equal("system", sent[0].Role);
+                Assert.Single(sent, m => m.Role == "system");
                 Assert.True(IsSummaryMessage(sent[1]));
+                Assert.Equal(PriorMessageFormatter.SummaryAcknowledgement, sent[2].Content);
                 Assert.Equal(
                     new[] { "user", "assistant", "user", "assistant", "user", "assistant", "user" },
-                    sent.Skip(2).Select(m => m.Role).ToArray());
+                    sent.Skip(3).Select(m => m.Role).ToArray());
+                AssertRolesAlternate(sent);
                 Assert.Contains($"question-{turn} ", sent[^1].Content);
                 Assert.Contains($"question-{turn - 1} ", sent[^3].Content);
-                Assert.DoesNotContain(sent.Skip(2), m => m.Content.Contains("question-1 ", StringComparison.Ordinal));
+                Assert.DoesNotContain(sent.Skip(3), m => m.Content.Contains("question-1 ", StringComparison.Ordinal));
             }
         }
 
@@ -101,6 +105,10 @@ public sealed class ChatCompactionTurnTests : IDisposable
         Assert.True(IsSummaryMessage(summaryMessage));
         Assert.Contains("src/orders/OrderService.cs", summaryMessage.Content);
         Assert.Contains("src/orders/OrderRepository.cs", summaryMessage.Content);
+        // The paths are rendered by code from the stored diffs, outside the model-written block.
+        Assert.DoesNotContain("src/orders", compaction.Summary.Content);
+        Assert.True(summaryMessage.Content.IndexOf("</conversation_summary>", StringComparison.Ordinal)
+            < summaryMessage.Content.IndexOf("src/orders/OrderService.cs", StringComparison.Ordinal));
         Assert.Contains("## User goal", summaryMessage.Content);
         Assert.DoesNotContain(_llm.TurnRequests.Single().Messages, m => m.Content.Contains("marker-3 ", StringComparison.Ordinal));
     }

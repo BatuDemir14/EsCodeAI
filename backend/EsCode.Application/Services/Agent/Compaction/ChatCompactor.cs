@@ -205,15 +205,12 @@ public sealed class ChatCompactor : IChatCompactor
     {
         var range = plan.Range;
         var files = CollectFiles(range);
-        var content = files.Count == 0
-            ? summary.Text
-            : $"{summary.Text}\n\n[Files changed in the summarised part, from the stored diffs: {string.Join(", ", files)}]";
 
         var message = new ChatMessage
         {
             SessionId = plan.Session.Id,
             Role = ChatMessage.SummaryRole,
-            Content = content,
+            Content = summary.Text,
             ModeId = range.Messages[^1].ModeId,
             ModelId = modelId,
             PromptTokens = summary.PromptTokens,

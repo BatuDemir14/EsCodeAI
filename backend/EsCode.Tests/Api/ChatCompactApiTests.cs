@@ -41,7 +41,7 @@ public sealed class ChatCompactApiTests : IClassFixture<EsCodeApiFactory>
         Assert.Equal(14, result.GetProperty("compactedMessageIds").GetArrayLength());
         Assert.Equal("summary", result.GetProperty("summary").GetProperty("role").GetString());
         Assert.Equal(14, result.GetProperty("summary").GetProperty("compactedMessageCount").GetInt32());
-        Assert.Contains("src/api/Orders.cs", result.GetProperty("summary").GetProperty("content").GetString());
+        Assert.Equal("src/api/Orders.cs", result.GetProperty("summary").GetProperty("compactedFiles")[0].GetString());
         Assert.Single(_llm.SummaryRequests);
 
         // What the chat panel loads afterwards: every original message is still there, the first 14 flagged.

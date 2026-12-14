@@ -63,5 +63,18 @@ public static class CompactionTestSupport
     }
 
     public static bool IsSummaryMessage(LlmChatMessage message) =>
-        message.Role == "system" && message.Content.StartsWith("[Summary of the earlier conversation", StringComparison.Ordinal);
+        message.Role == "user" && message.Content.Contains("<conversation_summary>", StringComparison.Ordinal);
+
+    /// <summary>System messages first, then strictly alternating user/assistant turns that end with the user.</summary>
+    public static void AssertRolesAlternate(IReadOnlyList<LlmChatMessage> messages)
+    {
+        var conversation = messages.SkipWhile(m => m.Role == "system").ToList();
+        Assert.DoesNotContain(conversation, m => m.Role == "system");
+        Assert.Equal("user", conversation[0].Role);
+        Assert.Equal("user", conversation[^1].Role);
+        for (int i = 1; i < conversation.Count; i++)
+        {
+            Assert.NotEqual(conversation[i - 1].Role, conversation[i].Role);
+        }
+    }
 }

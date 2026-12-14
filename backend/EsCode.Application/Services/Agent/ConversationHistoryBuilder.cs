@@ -58,8 +58,13 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
 
         if (summaryText is not null)
         {
-            // Its text only changes when a new summary is made, so the cached history prefix stays valid between compactions.
-            list.Add(new LlmChatMessage("system", summaryText));
+            // Never a system message: the summary is model-written from conversation content. Its text only
+            // changes when a new summary is made, so the cached history prefix stays valid between compactions.
+            list.Add(new LlmChatMessage("user", summaryText));
+            if (selectedHistory.Count == 0 || selectedHistory[0].Role != "assistant")
+            {
+                list.Add(new LlmChatMessage("assistant", PriorMessageFormatter.SummaryAcknowledgement));
+            }
         }
 
         if (omittedCount > 0)
@@ -257,9 +262,16 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
                 }
             }
             if (removeIdx < 0) break;
-            currentTokens -= 6 + _contextEngine.EstimateTokens(messages[removeIdx].Content);
-            messages.RemoveAt(removeIdx);
-            protectedPrefixCount = Math.Max(1, protectedPrefixCount - 1);
+            // A summary leaves together with the fixed reply that follows it, so roles keep alternating.
+            int removeCount = PriorMessageFormatter.IsSummaryText(messages[removeIdx].Content)
+                && removeIdx + 1 < messages.Count - 1
+                && messages[removeIdx + 1].Content == PriorMessageFormatter.SummaryAcknowledgement ? 2 : 1;
+            for (int n = 0; n < removeCount; n++)
+            {
+                currentTokens -= 6 + _contextEngine.EstimateTokens(messages[removeIdx].Content);
+                messages.RemoveAt(removeIdx);
+                protectedPrefixCount = Math.Max(1, protectedPrefixCount - 1);
+            }
         }
 
         currentTokens = EstimateMessagesTokens(messages);

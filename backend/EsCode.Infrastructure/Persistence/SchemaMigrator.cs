@@ -97,7 +97,10 @@ public sealed class SchemaMigrator
             );
             CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints(session_id, created_at);
             CREATE INDEX IF NOT EXISTS idx_checkpoints_created ON checkpoints(created_at);
-        """)
+        """),
+
+        // 4: MCP client: workspace server approvals; stored servers move to command + args array
+        new(McpSchemaMigration.Sql, McpSchemaMigration.MigrateData)
     ];
 
     public static int LatestVersion => Migrations.Length;

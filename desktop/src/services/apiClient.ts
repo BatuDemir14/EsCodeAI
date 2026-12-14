@@ -3,6 +3,7 @@ import { chatApi } from './chatApi';
 import { customizeApi } from './customizeApi';
 import { diffsApi } from './diffsApi';
 import { gitApi } from './gitApi';
+import { mcpApi } from './mcpApi';
 import { modesApi } from './modesApi';
 import { providersApi } from './providersApi';
 import { settingsApi } from './settingsApi';
@@ -20,7 +21,8 @@ export const apiClient = {
   ...gitApi,
   ...terminalApi,
   ...customizeApi,
-  ...agentsApi
+  ...agentsApi,
+  ...mcpApi
 };
 
 export type ApiClient = typeof apiClient;

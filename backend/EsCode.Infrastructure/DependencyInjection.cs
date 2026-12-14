@@ -12,6 +12,7 @@ using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
 using EsCode.Infrastructure.LanguageServers;
 using EsCode.Infrastructure.Llm;
+using EsCode.Infrastructure.Mcp;
 using EsCode.Infrastructure.Persistence;
 using EsCode.Infrastructure.Security;
 using EsCode.Infrastructure.Terminal;
@@ -105,6 +106,15 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, CodeGraphTool>();
         services.AddSingleton<IToolHandler, UpdateTodosTool>();
         services.AddSingleton<IToolHandler, GetDiagnosticsTool>();
+
+        // MCP client (issue #15): servers' tools join the broker as mcp__<server>__<tool>
+        services.AddSingleton(new McpRuntimeOptions());
+        services.AddSingleton<IMcpTransportFactory, McpTransportFactory>();
+        services.AddSingleton<McpUserServerStore>();
+        services.AddSingleton<IMcpServerConfigService>(sp => sp.GetRequiredService<McpUserServerStore>());
+        services.AddSingleton<McpWorkspaceApprovalRepository>();
+        services.AddSingleton<McpApprovalGate>();
+        services.AddSingleton<IMcpClientManager, McpClientManager>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
         // Agent turn pipeline (collaborators of AgentOrchestrator)

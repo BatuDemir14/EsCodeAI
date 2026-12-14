@@ -16,6 +16,7 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EsCode.Benchmarks", "EsCode.Benchmarks\EsCode.Benchmarks.csproj", "{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EsCode.Tests.FakeLanguageServer", "EsCode.Tests.FakeLanguageServer\EsCode.Tests.FakeLanguageServer.csproj", "{5C4EA5F2-4DF9-44A9-B406-3AA1459F407B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EsCode.Tests.McpFakeServer", "EsCode.Tests.McpFakeServer\EsCode.Tests.McpFakeServer.csproj", "{CD790C76-4B89-4094-A40F-AA31F868D46C}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -111,6 +112,18 @@ Global
 		{5C4EA5F2-4DF9-44A9-B406-3AA1459F407B}.Release|x64.Build.0 = Release|Any CPU
 		{5C4EA5F2-4DF9-44A9-B406-3AA1459F407B}.Release|x86.ActiveCfg = Release|Any CPU
 		{5C4EA5F2-4DF9-44A9-B406-3AA1459F407B}.Release|x86.Build.0 = Release|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Debug|x64.Build.0 = Debug|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Debug|x86.Build.0 = Debug|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Release|x64.ActiveCfg = Release|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Release|x64.Build.0 = Release|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Release|x86.ActiveCfg = Release|Any CPU
+		{CD790C76-4B89-4094-A40F-AA31F868D46C}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

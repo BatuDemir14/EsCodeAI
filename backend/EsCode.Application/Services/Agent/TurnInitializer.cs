@@ -251,7 +251,7 @@ public sealed class TurnInitializer
 
         var modelProfile = ModelCapabilityService.ResolveProfile(state.Provider, state.ModelId);
         state.PermittedTools = modelProfile.SupportsTools
-            ? _toolBroker.GetPermittedTools(state.Mode, state.Settings).ToList()
+            ? _toolBroker.GetPermittedTools(state.Mode, state.Settings, state.OpenWorkspace).ToList()
             : new List<LlmToolDefinition>();
         state.LlmClient = _llmClientFactory.CreateClient(state.Provider.Kind);
 

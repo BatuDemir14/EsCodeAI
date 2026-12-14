@@ -2,7 +2,7 @@ namespace EsCode.Application.Services.Guards;
 
 /// <summary>
 /// Where the stdin of the command being judged comes from, when that is visible: a here-document or here-string,
-/// <c>&lt; file</c> (read when inside the workspace), or a pipe from <c>echo</c>/<c>printf</c>/<c>Write-Output</c> or
+/// <c>&lt; file</c> (read when inside the workspace), or a pipe from <c>echo</c>/<c>Write-Output</c> of plain words (no escapes) or
 /// <c>cat file</c>. Anything else piped in is invisible.
 /// </summary>
 internal static class StdinSource
@@ -12,7 +12,7 @@ internal static class StdinSource
     /// <param name="Present">False when nothing is fed on stdin (an interactive program).</param>
     public readonly record struct Input(string? Text, bool Visible, bool Present);
 
-    private static readonly HashSet<string> Echoes = new(StringComparer.OrdinalIgnoreCase) { "echo", "printf", "write-output", "write" };
+    private static readonly HashSet<string> Echoes = new(StringComparer.OrdinalIgnoreCase) { "echo", "write-output", "write" };
     private static readonly HashSet<string> Readers = new(StringComparer.OrdinalIgnoreCase) { "cat", "type", "get-content", "gc" };
 
     public static Input Resolve(WalkState state)
@@ -25,7 +25,8 @@ internal static class StdinSource
 
         var program = DestructiveCommandClassifier.ProgramName(source.Words[0]);
         var args = source.Words.Skip(1).Where(w => !(w.Text.StartsWith('-') && w.Text.Length <= 3)).ToList();
-        if (Echoes.Contains(program) && args.All(a => !a.HasExpansion))
+        // echo/Write-Output of plain words only: escape decoding (echo -e, printf, `n) could produce text that is not visible here.
+        if (Echoes.Contains(program) && source.Words.Skip(1).All(a => !a.HasExpansion && !a.Text.StartsWith('-') && !a.Text.Contains('\\') && !a.Text.Contains('`')))
         {
             return new Input(string.Join(' ', args.Select(a => a.Text)), true, true);
         }

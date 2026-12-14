@@ -40,7 +40,7 @@ public static class ProtectedPaths
 
         if (LockFileNames.Contains(name) || name.EndsWith(".lockfile", StringComparison.Ordinal)) return LockFileRule;
         if (name.StartsWith(".env", StringComparison.Ordinal)) return EnvFileRule;
-        if (name.StartsWith("directory.build.", StringComparison.Ordinal) || name == "directory.packages.props" ||
+        if (name.StartsWith("directory.build.", StringComparison.Ordinal) || name.StartsWith("directory.solution.", StringComparison.Ordinal) || name == "directory.packages.props" ||
             name.EndsWith(".props", StringComparison.Ordinal) || name.EndsWith(".targets", StringComparison.Ordinal))
         {
             return BuildConfigRule;

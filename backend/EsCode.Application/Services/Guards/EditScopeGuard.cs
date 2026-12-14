@@ -6,20 +6,16 @@ namespace EsCode.Application.Services.Guards;
 /// The scope guard of agent edits (issue #52): decides whether a change to a file touches protected content and
 /// must be approved by the user before it is written. Protected:
 /// <list type="bullet">
-/// <item>identity/version fields of project manifests (<c>package.json</c>, <c>composer.json</c>, MSBuild project files,
-/// <c>pyproject.toml</c>, <c>Cargo.toml</c>, <c>go.mod</c>, <c>setup.cfg</c>);</item>
-/// <item>removing a dependency or a script from those manifests;</item>
+/// <item>any change to an existing project manifest that is not PROVABLY additive (see <see cref="ManifestRules"/>);</item>
 /// <item>any change to <c>.github/workflows/**</c>, lock files and <c>.env*</c> (also when the file is new);</item>
 /// <item>large deletions: more than <see cref="EditGuardThresholds.MaxRemovedLines"/> removed lines, more than
 /// <see cref="EditGuardThresholds.MaxRemovedPercent"/> percent of the file, or emptying a file.</item>
 /// </list>
-/// A manifest that cannot be parsed (before or after the change) is protected: the guard never fails open.
+/// Paths are matched in their <see cref="GuardPath"/> form; anything doubtful is protected: the guard never fails open.
 /// </summary>
 public static class EditScopeGuard
 {
-    public const string IdentityRule = "manifest-identity";
-    public const string RemovalRule = "manifest-removal";
-    public const string UnparsableRule = "manifest-unparsable";
+    public const string ManifestRule = ManifestRules.ManifestRule;
     public const string LargeDeletionRule = "large-deletion";
 
     /// <summary>The rules the change triggers; empty when it may be applied without asking.</summary>

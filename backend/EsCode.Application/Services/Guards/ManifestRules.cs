@@ -3,68 +3,45 @@ using EsCode.Application.Models;
 namespace EsCode.Application.Services.Guards;
 
 /// <summary>
-/// The manifest part of <see cref="EditScopeGuard"/>: picks a reader by file name, reads both versions and reports
-/// changed identity fields and removed dependencies/scripts. Unparsable → protected.
+/// Project manifests (issue #52): ANY change to an existing manifest is asked about, except one that
+/// <see cref="AdditiveManifestChange"/> PROVES purely additive (a new dependency/script in <c>package.json</c>, a bumped
+/// dependency version, a new plain <c>PackageReference</c> in a project file). Manifests: <c>package.json</c>,
+/// <c>composer.json</c>, <c>pyproject.toml</c>, <c>Cargo.toml</c>, <c>go.mod</c>, <c>setup.cfg</c>, <c>setup.py</c>, <c>Gemfile</c>,
+/// <c>Pipfile</c>, <c>requirements*.txt</c>, <c>pom.xml</c>, <c>build.gradle(.kts)</c>, <c>*.csproj</c>/<c>*.fsproj</c>/<c>*.vbproj</c>
+/// (shared MSBuild files and lock files are covered by <see cref="ProtectedPaths"/>).
 /// </summary>
 internal static class ManifestRules
 {
-    /// <summary>The reader for a manifest file name, or null when the file is not a manifest.</summary>
-    public static Func<string, ManifestSnapshot?>? ReaderFor(string relativePath)
+    public const string ManifestRule = "manifest-change";
+
+    private static readonly HashSet<string> Names = new(StringComparer.Ordinal)
     {
-        var lower = GuardPath.Normalize(relativePath).FileName;
-        return lower switch
-        {
-            "package.json" => JsonManifestReader.ReadPackageJson,
-            "composer.json" => JsonManifestReader.ReadComposerJson,
-            "pyproject.toml" => LineManifestReaders.ReadPyProject,
-            "cargo.toml" => LineManifestReaders.ReadCargo,
-            "go.mod" => LineManifestReaders.ReadGoMod,
-            "setup.cfg" => LineManifestReaders.ReadSetupCfg,
-            _ when lower.EndsWith(".csproj", StringComparison.Ordinal) || lower.EndsWith(".fsproj", StringComparison.Ordinal) ||
-                   lower.EndsWith(".vbproj", StringComparison.Ordinal) || lower.EndsWith(".props", StringComparison.Ordinal) ||
-                   lower.EndsWith(".targets", StringComparison.Ordinal) => MsBuildManifestReader.Read,
-            _ => null
-        };
-    }
+        "package.json", "composer.json", "pyproject.toml", "cargo.toml", "go.mod", "go.work", "setup.cfg", "setup.py", "gemfile",
+        "pipfile", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "package.swift", "deno.json", "deno.jsonc"
+    };
+
+    public static bool IsManifest(string fileName) =>
+        Names.Contains(fileName) ||
+        (fileName.StartsWith("requirements", StringComparison.Ordinal) && fileName.EndsWith(".txt", StringComparison.Ordinal)) ||
+        fileName.EndsWith(".csproj", StringComparison.Ordinal) || fileName.EndsWith(".fsproj", StringComparison.Ordinal) ||
+        fileName.EndsWith(".vbproj", StringComparison.Ordinal);
 
     public static IEnumerable<GuardRuleHit> Compare(string relativePath, string original, string proposed)
     {
-        var reader = ReaderFor(relativePath);
-        if (reader is null) yield break;
-        var name = relativePath.Replace('\\', '/').Split('/')[^1];
+        var name = GuardPath.Normalize(relativePath).FileName;
+        if (!IsManifest(name) || string.Equals(original, proposed, StringComparison.Ordinal)) yield break;
 
-        var before = reader(original);
-        var after = reader(proposed);
-        if (before is null || after is null)
+        bool additive = name switch
         {
-            var which = before is null && after is null ? "önceki ve yeni içerik" : before is null ? "önceki içerik" : "yeni içerik";
-            yield return new GuardRuleHit(
-                EditScopeGuard.UnparsableRule,
-                "Yapılandırma dosyası çözümlenemedi; güvenlik için korumalı sayıldı",
-                [$"{name}: {which} çözümlenemedi"]);
-            yield break;
-        }
+            "package.json" => AdditiveManifestChange.IsAdditivePackageJson(original, proposed),
+            _ when name.EndsWith("proj", StringComparison.Ordinal) => AdditiveManifestChange.IsAdditiveProjectFile(original, proposed),
+            _ => false
+        };
+        if (additive) yield break;
 
-        var changed = before.Identity.Keys.Union(after.Identity.Keys)
-            .Where(k => !string.Equals(Value(before, k), Value(after, k), StringComparison.Ordinal))
-            .Select(k => $"{name} {k}: {Value(before, k) ?? "(yok)"} → {Value(after, k) ?? "(silindi)"}")
-            .ToList();
-        if (changed.Count > 0)
-        {
-            yield return new GuardRuleHit(EditScopeGuard.IdentityRule, "Proje kimliği veya sürüm alanı değişiyor", changed);
-        }
-
-        var removed = before.Entries.Where(e => !after.Entries.Contains(e))
-            .Concat(after.Entries.Where(e => e.Contains(" Remove=", StringComparison.Ordinal) && !before.Entries.Contains(e)))
-            .OrderBy(e => e, StringComparer.Ordinal)
-            .Select(e => $"{name} {e} siliniyor")
-            .ToList();
-        if (removed.Count > 0)
-        {
-            yield return new GuardRuleHit(EditScopeGuard.RemovalRule, "Bağımlılık veya betik siliniyor", removed);
-        }
+        yield return new GuardRuleHit(
+            ManifestRule,
+            "Proje yapılandırma/bağımlılık dosyası değişiyor (yalnızca ekleme olduğu kanıtlanamadı)",
+            [$"{name}: kimlik/sürüm alanları, bağımlılık veya betik silme, koşullar ya da başka bir yapılandırma değişebilir"]);
     }
-
-    private static string? Value(ManifestSnapshot snapshot, string key) =>
-        snapshot.Identity.TryGetValue(key, out var value) ? value : null;
 }

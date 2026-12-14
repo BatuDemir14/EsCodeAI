@@ -775,7 +775,10 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
         Assert.False(approvalSvc.RequiresApproval("npm install --no-audit", allowlistSettings));
 
         var autoAllSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "auto_all" };
-        Assert.False(approvalSvc.RequiresApproval("npm install", autoAllSettings));
+        // Issue #52: auto_all no longer skips commands that are not provably safe; the exact entry points stay free.
+        Assert.True(approvalSvc.RequiresApproval("npm install", autoAllSettings));
+        Assert.False(approvalSvc.RequiresApproval("npm test", autoAllSettings));
+        Assert.True(approvalSvc.RequiresApproval("rm -rf src", autoAllSettings));
 
         // 2. Live interactive approval flow via RunTerminalTool: Reject blocks, ApproveAndAllowAlways runs & updates settings!
         await settingsSvc.SaveSettingsAsync(askSettings);

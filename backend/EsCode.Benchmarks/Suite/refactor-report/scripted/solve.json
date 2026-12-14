@@ -1,13 +1,109 @@
 {
   "name": "solve",
-  "expect": ["success"],
+  "expect": [
+    "success"
+  ],
   "steps": [
-    { "toolCalls": [
-      { "tool": "read_file", "args": { "path": "report.js" } },
-      { "tool": "read_file", "args": { "path": "report.test.js" } }
-    ] },
-    { "toolCalls": [ { "tool": "write_file", "args": { "path": "report.js", "content": { "$file": "files/report.js" } } } ] },
-    { "toolCalls": [ { "tool": "run_terminal", "args": { "command": "node report.test.js" } } ] },
-    { "text": "Split buildReport into parseRows, summarize and formatReport; the existing tests still pass." }
+    {
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "report.js"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "report.test.js"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "report.js",
+            "target": "\nmodule.exports = { buildReport };\n",
+            "replacement": "\nfunction buildReport(csvText) {\n  const { rows, skipped } = parseRows(csvText);\n  return formatReport(summarize(rows), skipped);\n}\n\nmodule.exports = { buildReport, parseRows, summarize, formatReport };\n"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "report.js",
+            "target": "  if (skipped > 0) {\n    out = out + 'skipped lines: ' + skipped + '\\n';\n",
+            "replacement": "  if (skipped > 0) {\n    out += `skipped lines: ${skipped}\\n`;\n"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "report.js",
+            "target": "  }\n  out = out + 'TOTAL: ' + grand.toFixed(2) + '\\n';\n",
+            "replacement": "  }\n  const categories = [...byCategory.values()].sort(\n    (a, b) => b.total - a.total || (a.category < b.category ? -1 : a.category > b.category ? 1 : 0),\n  );\n  return { categories, total };\n}\n\nfunction formatReport(summary, skipped = 0) {\n  let out = '';\n  for (const entry of summary.categories) {\n    out += `${entry.category}: ${entry.total.toFixed(2)} (${entry.count})\\n`;\n  }\n  out += `TOTAL: ${summary.total.toFixed(2)}\\n`;\n"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "report.js",
+            "target": "  }\n  var names = Object.keys(totals);\n  names.sort(function (a, b) {\n    if (totals[b] !== totals[a]) {\n      return totals[b] - totals[a];\n    }\n    return a < b ? -1 : a > b ? 1 : 0;\n  });\n  var out = '';\n  for (var j = 0; j < names.length; j++) {\n    out = out + names[j] + ': ' + totals[names[j]].toFixed(2) + ' (' + counts[names[j]] + ')\\n';\n",
+            "replacement": "  }\n  return { rows, skipped };\n}\n\nfunction summarize(rows) {\n  const byCategory = new Map();\n  let total = 0;\n  for (const row of rows) {\n    const entry = byCategory.get(row.category) || { category: row.category, total: 0, count: 0 };\n    entry.total += row.amount;\n    entry.count += 1;\n    byCategory.set(row.category, entry);\n    total += row.amount;\n"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "report.js",
+            "target": "    }\n    var parts = line.split(',');\n    if (parts.length !== 3) {\n      skipped = skipped + 1;\n      continue;\n    }\n    var category = parts[1].trim().toLowerCase();\n    var amount = Number(parts[2]);\n    if (category === '' || parts[2].trim() === '' || isNaN(amount)) {\n      skipped = skipped + 1;\n      continue;\n    }\n    if (totals[category] === undefined) {\n      totals[category] = 0;\n      counts[category] = 0;\n    }\n    totals[category] = totals[category] + amount;\n    counts[category] = counts[category] + 1;\n    grand = grand + amount;\n",
+            "replacement": "    }\n    rows.push({ name: parts[0].trim(), category, amount });\n"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "report.js",
+            "target": "\n// Turns \"name,category,amount\" lines into a text report. It works, but everything lives in one function.\nfunction buildReport(csvText) {\n  var lines = csvText.split('\\n');\n  var totals = {};\n  var counts = {};\n  var grand = 0;\n  var skipped = 0;\n  for (var i = 0; i < lines.length; i++) {\n    var line = lines[i].trim();\n    if (line === '' || line.charAt(0) === '#') {\n",
+            "replacement": "\nfunction parseRows(csvText) {\n  const rows = [];\n  let skipped = 0;\n  for (const rawLine of csvText.split('\\n')) {\n    const line = rawLine.trim();\n    if (line === '' || line.startsWith('#')) continue;\n    const parts = line.split(',');\n    const category = parts.length === 3 ? parts[1].trim().toLowerCase() : '';\n    const amount = parts.length === 3 ? Number(parts[2]) : NaN;\n    if (parts.length !== 3 || category === '' || parts[2].trim() === '' || Number.isNaN(amount)) {\n      skipped += 1;\n"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "tool": "run_terminal",
+          "args": {
+            "command": "node report.test.js"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Split buildReport into parseRows, summarize and formatReport; the existing tests still pass."
+    }
   ]
 }

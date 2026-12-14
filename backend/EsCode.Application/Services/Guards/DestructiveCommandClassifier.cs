@@ -1,15 +1,13 @@
 namespace EsCode.Application.Services.Guards;
 
 /// <summary>
-/// Decides whether a terminal command line may delete, move or overwrite files (issue #52), for POSIX shells,
-/// PowerShell and cmd. It FAILS CLOSED: a line is "safe" only when every simple command in it (<c>&amp;&amp;</c>,
-/// <c>;</c>, <c>|</c> chains, subshells, command substitutions, scripts handed to <c>sh -c</c>, <c>bash -c</c>,
-/// <c>powershell -Command</c>, <c>cmd /c</c>, <c>eval</c> …) is fully understood and positively known not to destroy
-/// anything: a program from the known-safe table with harmless arguments, or one of the known build/test entry
-/// points (see <see cref="SafeCommands"/>). Every deleter is reported as such; everything else that is not modelled
-/// (an unknown program, a script file whose content is not visible, a program name decided at run time, a
-/// construct the lexer cannot balance) is reported as <c>terminal-unsure</c> with the reason, and is asked about
-/// exactly like a deletion.
+/// RECOGNISES terminal commands that delete, move or overwrite files or change database data (issue #52), for POSIX
+/// shells, PowerShell and cmd: every simple command of the line (<c>&amp;&amp;</c>, <c>;</c>, <c>|</c> chains, subshells,
+/// command substitutions, scripts handed to <c>sh -c</c>, <c>bash -c</c>, <c>powershell -Command</c>, <c>cmd /c</c>,
+/// <c>eval</c>, here-documents fed to a shell …) is looked at. It only works in the deny direction: what it finds makes a
+/// command stricter, and finding nothing never makes a command safe — that is decided by <see cref="StrictSafeCommands"/>
+/// alone (see <see cref="CommandGuard"/>). Things it cannot see into are reported as <c>terminal-unsure</c> with the
+/// reason, shown in the approval.
 /// </summary>
 public static class DestructiveCommandClassifier
 {
@@ -105,11 +103,6 @@ public static class DestructiveCommandClassifier
             int start = 0;
             while (start < words.Count && (LeadingKeywords.Contains(words[start].Text) || CommandWrappers.IsAssignment(words[start])))
             {
-                if (CommandWrappers.IsDangerousAssignment(words[start]))
-                {
-                    state.Unsure($"'{words[start].Text.Split('=')[0]}' ortam değişkeni komut çalıştırabilir", raw);
-                    return;
-                }
                 start++;
             }
             if (start >= words.Count) return;
@@ -126,8 +119,6 @@ public static class DestructiveCommandClassifier
                 state.Unsure($"'{first.Text}' yapısı satır satır değerlendirilemiyor", raw);
                 return;
             }
-
-            if (SafeCommands.IsKnownEntryPoint(words)) return;
 
             var program = ProgramName(first);
             if (program == "xargs") state = state with { FromStdin = true };
@@ -147,11 +138,7 @@ public static class DestructiveCommandClassifier
     {
         if (DestructiveProgramRules.TryApply(program, words, raw, state)) return;
         if (DatabaseRules.TryApply(program, words, raw, state)) return;
-        if (MigrationRules.TryApply(program, words, raw, state)) return;
-        if (InterpreterRules.TryApply(program, words, raw, state)) return;
-        if (PackageScriptRules.TryApply(program, words, raw, state)) return;
-        if (SafeCommands.IsSafe(program, words.Skip(1).ToList())) return;
-        state.Unsure($"Bilinmeyen program '{program}'; ne yaptığı bilinmiyor", raw);
+        MigrationRules.TryApply(program, words, raw, state);
     }
 
     internal static string ProgramName(ShellWord word)

@@ -54,13 +54,17 @@ internal static class SqlStatementClassifier
     /// <summary>Judges the SQL; records what it finds in <paramref name="state"/>.</summary>
     public static void Classify(string sql, string raw, WalkState state)
     {
+        // Every plausible reading (comment rules and string escapes differ between databases): the strictest wins.
         foreach (var escapes in new[] { false, true })
+        foreach (var dash in new[] { true, false })
+        foreach (var hash in new[] { false, true })
         {
-            var stripped = SqlText.Strip(sql, escapes);
+            var stripped = SqlText.Strip(sql, escapes, dash, hash);
             if (stripped is null)
             {
                 state.Unsure("SQL içinde kapanmamış tırnak veya yorum var", raw);
-                return;
+                // Deny direction: judge the raw text as one reading too, so an unclosed quote cannot hide a statement.
+                stripped = sql;
             }
             foreach (var statement in stripped.Split(';').Select(s => s.Trim()).Where(s => s.Length > 0))
             {

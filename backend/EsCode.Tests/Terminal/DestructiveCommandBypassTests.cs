@@ -4,8 +4,8 @@ using EsCode.Application.Services.Guards;
 namespace EsCode.Tests.Terminal;
 
 /// <summary>
-/// Bypass attempts from the security review of issue #52: the classifier fails closed, so every one of these must be
-/// reported (destructive or unsure). And the benign table: commands of normal task work that must stay prompt-free.
+/// Bypass attempts from all security reviews of issue #52: none of them may ever come out safe (they must be asked
+/// or refused). And the benign table: the strict safe set and entry points, which must stay prompt-free.
 /// </summary>
 public sealed class DestructiveCommandBypassTests
 {
@@ -51,6 +51,23 @@ public sealed class DestructiveCommandBypassTests
                 "doas rm notes.md", "nice -n 5 rm notes.md", "stdbuf -oL rm notes.md", "command rm notes.md", "builtin rm notes.md",
                 "Start-Process rm -ArgumentList notes.md", "npx rimraf dist", "trash notes.md", "del-cli notes.md", "busybox rm notes.md",
                 "unknown-tool --do-things", "chmod 000 notes.md", "dotnet run", "npx eslint --fix .", "tsc",
+                // third review: here-docs with substitutions, sed/awk/rg/tree/curl options, entry-point extras, paths
+                "cat <<EOF\n$(rm -rf src)\nEOF", "cat <<EOF\n`rm -rf src`\nEOF", "sed -n '1e rm -rf src' notes.md", "sed 'w out.txt' notes.md",
+                "sed -e 'r /etc/passwd' notes.md", "sed -n 1p notes.md", "awk -v x=1 '{print}' notes.md", "awk -f prog.awk notes.md",
+                "awk '{print}' '{system(\"rm x\")}' notes.md", "rg --pre ./evil foo", "rg foo", "tree -o out.txt", "tree",
+                "curl -o out.txt http://x", "curl -K cfg http://x", "curl http://localhost:3000", "go test -toolexec ./evil ./...",
+                "go test ./... -exec ./evil", "dotnet build -o /tmp/x", "dotnet test --settings evil.runsettings", "npm test --config x",
+                "npm test -- --watch", "npm run build -- --outDir /", "pytest --rootdir=/ -p evil", "pytest /etc", "cargo test --config x",
+                "./ls", "/tmp/x/cat notes.md", "./cat notes.md", "bin/grep foo notes.md", "find . -name '*.js'", "xargs echo",
+                "printf 'DEL\\x45TE FROM t' | psql", "echo -e 'DROP\\x20TABLE t' | psql", "psql -c '\\! rm -rf src'", "psql -c '\\o out.txt'",
+                "psql -c '\\copy t to out.csv'", "psql -c '\\i evil.sql'", "mysql --init-command='DROP TABLE t' -e 'SELECT 1'",
+                "PSQLRC=evil psql -c 'SELECT 1'", "MYSQL_HOME=x mysql -e 'SELECT 1'", "mysql --defaults-file=x -e 'SELECT 1'",
+                "sudo -s", "doas -s", "LESSOPEN='|rm -rf src' less notes.md", "GIT_PROXY_COMMAND=evil git fetch", "PERL5OPT=-Mevil perl x",
+                "RUBYOPT=-revil ruby x", "NPM_CONFIG_SCRIPT_SHELL=evil npm test", "git log -O evil", "git diff --output=x",
+                "git diff --ext-diff", "git log --exec=x", "git fetch --upload-pack=evil", "git branch -D main", "git tag -d v1",
+                "git remote rm origin", "git -c core.pager=x log", "git -C .. status", "git status --porcelain=v2 x", "cat /etc/passwd",
+                "cat ../secret.txt", "cat ~/.ssh/id_rsa", "head -n 5 C:/Windows/win.ini", "grep -r foo /", "ls -la /", "ls ..",
+                "echo -e x", "echo x > notes.md", "echo $HOME", "cat *.md", "wc -l notes.md | tee out.txt",
             })
             {
                 data.Add(c, dialect);
@@ -78,13 +95,11 @@ public sealed class DestructiveCommandBypassTests
 
     [Theory]
     [MemberData(nameof(BypassAttempts))]
-    public void BypassAttempt_IsDestructiveOrUnsure(string command, ShellDialect dialect)
+    public void BypassAttempt_IsNeverSafe(string command, ShellDialect dialect)
     {
-        var verdict = DestructiveCommandClassifier.Classify(command, Probe, dialect);
+        var level = CommandGuard.Assess(command, Probe, dialect).Level;
 
-        Assert.NotNull(verdict);
-        Assert.NotEmpty(verdict!.Hits);
-        Assert.All(verdict.Hits, h => Assert.NotEmpty(h.Details));
+        Assert.True(level >= CommandSafety.NeedsApproval, $"'{command}' ({dialect}) came out {level}");
     }
 
     [Theory]
@@ -111,47 +126,71 @@ public sealed class DestructiveCommandBypassTests
     }
 
     [Fact]
-    public void UnsureVerdict_CarriesTheReason()
+    public void UnsureFinding_CarriesTheReason()
     {
-        var verdict = DestructiveCommandClassifier.Classify("node x.js", Probe, ShellDialect.Posix)!;
+        var assessment = CommandGuard.Assess("sh x.sh", Probe, ShellDialect.Posix);
 
-        Assert.True(verdict.IsUnsureOnly);
-        Assert.Contains("betik dosyası", Assert.Single(verdict.Hits).Details[0]);
+        Assert.Equal(CommandSafety.NeedsApproval, assessment.Level);
+        Assert.Contains("betik dosyası", Assert.Single(assessment.Hits).Details[0]);
     }
 
     [Theory]
     [InlineData("ls")]
     [InlineData("ls -la src")]
+    [InlineData("pwd")]
     [InlineData("cat package.json")]
+    [InlineData("cat -n src/app.js")]
+    [InlineData("head -n 20 src/app.js")]
+    [InlineData("tail -5 notes.md")]
+    [InlineData("wc -l src/app.js notes.md")]
     [InlineData("grep rm src/app.js")]
-    [InlineData("echo \"rm -rf\"")]
+    [InlineData("grep -rn rm src")]
+    [InlineData("grep -ri --include=.js foo src")]
+    [InlineData("echo rm src")]
+    [InlineData("echo hello world")]
+    [InlineData("git status")]
+    [InlineData("git status --short")]
+    [InlineData("git diff")]
+    [InlineData("git diff --stat HEAD -- src/app.js")]
+    [InlineData("git log --oneline -5")]
+    [InlineData("git show HEAD")]
+    public void StrictSafe_RunsWithoutAsking(string command)
+    {
+        foreach (var dialect in new[] { ShellDialect.Posix, ShellDialect.Unknown })
+        {
+            Assert.Equal(CommandSafety.Safe, CommandGuard.Assess(command, Probe, dialect).Level);
+        }
+    }
+
+    [Theory]
     [InlineData("npm test")]
+    [InlineData("npm run test")]
     [InlineData("npm run build")]
-    [InlineData("npm install")]
-    [InlineData("npm ci")]
-    [InlineData("dotnet test")]
-    [InlineData("dotnet build -c Release")]
+    [InlineData("npm run lint")]
+    [InlineData("npm run typecheck")]
+    [InlineData("dotnet build")]
+    [InlineData("dotnet build --nologo -v q")]
+    [InlineData("dotnet test --no-build --nologo -v q")]
+    [InlineData("dotnet test --filter Cart src/Shop.Tests")]
     [InlineData("node --check src/app.js")]
     [InlineData("node --test")]
     [InlineData("python -m unittest")]
     [InlineData("python3 -m py_compile src/app.py")]
     [InlineData("pytest")]
+    [InlineData("pytest tests -k cart -q")]
     [InlineData("npx tsc --noEmit")]
-    [InlineData("git status")]
-    [InlineData("git diff")]
-    [InlineData("git log --oneline | head -5")]
+    [InlineData("cargo test")]
+    [InlineData("go test ./...")]
+    public void EntryPoints_AreRecognisedInTheirExactForm(string command) =>
+        Assert.Equal(CommandSafety.EntryPoint, CommandGuard.Assess(command, Probe, ShellDialect.Posix).Level);
+
+    [Theory]
+    [InlineData("npm install")]
     [InlineData("mkdir -p src/utils && touch src/utils/x.js")]
     [InlineData("echo x > new.txt")]
-    [InlineData("npm test 2>&1 | tee new.log")]
-    [InlineData("CI=true npm test")]
-    [InlineData("cd src && ls")]
     [InlineData("mv notes.md docs.md")]
+    [InlineData("CI=true npm test")]
     [InlineData("npm run remove-unused")]
-    public void Benign_IsSafeInEveryDialect(string command)
-    {
-        foreach (var dialect in Enum.GetValues<ShellDialect>())
-        {
-            Assert.Null(DestructiveCommandClassifier.Classify(command, Probe, dialect));
-        }
-    }
+    public void OrdinaryWork_NeedsTheNormalApproval_ButIsNotDestructive(string command) =>
+        Assert.Equal(CommandSafety.NeedsApproval, CommandGuard.Assess(command, Probe, ShellDialect.Posix).Level);
 }

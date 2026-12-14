@@ -4,6 +4,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
+using EsCode.Infrastructure.Guards;
 using EsCode.Infrastructure.Terminal;
 
 namespace EsCode.Infrastructure.Tools;
@@ -14,21 +15,27 @@ public sealed class RunTerminalTool : IToolHandler
     private readonly IModePolicyService _modePolicyService;
     private readonly ITerminalApprovalService _approvalService;
     private readonly ISettingsService _settingsService;
+    private readonly TerminalCommandGate _gate;
 
     public RunTerminalTool(
         ITerminalService terminalService,
         IModePolicyService modePolicyService,
         ITerminalApprovalService approvalService,
-        ISettingsService settingsService)
+        ISettingsService settingsService,
+        TerminalCommandGate gate)
     {
         _terminalService = terminalService;
         _modePolicyService = modePolicyService;
         _approvalService = approvalService;
         _settingsService = settingsService;
+        _gate = gate;
     }
 
     public string Name => "run_terminal";
-    public string Description => $"Execute a CLI command inside the active workspace directory (e.g., npm install, npm run build, dotnet build, dotnet test). Commands run in {PlatformShell.DisplayName}; use that shell's syntax.";
+    public string Description => $"Execute a CLI command inside the active workspace directory (e.g., npm install, npm run build, dotnet build, dotnet test). Commands run in {PlatformShell.DisplayName}; use that shell's syntax. " +
+        "Commands that delete, move or overwrite files always need the user's approval. Databases: prefer read-only queries (SELECT); " +
+        "never DELETE/DROP/TRUNCATE/ALTER (refused) - for deletions use a soft delete such as UPDATE <table> SET isDeleted = 1 WHERE id = <id>; " +
+        "always give UPDATE a WHERE clause. Never put passwords or tokens on the command line (they would be sent to the model provider); use environment variables or the client's config file.";
     public ToolPermissionFlags RequiredPermissions => ToolPermissionFlags.RunReadOnlyTerminal;
     public object ParametersSchema => new
     {
@@ -69,6 +76,13 @@ public sealed class RunTerminalTool : IToolHandler
             return new ToolExecutionResult(false, false, $"Security Policy Denied command: '{cmd}' matches CommandDenylist.");
         }
 
+        var latestSettings = await _settingsService.GetSettingsAsync(ct);
+        var gate = await _gate.AuthorizeAsync(context, cmd, workingDirectory, latestSettings, ct);
+        if (gate.Refusal is not null)
+        {
+            return new ToolExecutionResult(false, false, gate.Refusal);
+        }
+
         bool isReadOnly = _terminalService.IsReadOnlyCommand(cmd);
         if (!isReadOnly &&
             !_modePolicyService.IsPermissionGranted(context.ActiveMode, ToolPermissionFlags.RunMutatingTerminal, context.Settings))
@@ -79,16 +93,26 @@ public sealed class RunTerminalTool : IToolHandler
                 $"Mode '{context.ActiveMode.Name}' only permits read-only terminal inspection; mutating command '{cmd}' was blocked.");
         }
 
-        // Interactive User Approval Gate (respects TerminalApprovalPolicy & CommandAllowlist in Settings!)
-        var latestSettings = await _settingsService.GetSettingsAsync(ct);
-        if (_approvalService.RequiresApproval(cmd, latestSettings))
+        // Interactive User Approval Gate (respects TerminalApprovalPolicy & CommandAllowlist in Settings!).
+        // A destructive command was already approved once by the gate above; that approval never extends further.
+        if (!gate.Approved && _approvalService.RequiresApproval(cmd, latestSettings))
         {
-            var decision = await _approvalService.RequestApprovalAsync(
-                context.SessionId,
-                workingDirectory,
-                cmd,
-                "Agent terminal komutu çalıştırmak için onayınızı bekliyor.",
-                ct);
+            var info = gate.Assessment.Hits.Count > 0 ? new ApprovalGuardInfo(gate.Assessment.Hits, [], null, gate.Assessment.Warning) : null;
+            var decision = info is null
+                ? await _approvalService.RequestApprovalAsync(
+                    context.SessionId,
+                    workingDirectory,
+                    cmd,
+                    "Agent terminal komutu çalıştırmak için onayınızı bekliyor.",
+                    ct)
+                : await _approvalService.RequestGuardedApprovalAsync(
+                    context.SessionId,
+                    PendingTerminalApprovalDto.KindTerminal,
+                    cmd,
+                    workingDirectory,
+                    "Agent terminal komutu çalıştırmak için onayınızı bekliyor.",
+                    info,
+                    ct);
 
             if (decision == TerminalApprovalDecision.Reject)
             {

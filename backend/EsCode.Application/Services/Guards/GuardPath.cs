@@ -8,8 +8,10 @@ namespace EsCode.Application.Services.Guards;
 /// The form of a workspace-relative path the protection rules match on (issue #52), so a protected file cannot be
 /// reached under a disguised name: slashes unified, <c>.</c> and <c>..</c> segments resolved, each segment
 /// Unicode-normalised (NFKC), common Cyrillic/Greek look-alike letters folded to Latin, trailing dots and spaces trimmed
-/// (Windows ignores them) and lower-cased. A segment that looks like an 8.3 short name (<c>GITHUB~1</c>), a path that
-/// climbs above the root, or one that cannot be read is <see cref="Result.Unsure"/>: protected.
+/// for matching and lower-cased. A path that could reach a file under another spelling is <see cref="Result.Unsure"/>
+/// (protected): an 8.3 short name (<c>GITHUB~1</c>), a <c>:</c> (alternate data stream, drive), a Windows device name
+/// (<c>CON</c>, <c>NUL</c>, <c>COM1</c> … with or without extension), a <c>\\?\</c>/<c>\\.\</c>/UNC prefix, a trailing dot or
+/// space, a climb above the root, or a segment that cannot be normalised.
 /// Symlinks are resolved by the caller before the path gets here.
 /// </summary>
 public static class GuardPath
@@ -20,6 +22,7 @@ public static class GuardPath
     }
 
     private static readonly Regex ShortName = new(@"~\d", RegexOptions.CultureInvariant);
+    private static readonly Regex DeviceName = new(@"^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\..*)?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private static readonly Dictionary<char, char> LookAlikes = new()
     {
@@ -34,6 +37,8 @@ public static class GuardPath
     public static Result Normalize(string? relativePath)
     {
         if (string.IsNullOrWhiteSpace(relativePath)) return new Result(string.Empty, true);
+        // \\?\ and \\.\ (device / long-path) prefixes, UNC paths.
+        if (relativePath.StartsWith(@"\\", StringComparison.Ordinal) || relativePath.StartsWith("//", StringComparison.Ordinal)) return new Result(relativePath, true);
         var segments = new List<string>();
         bool unsure = false;
         foreach (var raw in relativePath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries))
@@ -54,7 +59,12 @@ public static class GuardPath
                 else segments.RemoveAt(segments.Count - 1);
                 continue;
             }
-            if (ShortName.IsMatch(folded)) unsure = true;
+            // 8.3 short names, alternate data streams / drive letters, device names and trailing dots/spaces (which
+            // Windows strips) can all reach a protected file under another spelling.
+            if (ShortName.IsMatch(folded) || folded.Contains(':') || DeviceName.IsMatch(folded) || raw.EndsWith('.') && raw is not ("." or "..") || raw.EndsWith(' '))
+            {
+                unsure = true;
+            }
             segments.Add(folded);
         }
         return new Result(string.Join('/', segments), unsure || segments.Count == 0);

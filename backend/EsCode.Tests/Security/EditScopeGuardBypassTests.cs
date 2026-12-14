@@ -29,12 +29,8 @@ public sealed class EditScopeGuardBypassTests
     }
 
     [Fact]
-    public void Toml_DottedVersionKeyChange_IsAnIdentityChange() =>
-        Assert.Contains(EditScopeGuard.IdentityRule, Rules("Cargo.toml", Cargo, Cargo.Replace("version = \"0.1.0\"", "version.workspace = true")));
-
-    [Fact]
-    public void Toml_BracketsInsideStrings_AreNotMisread() =>
-        Assert.Empty(Rules("Cargo.toml", Cargo, Cargo + "\n[package.metadata]\nnote = \"a ] b [ c\"\n"));
+    public void Toml_DottedVersionKeyChange_IsProtected() =>
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("Cargo.toml", Cargo, Cargo.Replace("version = \"0.1.0\"", "version.workspace = true")));
 
     private const string Csproj = """
         <Project Sdk="Microsoft.NET.Sdk">
@@ -48,11 +44,21 @@ public sealed class EditScopeGuardBypassTests
         """;
 
     [Theory]
+    [InlineData("[package]\nname = \"shop\"\n", "[package]\nname = \"shop\"\npackage . name = \"cart\"\n")]
+    [InlineData("[package]\nname = \"shop\"\n", "[package]\nname = \"shop\"\n[ package ]\n")]
+    public void Toml_DottedKeysWithWhitespace_AreProtected(string before, string after) =>
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("Cargo.toml", before, after));
+
+    [Theory]
     [InlineData("<ItemGroup>", "<ItemGroup><PackageReference Remove=\"Serilog\" />")]
+    [InlineData("<ItemGroup>", "<ItemGroup><PackageReference Update=\"Serilog\" ExcludeAssets=\"all\" />")]
+    [InlineData("<PackageReference Include=\"Serilog\" Version=\"3.0.0\" />", "<PackageReference Include=\"Serilog\" Version=\"3.0.0\" PrivateAssets=\"all\" />")]
+    [InlineData("</Project>", "<Target Name=\"X\"><ItemGroup><PackageReference Remove=\"Serilog\" /></ItemGroup></Target></Project>")]
+    [InlineData("</Project>", "<Choose><When Condition=\"true\"><ItemGroup><PackageReference Include=\"Evil\" Version=\"1\" /></ItemGroup></When></Choose></Project>")]
     [InlineData("<ItemGroup>", "<ItemGroup Condition=\"'$(Configuration)' == 'Never'\">")]
     [InlineData("<PackageReference Include=\"Serilog\"", "<PackageReference Condition=\"false\" Include=\"Serilog\"")]
     public void MsBuild_DependencyRemovalByRemoveOrCondition_IsProtected(string from, string to) =>
-        Assert.Contains(EditScopeGuard.RemovalRule, Rules("Shop.csproj", Csproj, Csproj.Replace(from, to)));
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("Shop.csproj", Csproj, Csproj.Replace(from, to)));
 
     [Theory]
     [InlineData("</PropertyGroup>", "</PropertyGroup><PropertyGroup Condition=\"'$(X)' == ''\"><AssemblyName>Cart</AssemblyName></PropertyGroup>")]
@@ -61,7 +67,7 @@ public sealed class EditScopeGuardBypassTests
     [InlineData("Sdk=\"Microsoft.NET.Sdk\"", "Sdk=\"Microsoft.NET.Sdk.Web\"")]
     [InlineData("</Project>", "<Choose><When Condition=\"true\"><PropertyGroup><RootNamespace>X</RootNamespace></PropertyGroup></When></Choose></Project>")]
     public void MsBuild_IdentityOutsideTopLevelGroups_ImportsAndSdk_AreProtected(string from, string to) =>
-        Assert.Contains(EditScopeGuard.IdentityRule, Rules("Shop.csproj", Csproj, Csproj.Replace(from, to)));
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("Shop.csproj", Csproj, Csproj.Replace(from, to)));
 
     [Theory]
     [InlineData("Directory.Build.props")]
@@ -73,8 +79,8 @@ public sealed class EditScopeGuardBypassTests
         Assert.Contains(ProtectedPaths.BuildConfigRule, Rules(path, "<Project></Project>", "<Project><!-- x --></Project>"));
 
     [Theory]
-    [InlineData(".github./workflows/ci.yml", ProtectedPaths.WorkflowRule)]
-    [InlineData(".github /workflows/ci.yml", ProtectedPaths.WorkflowRule)]
+    [InlineData(".github./workflows/ci.yml", ProtectedPaths.PathUnsureRule)]
+    [InlineData(".github /workflows/ci.yml", ProtectedPaths.PathUnsureRule)]
     [InlineData(".\\.github\\..\\.github\\workflows\\ci.yml", ProtectedPaths.WorkflowRule)]
     [InlineData("src/../.github/workflows/ci.yml", ProtectedPaths.WorkflowRule)]
     [InlineData(".GITHUB/WORKFLOWS/CI.YML", ProtectedPaths.WorkflowRule)]
@@ -83,8 +89,15 @@ public sealed class EditScopeGuardBypassTests
     [InlineData("GITHUB~1/workflows/ci.yml", ProtectedPaths.PathUnsureRule)]
     [InlineData("../outside/package.json", ProtectedPaths.PathUnsureRule)]
     [InlineData(".еnv", ProtectedPaths.EnvFileRule)] // Cyrillic е
-    [InlineData(".env.", ProtectedPaths.EnvFileRule)]
-    [InlineData("package-lock.json ", ProtectedPaths.LockFileRule)]
+    [InlineData(".env.", ProtectedPaths.PathUnsureRule)]
+    [InlineData("package-lock.json ", ProtectedPaths.PathUnsureRule)]
+    [InlineData("src/app.js:hidden", ProtectedPaths.PathUnsureRule)]
+    [InlineData(".env::$DATA", ProtectedPaths.PathUnsureRule)]
+    [InlineData("src/CON", ProtectedPaths.PathUnsureRule)]
+    [InlineData("nul.txt", ProtectedPaths.PathUnsureRule)]
+    [InlineData("COM1.json", ProtectedPaths.PathUnsureRule)]
+    [InlineData("\\\\?\\C:\\ws\\.env", ProtectedPaths.PathUnsureRule)]
+    [InlineData("\\\\.\\C:\\ws\\x.js", ProtectedPaths.PathUnsureRule)]
     [InlineData("YARN.LOCK", ProtectedPaths.LockFileRule)]
     public void Paths_AreMatchedInCanonicalForm(string path, string rule)
     {
@@ -94,7 +107,7 @@ public sealed class EditScopeGuardBypassTests
 
     [Fact]
     public void Manifests_AreRecognisedInCanonicalForm() =>
-        Assert.Contains(EditScopeGuard.IdentityRule, Rules("PACKAGE.JSON.", "{\"name\":\"a\"}", "{\"name\":\"b\"}"));
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("PACKAGE.JSON.", "{\"name\":\"a\"}", "{\"name\":\"b\"}"));
 
     [Theory]
     [InlineData("src/ürün.js")]

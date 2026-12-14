@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Guards;
 using EsCode.Domain.Entities;
 
 namespace EsCode.Application.Services;
@@ -16,16 +17,20 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         _terminalService = terminalService;
     }
 
+    /// <summary>
+    /// Issue #52: only commands <see cref="CommandGuard"/> proves harmless skip the prompt under every policy; exact
+    /// build/test entry points also skip it under <c>auto_build</c> and <c>auto_all</c>; a prefix the user allowlisted
+    /// still vouches for one simple command that is not destructive. Everything else asks, <c>auto_all</c> included.
+    /// Destructive and forbidden commands are handled before this by the terminal tool (always asked / refused).
+    /// </summary>
     public bool RequiresApproval(string commandLine, AppSettings settings)
     {
         var trimmed = (commandLine ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(trimmed)) return false;
 
-        // Read-only inspection commands never require interactive approval
-        if (_terminalService.IsReadOnlyCommand(trimmed))
-        {
-            return false;
-        }
+        var safety = CommandGuard.Assess(trimmed, paths: null, CurrentDialect).Level;
+        if (safety == CommandSafety.Safe) return false;
+        if (safety is CommandSafety.Destructive or CommandSafety.Forbidden) return true;
 
         // User-configured explicit command allowlist prefixes. A prefix vouches for one command only:
         // "npm install; rm -rf x" must not ride through on an allowlisted "npm install".
@@ -39,18 +44,11 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         }
 
         var policy = (settings.TerminalApprovalPolicy ?? "ask").Trim().ToLowerInvariant();
-        if (policy == "auto_all" || (!settings.RequireApprovalForMutatingCommands && policy != "ask" && policy != "auto_build"))
-        {
-            return false;
-        }
-
-        if (policy == "auto_build" && _terminalService.IsSafeBuildOrCheckCommand(trimmed))
-        {
-            return false;
-        }
-
-        return true;
+        return !(safety == CommandSafety.EntryPoint && policy is "auto_build" or "auto_all");
     }
+
+    /// <summary>The shell agent commands run in (see the terminal service): PowerShell on Windows, sh elsewhere.</summary>
+    public static ShellDialect CurrentDialect => OperatingSystem.IsWindows() ? ShellDialect.PowerShell : ShellDialect.Posix;
 
     public IDisposable RegisterSessionListener(string sessionId, Action<PendingTerminalApprovalDto> onApprovalRequested)
     {

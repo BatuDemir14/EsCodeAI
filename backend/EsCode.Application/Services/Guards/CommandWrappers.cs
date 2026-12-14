@@ -25,28 +25,12 @@ internal static class CommandWrappers
         "eval", "iex", "invoke-expression"
     };
 
-    /// <summary>Environment variables whose value a program runs as code or loads as a library.</summary>
-    private static readonly HashSet<string> DangerousVariables = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "GIT_SSH_COMMAND", "GIT_SSH", "GIT_EDITOR", "GIT_PAGER", "GIT_EXTERNAL_DIFF", "GIT_ASKPASS", "GIT_EXEC_PATH",
-        "PAGER", "EDITOR", "VISUAL", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH",
-        "BASH_ENV", "ENV", "NODE_OPTIONS", "PYTHONSTARTUP", "PYTHONPATH", "PROMPT_COMMAND", "SHELLOPTS", "PS4",
-        "IFS", "PATH", "npm_config_script_shell"
-    };
-
     public static bool IsAssignment(ShellWord word)
     {
         int eq = word.Text.IndexOf('=');
         if (eq <= 0) return false;
         var name = word.Text[..eq];
         return (char.IsLetter(name[0]) || name[0] == '_') && name.All(c => char.IsLetterOrDigit(c) || c == '_');
-    }
-
-    public static bool IsDangerousAssignment(ShellWord word)
-    {
-        if (!IsAssignment(word)) return false;
-        var name = word.Text[..word.Text.IndexOf('=')];
-        return DangerousVariables.Contains(name) || name.StartsWith("GIT_CONFIG", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -61,11 +45,6 @@ internal static class CommandWrappers
         if (program == "env")
         {
             return UnwrapEnv(words, raw, state, out inner);
-        }
-        if (program is "export" or "set" or "setx" or "declare" or "typeset" or "local" or "readonly")
-        {
-            if (words.Skip(1).Any(IsDangerousAssignment)) state.Unsure("Komut çalıştırabilen bir ortam değişkeni ayarlanıyor", raw);
-            return true;
         }
         if (PassThrough.Contains(program))
         {
@@ -114,11 +93,6 @@ internal static class CommandWrappers
             if (t == "--") { i++; break; }
             if (IsAssignment(words[i]))
             {
-                if (IsDangerousAssignment(words[i]))
-                {
-                    state.Unsure($"'{t.Split('=')[0]}' ortam değişkeni komut çalıştırabilir", raw);
-                    return true;
-                }
                 i++;
                 continue;
             }

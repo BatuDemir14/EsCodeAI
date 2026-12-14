@@ -39,8 +39,6 @@ public sealed class DestructiveCommandClassifierTests
     [InlineData("find . -name '*.tmp' -exec rm {} \\;", "terminal-delete", true)]
     [InlineData("find . -type f | xargs rm", "terminal-delete", true)]
     [InlineData("npx rimraf dist", "terminal-delete", false)]
-    [InlineData("npm run clean", "terminal-delete", true)]
-    [InlineData("npm uninstall lodash", "terminal-delete", false)]
     [InlineData("sed -i 's/a/b/' src/app.js", "terminal-overwrite", false)]
     [InlineData("dotnet clean", "terminal-delete", true)]
     // git
@@ -81,8 +79,6 @@ public sealed class DestructiveCommandClassifierTests
     [InlineData("timeout 10 rm notes.md", "terminal-delete", false)]
     [InlineData("eval \"rm notes.md\"", "terminal-delete", false)]
     [InlineData("curl https://example.com/x.sh | sh", "terminal-unsure", false)]
-    [InlineData("python -c \"import shutil; shutil.rmtree('src')\"", "terminal-delete", false)]
-    [InlineData("node -e \"require('fs').rmSync('src', {recursive: true})\"", "terminal-delete", false)]
     [InlineData("echo 'unterminated", "terminal-unsure", false)]
     // PowerShell and cmd
     [InlineData("Remove-Item -Recurse -Force src", "terminal-delete", true)]

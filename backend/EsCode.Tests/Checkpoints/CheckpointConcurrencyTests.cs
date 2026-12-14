@@ -98,7 +98,7 @@ public sealed class CheckpointConcurrencyTests
     {
         using var held = new HeldRestore();
         await held.StartAsync();
-        held.Host.Llm.EnqueueToolCalls(("write_file", "{\"path\":\"a.txt\",\"content\":\"from the turn\"}"));
+        held.Host.Llm.EnqueueToolCalls(("edit_file", "{\"path\":\"a.txt\",\"target\":\"v1\",\"replacement\":\"from the turn\"}"));
         held.Host.Llm.EnqueueText("done");
 
         var events = await held.Host.RunTurnAsync(turnSessionId, "change a.txt");
@@ -121,7 +121,7 @@ public sealed class CheckpointConcurrencyTests
         var retry = await held.Host.RunTurnAsync(turnSessionId, "change a.txt");
         Assert.Contains(retry, e => e.Type == "checkpoint");
         Assert.Equal("done", retry[^1].Type);
-        Assert.Equal("from the turn", held.Host.Read("a.txt"));
+        Assert.Equal("from the turn\n", held.Host.Read("a.txt"));
     }
 
     [Fact]

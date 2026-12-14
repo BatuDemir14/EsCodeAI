@@ -45,12 +45,12 @@ public sealed class EditScopeGuardTests
     public void PackageJson_IdentityFieldChange_IsProtected(string from, string to)
     {
         var rules = Rules("package.json", PackageJson, PackageJson.Replace(from, to));
-        Assert.Equal([EditScopeGuard.IdentityRule], rules);
+        Assert.Equal([EditScopeGuard.ManifestRule], rules);
     }
 
     [Fact]
     public void PackageJson_AddedAuthor_IsProtected() =>
-        Assert.Contains(EditScopeGuard.IdentityRule, Rules("package.json", PackageJson, PackageJson.Replace("\"private\": true,", "\"private\": true, \"author\": \"x\",")));
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("package.json", PackageJson, PackageJson.Replace("\"private\": true,", "\"private\": true, \"author\": \"x\",")));
 
     [Theory]
     [InlineData("\"lodash\": \"^4.17.21\", ", "")]
@@ -59,7 +59,7 @@ public sealed class EditScopeGuardTests
     public void PackageJson_RemovedDependencyOrScript_IsProtected(string from, string to)
     {
         var rules = Rules("package.json", PackageJson, PackageJson.Replace(from, to));
-        Assert.Contains(EditScopeGuard.RemovalRule, rules);
+        Assert.Contains(EditScopeGuard.ManifestRule, rules);
     }
 
     [Theory]
@@ -72,16 +72,16 @@ public sealed class EditScopeGuardTests
     [Fact]
     public void PackageJson_UnparsableBeforeOrAfter_IsProtected()
     {
-        Assert.Equal([EditScopeGuard.UnparsableRule], Rules("package.json", PackageJson, PackageJson.TrimEnd('}')));
-        Assert.Equal([EditScopeGuard.UnparsableRule], Rules("package.json", "{ broken", "{ \"name\": \"x\" }"));
+        Assert.Equal([EditScopeGuard.ManifestRule], Rules("package.json", PackageJson, PackageJson.TrimEnd('}')));
+        Assert.Equal([EditScopeGuard.ManifestRule], Rules("package.json", "{ broken", "{ \"name\": \"x\" }"));
     }
 
     [Fact]
     public void ComposerJson_NameAndRequireRemoval_AreProtected()
     {
         const string composer = "{ \"name\": \"acme/shop\", \"require\": { \"php\": \"^8.1\", \"monolog/monolog\": \"^3\" } }";
-        Assert.Contains(EditScopeGuard.IdentityRule, Rules("composer.json", composer, composer.Replace("acme/shop", "acme/cart")));
-        Assert.Contains(EditScopeGuard.RemovalRule, Rules("composer.json", composer, composer.Replace(", \"monolog/monolog\": \"^3\"", "")));
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("composer.json", composer, composer.Replace("acme/shop", "acme/cart")));
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("composer.json", composer, composer.Replace(", \"monolog/monolog\": \"^3\"", "")));
     }
 
     private const string Csproj = """
@@ -104,90 +104,47 @@ public sealed class EditScopeGuardTests
     [InlineData("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")]
     [InlineData("<Version>1.0.0</Version>", "<Version>1.0.0</Version><PackageId>Cart</PackageId>")]
     public void Csproj_IdentityChange_IsProtected(string from, string to) =>
-        Assert.Equal([EditScopeGuard.IdentityRule], Rules("src/Shop.App.csproj", Csproj, Csproj.Replace(from, to)));
+        Assert.Equal([EditScopeGuard.ManifestRule], Rules("src/Shop.App.csproj", Csproj, Csproj.Replace(from, to)));
 
     [Fact]
-    public void Csproj_PackageReferenceRemoval_UnrelatedChange_AndBrokenXml()
+    public void Csproj_AnyNonAdditiveChange_IsProtected()
     {
-        Assert.Equal([EditScopeGuard.RemovalRule], Rules("Shop.csproj", Csproj, Csproj.Replace("<PackageReference Include=\"Serilog\" Version=\"3.0.0\" />", "")));
-        Assert.Empty(Rules("Shop.csproj", Csproj, Csproj.Replace("net10.0", "net9.0")));
-        Assert.Equal([EditScopeGuard.UnparsableRule], Rules("Shop.csproj", Csproj, Csproj.Replace("</Project>", "")));
-        Assert.Equal([ProtectedPaths.BuildConfigRule, EditScopeGuard.IdentityRule], Rules("Directory.Build.props", Csproj, Csproj.Replace("1.0.0", "1.0.1")));
+        Assert.Equal([EditScopeGuard.ManifestRule], Rules("Shop.csproj", Csproj, Csproj.Replace("<PackageReference Include=\"Serilog\" Version=\"3.0.0\" />", "")));
+        Assert.Equal([EditScopeGuard.ManifestRule], Rules("Shop.csproj", Csproj, Csproj.Replace("net10.0", "net9.0")));
+        Assert.Equal([EditScopeGuard.ManifestRule], Rules("Shop.csproj", Csproj, Csproj.Replace("</Project>", "")));
+        Assert.Equal([ProtectedPaths.BuildConfigRule], Rules("Directory.Build.props", Csproj, Csproj.Replace("1.0.0", "1.0.1")));
     }
-
-    private const string PyProject = """
-        [project]
-        name = "shop"
-        version = "0.1.0"
-        dependencies = [
-          "requests>=2.0",
-          "click",
-        ]
-
-        [project.scripts]
-        shop = "shop.cli:main"
-
-        [tool.black]
-        line-length = 100 # comment
-        """;
 
     [Fact]
-    public void PyProject_Rules()
+    public void Csproj_NewPlainPackageReference_IsProvablyAdditive()
     {
-        Assert.Equal([EditScopeGuard.IdentityRule], Rules("pyproject.toml", PyProject, PyProject.Replace("name = \"shop\"", "name = \"cart\"")));
-        Assert.Equal([EditScopeGuard.IdentityRule], Rules("pyproject.toml", PyProject, PyProject.Replace("0.1.0", "0.2.0")));
-        Assert.Equal([EditScopeGuard.RemovalRule], Rules("pyproject.toml", PyProject, PyProject.Replace("  \"click\",\n", "")));
-        Assert.Equal([EditScopeGuard.RemovalRule], Rules("pyproject.toml", PyProject, PyProject.Replace("shop = \"shop.cli:main\"", "")));
-        Assert.Empty(Rules("pyproject.toml", PyProject, PyProject.Replace("line-length = 100", "line-length = 120")));
-        Assert.Empty(Rules("pyproject.toml", PyProject, PyProject.Replace("\"click\",", "\"click\",\n  \"rich\",")));
-        Assert.Equal([EditScopeGuard.UnparsableRule], Rules("pyproject.toml", PyProject, PyProject + "\nthis is not toml\n"));
+        var added = Csproj.Replace("<PackageReference Include=\"Serilog\" Version=\"3.0.0\" />",
+            "<PackageReference Include=\"Serilog\" Version=\"3.0.0\" />\n    <PackageReference Include=\"Polly\" Version=\"8.0.0\" />");
+        Assert.Empty(Rules("Shop.csproj", Csproj, added));
+        var newGroup = Csproj.Replace("</Project>", "  <ItemGroup>\n    <PackageReference Include=\"Polly\" Version=\"8.0.0\" />\n  </ItemGroup>\n</Project>");
+        Assert.Empty(Rules("Shop.csproj", Csproj, newGroup));
     }
 
-    private const string Cargo = """
-        [package]
-        name = "shop"
-        version = "0.1.0"
-        edition = "2021"
+    [Theory]
+    [InlineData("<PackageReference Include=\"Polly\" Version=\"8.0.0\" PrivateAssets=\"all\" />")]
+    [InlineData("<PackageReference Include=\"Polly\" Version=\"8.0.0\" Condition=\"true\" />")]
+    [InlineData("<PackageReference Include=\"Polly\" Version=\"8.0.0\"><ExcludeAssets>all</ExcludeAssets></PackageReference>")]
+    [InlineData("<PackageReference Include=\"Serilog\" Version=\"4.0.0\" />")]
+    public void Csproj_AnythingBeyondAPlainNewReference_IsProtected(string element) =>
+        Assert.Equal([EditScopeGuard.ManifestRule], Rules("Shop.csproj", Csproj, Csproj.Replace("</ItemGroup>", element + "</ItemGroup>")));
 
-        [dependencies]
-        serde = { version = "1", features = ["derive"] }
-        rand = "0.8"
-
-        [dependencies.tokio]
-        version = "1"
-        """;
-
-    [Fact]
-    public void Cargo_Rules()
-    {
-        Assert.Equal([EditScopeGuard.IdentityRule], Rules("Cargo.toml", Cargo, Cargo.Replace("name = \"shop\"", "name = \"cart\"")));
-        Assert.Equal([EditScopeGuard.IdentityRule], Rules("Cargo.toml", Cargo, Cargo.Replace("version = \"0.1.0\"", "version = \"1.0.0\"")));
-        Assert.Equal([EditScopeGuard.RemovalRule], Rules("Cargo.toml", Cargo, Cargo.Replace("rand = \"0.8\"\n", "")));
-        Assert.Equal([EditScopeGuard.RemovalRule], Rules("Cargo.toml", Cargo, Cargo.Replace("[dependencies.tokio]\nversion = \"1\"", "")));
-        Assert.Empty(Rules("Cargo.toml", Cargo, Cargo.Replace("edition = \"2021\"", "edition = \"2024\"")));
-    }
-
-    private const string GoMod = "module example.com/shop\n\ngo 1.22\n\nrequire (\n\tgithub.com/a/b v1.0.0\n\tgithub.com/c/d v2.0.0 // indirect\n)\n\nrequire github.com/e/f v0.1.0\n";
-
-    [Fact]
-    public void GoMod_Rules()
-    {
-        Assert.Equal([EditScopeGuard.IdentityRule], Rules("go.mod", GoMod, GoMod.Replace("example.com/shop", "example.com/cart")));
-        Assert.Equal([EditScopeGuard.RemovalRule], Rules("go.mod", GoMod, GoMod.Replace("\tgithub.com/a/b v1.0.0\n", "")));
-        Assert.Equal([EditScopeGuard.RemovalRule], Rules("go.mod", GoMod, GoMod.Replace("require github.com/e/f v0.1.0\n", "")));
-        Assert.Empty(Rules("go.mod", GoMod, GoMod.Replace("go 1.22", "go 1.23")));
-    }
-
-    private const string SetupCfg = "[metadata]\nname = shop\nversion = 1.0\n\n[options]\ninstall_requires =\n    requests>=2\n    click\n\n[options.entry_points]\nconsole_scripts =\n    shop = shop.cli:main\n";
-
-    [Fact]
-    public void SetupCfg_Rules()
-    {
-        Assert.Equal([EditScopeGuard.IdentityRule], Rules("setup.cfg", SetupCfg, SetupCfg.Replace("name = shop", "name = cart")));
-        Assert.Equal([EditScopeGuard.RemovalRule], Rules("setup.cfg", SetupCfg, SetupCfg.Replace("    click\n", "")));
-        Assert.Equal([EditScopeGuard.RemovalRule], Rules("setup.cfg", SetupCfg, SetupCfg.Replace("    shop = shop.cli:main\n", "")));
-        Assert.Equal([EditScopeGuard.UnparsableRule], Rules("setup.cfg", SetupCfg, "garbage line\n" + SetupCfg));
-    }
+    [Theory]
+    [InlineData("pyproject.toml", "[project]\nname = \"shop\"\n", "[project]\nname = \"shop\"\nversion = \"1\"\n")]
+    [InlineData("Cargo.toml", "[package]\nedition = \"2021\"\n", "[package]\nedition = \"2024\"\n")]
+    [InlineData("go.mod", "module x\n\ngo 1.22\n", "module x\n\ngo 1.23\n")]
+    [InlineData("setup.cfg", "[metadata]\nname = shop\n", "[metadata]\nname = shop\nurl = x\n")]
+    [InlineData("setup.py", "setup(name='shop')\n", "setup(name='cart')\n")]
+    [InlineData("Gemfile", "gem 'rails'\n", "gem 'rails'\ngem 'puma'\n")]
+    [InlineData("requirements.txt", "flask\n", "flask\nrequests\n")]
+    [InlineData("requirements-dev.txt", "pytest\n", "")]
+    [InlineData("composer.json", "{\"name\":\"a/b\"}", "{\"name\":\"a/c\"}")]
+    public void OtherManifests_AnyChangeIsProtected(string path, string before, string after) =>
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules(path, before, after, removed: 0));
 
     [Theory]
     [InlineData(".github/workflows/ci.yml", ProtectedPaths.WorkflowRule)]

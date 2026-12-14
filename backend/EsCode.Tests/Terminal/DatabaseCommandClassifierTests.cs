@@ -16,8 +16,8 @@ public sealed class DatabaseCommandClassifierTests
 
     private static readonly PathProbe Probe = new(p => Files.ContainsKey(p), _ => false, p => Files.GetValueOrDefault(p));
 
-    private static DestructiveCommandVerdict? Classify(string command, ShellDialect dialect = ShellDialect.Posix) =>
-        DestructiveCommandClassifier.Classify(command, Probe, dialect);
+    private static CommandAssessment Classify(string command, ShellDialect dialect = ShellDialect.Posix) =>
+        CommandGuard.Assess(command, Probe, dialect);
 
     [Theory]
     [InlineData("psql -c 'SELECT * FROM users'")]
@@ -30,7 +30,6 @@ public sealed class DatabaseCommandClassifierTests
     [InlineData("mysql -u app -e 'DESCRIBE users'")]
     [InlineData("mysql --execute='SELECT name FROM t WHERE note = \"drop table x\"'")]
     [InlineData("psql -c \"SELECT 'DELETE FROM users' AS text\"")]
-    [InlineData("psql -c 'SELECT 1 -- DROP TABLE users'")]
     [InlineData("psql -c 'SELECT 1 /* DELETE FROM users */'")]
     [InlineData("sqlcmd -S db -Q \"SELECT TOP 5 * FROM [Orders]\"")]
     [InlineData("sqlite3 app.db 'SELECT * FROM t' '.tables'")]
@@ -44,7 +43,12 @@ public sealed class DatabaseCommandClassifierTests
     [InlineData("dotnet ef migrations list")]
     [InlineData("prisma generate")]
     [InlineData("alembic current")]
-    public void Safe(string command) => Assert.Null(Classify(command));
+    public void Reads_NeedTheNormalApproval_AndAreNeverRefused(string command)
+    {
+        var assessment = Classify(command);
+        Assert.Equal(CommandSafety.NeedsApproval, assessment.Level);
+        Assert.DoesNotContain(assessment.Hits, h => h.Rule is "sql-forbidden" or "sql-unbounded-write");
+    }
 
     [Theory]
     [InlineData("psql -c \"UPDATE orders SET status = 'shipped' WHERE id = 7\"")]
@@ -59,15 +63,15 @@ public sealed class DatabaseCommandClassifierTests
     [InlineData("redis-cli SET user:1:status active")]
     public void AllowedWrite_FollowsTheNormalPolicy(string command)
     {
-        var verdict = Classify(command)!;
-        Assert.Equal(CommandGuardLevel.Inform, verdict.Level);
-        Assert.All(verdict.Hits, h => Assert.Equal("sql-write", h.Rule));
+        var verdict = Classify(command);
+        Assert.Equal(CommandSafety.NeedsApproval, verdict.Level);
+        Assert.Contains(verdict.Hits, h => h.Rule == "sql-write");
     }
 
     [Fact]
     public void Update_DescribesTableColumnsAndWhere()
     {
-        var detail = Classify("psql -c \"UPDATE orders SET status = 'x', note = 'y' WHERE id = 7\"")!.Hits[0].Details[0];
+        var detail = Classify("psql -c \"UPDATE orders SET status = 'x', note = 'y' WHERE id = 7\"").Hits.First(h => h.Rule == "sql-write").Details[0];
         Assert.Contains("tablo: orders", detail);
         Assert.Contains("sütunlar: status, note", detail);
         Assert.Contains("koşul (WHERE): id = 7", detail);
@@ -81,14 +85,20 @@ public sealed class DatabaseCommandClassifierTests
     [InlineData("mongosh --eval 'db.users.updateMany({}, { $set: { a: 1 } })'")]
     public void UnboundedUpdate_AlwaysAsksWithWarning(string command)
     {
-        var verdict = Classify(command)!;
-        Assert.Equal(CommandGuardLevel.Ask, verdict.Level);
+        var verdict = Classify(command);
+        Assert.Equal(CommandSafety.Destructive, verdict.Level);
         Assert.Contains(verdict.Hits, h => h.Rule == "sql-unbounded-write");
         Assert.Contains("tüm satırları", verdict.Warning);
     }
 
     [Theory]
     [InlineData("psql -c 'DELETE FROM users WHERE id = 1'")]
+    [InlineData("psql -c 'SELECT 1 -- DROP TABLE users'")]
+    [InlineData("mysql -e 'SELECT 1 # x\nDELETE FROM users'")]
+    [InlineData("mysql -e 'SELECT 1 /*M! ; DROP TABLE users */'")]
+    [InlineData("mysql -e 'SELECT 1 --x\nDELETE FROM t'")]
+    [InlineData("mongosh --eval 'db.users[\"delete\" + \"Many\"]({})'")]
+    [InlineData("redis-cli UNLINK k")]
     [InlineData("psql -c 'delete from users'")]
     [InlineData("psql -c 'DrOp TaBlE users'")]
     [InlineData("psql -c 'TRUNCATE orders'")]
@@ -132,16 +142,15 @@ public sealed class DatabaseCommandClassifierTests
     [InlineData("pg_restore --clean -d shop dump.sql")]
     public void Forbidden(string command)
     {
-        var verdict = Classify(command)!;
-        Assert.Equal(CommandGuardLevel.Forbid, verdict.Level);
+        Assert.Equal(CommandSafety.Forbidden, Classify(command).Level);
     }
 
     [Fact]
     public void Sqlcmd_OnWindowsDialects()
     {
-        Assert.Equal(CommandGuardLevel.Forbid, Classify("sqlcmd -S . -Q \"DELETE FROM Orders\"", ShellDialect.PowerShell)!.Level);
-        Assert.Equal(CommandGuardLevel.Forbid, Classify("sqlcmd -S . -Q \"DROP TABLE x\"", ShellDialect.Cmd)!.Level);
-        Assert.Null(Classify("sqlcmd -S . -Q \"SELECT 1\"", ShellDialect.Cmd));
+        Assert.Equal(CommandSafety.Forbidden, Classify("sqlcmd -S . -Q \"DELETE FROM Orders\"", ShellDialect.PowerShell).Level);
+        Assert.Equal(CommandSafety.Forbidden, Classify("sqlcmd -S . -Q \"DROP TABLE x\"", ShellDialect.Cmd).Level);
+        Assert.Equal(CommandSafety.NeedsApproval, Classify("sqlcmd -S . -Q \"SELECT 1\"", ShellDialect.Cmd).Level);
     }
 
     [Theory]
@@ -171,20 +180,15 @@ public sealed class DatabaseCommandClassifierTests
     [InlineData("npx prisma migrate deploy")]
     [InlineData("alembic upgrade head")]
     [InlineData("rails db:migrate")]
-    public void Unsure_IsAsked(string command)
-    {
-        var verdict = Classify(command)!;
-        Assert.Equal(CommandGuardLevel.Ask, verdict.Level);
-        Assert.Contains(verdict.Hits, h => h.Rule == "terminal-unsure");
-    }
+    public void Unsure_IsAsked(string command) => Assert.Equal(CommandSafety.NeedsApproval, Classify(command).Level);
 
     [Fact]
     public void StrictestStatementDecides()
     {
-        Assert.Equal(CommandGuardLevel.Forbid, Classify("psql -c 'UPDATE t SET a = 1 WHERE id = 1; DROP TABLE t; SELECT 1'")!.Level);
-        Assert.Equal(CommandGuardLevel.Ask, Classify("psql -c 'UPDATE t SET a = 1 WHERE id = 1; UPDATE t SET b = 2'")!.Level);
+        Assert.Equal(CommandSafety.Forbidden, Classify("psql -c 'UPDATE t SET a = 1 WHERE id = 1; DROP TABLE t; SELECT 1'").Level);
+        Assert.Equal(CommandSafety.Destructive, Classify("psql -c 'UPDATE t SET a = 1 WHERE id = 1; UPDATE t SET b = 2'").Level);
     }
 
     [Fact]
-    public void NonDatabaseWork_StaysFree() => Assert.Null(Classify("npm test && dotnet build"));
+    public void NonDatabaseWork_IsNotFlagged() => Assert.Empty(Classify("npm test && dotnet build").Hits);
 }

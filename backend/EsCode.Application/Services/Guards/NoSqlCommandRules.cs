@@ -13,6 +13,10 @@ namespace EsCode.Application.Services.Guards;
 internal static class NoSqlCommandRules
 {
     private static readonly Regex MethodCall = new(@"\.\s*([A-Za-z_]\w*)\s*\(", RegexOptions.CultureInvariant);
+    private static readonly Regex ForbiddenMongo = new(
+        @"\b(delete(One|Many)?|drop\w*|remove|findOneAndDelete|findAndModify|renameCollection|deleteIndex\w*)\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
     private static readonly Regex UnboundedUpdate = new(@"\.\s*update(Many)?\s*\(\s*\{\s*\}", RegexOptions.CultureInvariant);
 
     private static readonly HashSet<string> MongoWrites = new(StringComparer.Ordinal)
@@ -112,16 +116,20 @@ internal static class NoSqlCommandRules
         foreach (var script in scripts)
         {
             var shown = DestructiveCommandClassifier.Shorten(script);
+            // Deny direction: a forbidden method name ANYWHERE (also as a string, e.g. ["delete" + "Many"]) refuses the script.
+            foreach (Match m in ForbiddenMongo.Matches(script))
+            {
+                state.Findings.Add(DestructiveFindings.SqlForbidden, $"{m.Value}: {shown}");
+            }
             if (script.Contains("$out", StringComparison.Ordinal) || script.Contains("$merge", StringComparison.Ordinal)) state.Unsure("aggregate $out/$merge bir koleksiyona yazar", shown);
+            if (script.Contains('[') || script.Contains("eval", StringComparison.Ordinal) || script.Contains("runCommand", StringComparison.Ordinal))
+            {
+                state.Unsure("Mongo betiği köşeli parantezle erişim, eval veya runCommand içeriyor", shown);
+            }
             foreach (Match m in MethodCall.Matches(script))
             {
                 var method = m.Groups[1].Value;
-                if (method.StartsWith("delete", StringComparison.Ordinal) || method.StartsWith("drop", StringComparison.Ordinal) ||
-                    method is "remove" or "findOneAndDelete" or "findAndModify" or "renameCollection")
-                {
-                    state.Findings.Add(DestructiveFindings.SqlForbidden, $"{method}: {shown}");
-                }
-                else if (MongoWrites.Contains(method))
+                if (MongoWrites.Contains(method))
                 {
                     state.Findings.Add(UnboundedUpdate.IsMatch(script) ? DestructiveFindings.SqlUnbounded : DestructiveFindings.SqlWrite, $"{method}: {shown}");
                 }

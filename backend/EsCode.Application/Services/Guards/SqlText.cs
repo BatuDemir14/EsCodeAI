@@ -6,15 +6,17 @@ namespace EsCode.Application.Services.Guards;
 /// Prepares SQL text for <see cref="SqlStatementClassifier"/>: removes comments (<c>--</c>, <c>/* */</c>) and replaces
 /// string literals, quoted identifiers and dollar-quoted bodies (<c>$$…$$</c>, <c>$tag$…$tag$</c>) with a placeholder,
 /// so neither can hide or fake a statement. MySQL executable comments (<c>/*! … */</c>, <c>/*+ … */</c> hints) are kept
-/// as code. <c>#</c> is never treated as a comment (in PostgreSQL it is an operator), so text after it is still judged.
-/// Backslash escapes inside strings are dialect-dependent; <see cref="Strip"/> is run both ways and the caller judges
-/// both results. Returns null when a quote or comment is not closed.
+/// (and MariaDB <c>/*M! … */</c>) as code. Whether <c>--</c> and <c>#</c> start comments and whether backslashes escape inside
+/// strings depends on the database; the caller runs <see cref="Strip"/> under every combination and refuses if ANY
+/// reading shows a forbidden statement. Returns null when a quote or comment is not closed.
 /// </summary>
 internal static class SqlText
 {
     public const string Literal = "'?'";
 
-    public static string? Strip(string sql, bool backslashEscapes)
+    /// <param name="dashComments">Whether <c>--</c> starts a comment (MySQL needs a space after it; treat both readings).</param>
+    /// <param name="hashComments">Whether <c>#</c> starts a comment (MySQL yes, PostgreSQL no).</param>
+    public static string? Strip(string sql, bool backslashEscapes, bool dashComments = true, bool hashComments = false)
     {
         var sb = new StringBuilder(sql.Length);
         int i = 0;
@@ -22,7 +24,7 @@ internal static class SqlText
         {
             char c = sql[i];
             char n = i + 1 < sql.Length ? sql[i + 1] : '\0';
-            if (c == '-' && n == '-')
+            if ((c == '-' && n == '-' && dashComments) || (c == '#' && hashComments))
             {
                 int end = sql.IndexOf('\n', i);
                 i = end < 0 ? sql.Length : end;
@@ -32,11 +34,12 @@ internal static class SqlText
             {
                 int end = sql.IndexOf("*/", i + 2, StringComparison.Ordinal);
                 if (end < 0) return null;
-                if (i + 2 < sql.Length && sql[i + 2] is '!' or '+')
+                if (i + 2 < sql.Length && (sql[i + 2] is '!' or '+' || (sql[i + 2] == 'M' && i + 3 < sql.Length && sql[i + 3] == '!')))
                 {
-                    // Executable comment: keep its content (minus an optional version number) as code.
-                    var inner = sql[(i + 3)..end].TrimStart("0123456789".ToCharArray());
-                    var stripped = Strip(inner, backslashEscapes);
+                    // Executable comment (MySQL /*! */, MariaDB /*M! */, hints): keep its content (minus a version number) as code.
+                    int contentStart = sql[i + 2] == 'M' ? i + 4 : i + 3;
+                    var inner = sql[contentStart..end].TrimStart("0123456789".ToCharArray());
+                    var stripped = Strip(inner, backslashEscapes, dashComments, hashComments);
                     if (stripped is null) return null;
                     sb.Append(' ').Append(stripped).Append(' ');
                 }

@@ -38,6 +38,9 @@ public sealed class AgentJob
 
     /// <summary>The job's worktree (outside the user's folder, under the app data directory).</summary>
     public string? WorktreePath { get; set; }
+
+    /// <summary>The worktree's administrative folder in the user's repository (<c>.git/worktrees/&lt;name&gt;</c>).</summary>
+    public string? WorktreeGitDir { get; set; }
     public string? BranchName { get; set; }
 
     /// <summary>Commit the worktree was created from (the user's HEAD at start).</summary>

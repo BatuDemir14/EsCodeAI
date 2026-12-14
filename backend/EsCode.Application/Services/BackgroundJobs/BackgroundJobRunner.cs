@@ -39,6 +39,10 @@ public sealed class BackgroundJobRunner
     }
 
     /// <summary>The folder the job works in: the worktree, or the root's sub-folder of it when the root is below the repository top.</summary>
+    /// <summary>The recorded worktree of the job, for Git calls that must not trust the worktree's own <c>.git</c> file.</summary>
+    public static JobWorktree Worktree(AgentJob job) =>
+        new(job.RepositoryRoot!, job.WorktreePath!, job.WorktreeGitDir!, job.BaseCommit!);
+
     public static string JobRoot(AgentJob job) =>
         string.IsNullOrEmpty(job.RootPrefix)
             ? job.WorktreePath!
@@ -120,8 +124,13 @@ public sealed class BackgroundJobRunner
         string? commitError = null;
         try
         {
-            tip = await _worktrees.CommitAllAsync(job.WorktreePath!, $"EsCode arka plan işi: {job.Name}", CancellationToken.None);
+            tip = await _worktrees.CommitAllAsync(Worktree(job), $"EsCode arka plan işi: {job.Name}", CancellationToken.None);
             changes = await _worktrees.GetChangesAsync(job.RepositoryRoot!, job.BaseCommit!, tip, CancellationToken.None);
+        }
+        catch (WorktreeSafetyException ex)
+        {
+            commitError = ex.Message;
+            stopReason = ex.StopReason;
         }
         catch (Exception ex)
         {
@@ -134,7 +143,9 @@ public sealed class BackgroundJobRunner
             j.ResultCommit = tip;
             j.ModifiedFiles = changes.Select(c => c.Path).ToList();
             j.CompletedAtUtc = DateTime.UtcNow;
-            j.StopReason = timedOut ? TimeLimitStopReason : stopReason;
+            j.StopReason = commitError is not null && stopReason is WorktreeSafetyException.TamperedStopReason or WorktreeSafetyException.UnsafeAttributesStopReason
+                ? stopReason
+                : timedOut ? TimeLimitStopReason : stopReason;
             j.Status = cancelled
                 ? AgentTaskStatus.Cancelled
                 : error is not null || commitError is not null

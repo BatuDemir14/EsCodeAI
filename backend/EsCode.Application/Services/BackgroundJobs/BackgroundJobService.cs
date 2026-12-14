@@ -80,6 +80,7 @@ public sealed class BackgroundJobService : IBackgroundJobService, IDisposable
 
         var created = await _worktrees.CreateAsync(repository, job.Id, title, ct);
         job.WorktreePath = created.WorktreePath;
+        job.WorktreeGitDir = created.GitDir;
         job.BranchName = created.BranchName;
         job.BaseCommit = created.BaseCommit;
         job.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Çalışma kopyası {created.BaseCommit[..Math.Min(12, created.BaseCommit.Length)]} commit'inden '{created.BranchName}' dalında oluşturuldu; sırada.");
@@ -121,14 +122,33 @@ public sealed class BackgroundJobService : IBackgroundJobService, IDisposable
         return await _worktrees.GetFileVersionsAsync(job.RepositoryRoot!, job.BaseCommit!, job.ResultCommit!, path, ct);
     }
 
-    public async Task<BackgroundJobActionResult> MergeAsync(string jobId, bool squash, CancellationToken ct = default)
+    public async Task<BackgroundJobActionResult> MergeAsync(string jobId, bool squash, string? reviewedCommit = null, CancellationToken ct = default)
     {
+        var running = _jobs.GetJob(jobId);
+        if (running is { Isolation: JobIsolationMode.Worktree } && _scheduler.IsActive(jobId))
+        {
+            // Never merge what is still changing: stop the job; its final result needs a review of its own.
+            Cancel(jobId);
+            await _scheduler.WhenFinished(jobId).WaitAsync(ct);
+            return BackgroundJobActionResult.Invalid("İş hâlâ çalışıyordu; durduruldu. Son hâlini inceleyip yeniden uygulayın.", running);
+        }
+
         await _actionLock.WaitAsync(ct);
         try
         {
             var job = _jobs.GetJob(jobId);
             if (job is null || job.Isolation != JobIsolationMode.Worktree) return BackgroundJobActionResult.NotFound();
             if (ReviewBlocker(job) is { } blocker) return BackgroundJobActionResult.Invalid(blocker, job);
+            if (job.StopReason is WorktreeSafetyException.TamperedStopReason or WorktreeSafetyException.UnsafeAttributesStopReason)
+            {
+                return BackgroundJobActionResult.Refused("Bu işin çalışma kopyası güvenlik denetiminden geçmedi; değişiklikleri uygulanamaz, yalnızca atılabilir.", job);
+            }
+            if (reviewedCommit is not null && !string.Equals(reviewedCommit, job.ResultCommit, StringComparison.OrdinalIgnoreCase))
+            {
+                return BackgroundJobActionResult.Invalid("İncelediğiniz sonuç işin son sonucu değil; değişiklikleri yeniden inceleyin.", job);
+            }
+            // Nothing of the job may run while its result is applied (language servers, MCP servers of the worktree).
+            await _cleaner.StopProcessesAsync(job, ct);
             var changes = await _worktrees.GetChangesAsync(job.RepositoryRoot!, job.BaseCommit!, job.ResultCommit!, ct);
             if (changes.Count == 0) return BackgroundJobActionResult.Invalid("Bu işte uygulanacak değişiklik yok.", job);
 
@@ -222,18 +242,17 @@ public sealed class BackgroundJobService : IBackgroundJobService, IDisposable
             }
         }
 
-        var owned = _jobs.GetJobs()
-            .Where(j => j.Isolation == JobIsolationMode.Worktree && !j.CleanedUp && j.WorktreePath is not null)
-            .Select(j => j.WorktreePath!)
-            .ToList();
-        await _worktrees.RemoveOrphansAsync(owned, ct);
+        var all = _jobs.GetJobs().Where(j => j.Isolation == JobIsolationMode.Worktree).ToList();
+        var owned = all.Where(j => !j.CleanedUp && j.WorktreePath is not null).Select(j => j.WorktreePath!).ToList();
+        var repositories = all.Where(j => j.RepositoryRoot is not null).Select(j => j.RepositoryRoot!).Distinct().ToList();
+        await _worktrees.RemoveOrphansAsync(owned, repositories, ct);
     }
 
     private async Task CommitLeftoversAsync(AgentJob job, CancellationToken ct)
     {
         try
         {
-            var tip = await _worktrees.CommitAllAsync(job.WorktreePath!, $"EsCode arka plan işi (yarıda kaldı): {job.Name}", ct);
+            var tip = await _worktrees.CommitAllAsync(BackgroundJobRunner.Worktree(job), $"EsCode arka plan işi (yarıda kaldı): {job.Name}", ct);
             var changes = await _worktrees.GetChangesAsync(job.RepositoryRoot!, job.BaseCommit!, tip, ct);
             _jobs.UpdateJob(job.Id, j =>
             {
@@ -243,7 +262,11 @@ public sealed class BackgroundJobService : IBackgroundJobService, IDisposable
         }
         catch (Exception ex)
         {
-            _jobs.UpdateJob(job.Id, j => j.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Yarıda kalan değişiklikler commit edilemedi: {ex.Message}"));
+            _jobs.UpdateJob(job.Id, j =>
+            {
+                if (ex is WorktreeSafetyException safety) j.StopReason = safety.StopReason;
+                j.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Yarıda kalan değişiklikler commit edilemedi: {ex.Message}");
+            });
         }
     }
 

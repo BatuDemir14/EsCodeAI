@@ -61,7 +61,7 @@ public sealed class AgentJobsController : ControllerBase
 
     [HttpPost("agents/jobs/{id}/merge")]
     public async Task<IActionResult> Merge(string id, [FromBody] BackgroundJobMergeDto? body, CancellationToken ct)
-        => ToResponse(await _backgroundJobs.MergeAsync(id, body?.Squash ?? false, ct));
+        => ToResponse(await _backgroundJobs.MergeAsync(id, body?.Squash ?? false, body?.ReviewedCommit, ct));
 
     [HttpPost("agents/jobs/{id}/keep-branch")]
     public async Task<IActionResult> KeepAsBranch(string id, CancellationToken ct)

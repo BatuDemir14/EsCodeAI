@@ -20,6 +20,8 @@ public sealed class GitWorktreeService : IWorktreeService
     private readonly IAppDataPaths _paths;
     private readonly GitJobDiffReader _diffs;
     private readonly GitJobMerger _merger;
+    private readonly WorktreeIntegrity _integrity;
+    private readonly GitAttributesReader _attributes;
 
     public GitWorktreeService(WorktreeGitRunner git, WorktreeOptions options, IAppDataPaths paths)
     {
@@ -27,7 +29,9 @@ public sealed class GitWorktreeService : IWorktreeService
         _options = options;
         _paths = paths;
         _diffs = new GitJobDiffReader(git, options);
-        _merger = new GitJobMerger(git, this);
+        _integrity = new WorktreeIntegrity(git);
+        _attributes = new GitAttributesReader(git);
+        _merger = new GitJobMerger(git, this, _attributes);
     }
 
     public string WorktreesDirectory => Path.Combine(_paths.DataRoot, "worktrees");
@@ -117,26 +121,52 @@ public sealed class GitWorktreeService : IWorktreeService
             if (Directory.Exists(path)) await RemoveWorktreeAsync(repository.RepositoryRoot, path, CancellationToken.None);
             throw new InvalidOperationException("Çalışma kopyası oluşturulamadı: " + add.StandardError.Trim());
         }
-        return new WorktreeCreation(path, branch, repository.HeadCommit);
+        var gitDir = await _integrity.ReadNewAsync(repository.RepositoryRoot, path, ct);
+        return new WorktreeCreation(path, branch, repository.HeadCommit, gitDir);
     }
 
-    public async Task<string> CommitAllAsync(string worktreePath, string message, CancellationToken ct = default)
+    public async Task<string> CommitAllAsync(JobWorktree worktree, string message, CancellationToken ct = default)
     {
-        EnsureOurs(worktreePath);
-        var add = await _git.RunAsync(worktreePath, ["add", "-A"], ct);
+        EnsureOurs(worktree.WorktreePath);
+        await _integrity.VerifyAsync(worktree, ct);
+        var env = WorktreeIntegrity.Environment(worktree);
+        var cwd = worktree.WorktreePath;
+
+        var keys = await _attributes.ConfigurationKeysAsync(cwd, env, ct);
+        var assignments = GitAttributesReader.FromWorkingTree(cwd);
+        var problem = await GitAttributesGuard.FindProblemAsync(
+            assignments, keys, file => _attributes.ReadBlobAsync(worktree.RepositoryRoot, worktree.BaseCommit, file, ct));
+        if (problem is not null) throw new WorktreeSafetyException(problem, tampered: false);
+        var neutralize = GitAttributesGuard.NeutralizingConfiguration(assignments, keys);
+
+        await _integrity.VerifyAsync(worktree, ct);
+        var add = await _git.RunAsync(cwd, ["add", "-A", "--", "."], null, env, neutralize, ct);
         if (!add.Succeeded) throw new InvalidOperationException("Değişiklikler hazırlanamadı: " + add.StandardError.Trim());
 
-        var staged = await _git.RunAsync(worktreePath, ["diff", "--cached", "--quiet"], ct);
+        var staged = await _git.RunAsync(cwd, ["diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv"], null, env, neutralize, ct);
         if (staged.ExitCode == 1)
         {
-            var identity = await IdentityArgumentsAsync(worktreePath, ct);
-            var commit = await _git.RunAsync(worktreePath, [.. identity, "commit", "--no-verify", "-q", "-m", message], ct);
+            var identity = await IdentityArgumentsAsync(cwd, env, ct);
+            var commit = await _git.RunAsync(cwd, ["commit", "--no-verify", "-q", "-m", message], null, env, [.. neutralize, .. identity], ct);
             if (!commit.Succeeded) throw new InvalidOperationException("Değişiklikler commit edilemedi: " + commit.StandardError.Trim());
         }
 
-        var head = await _git.RunAsync(worktreePath, ["rev-parse", "--verify", "HEAD^{commit}"], ct);
-        if (!head.Succeeded) throw new InvalidOperationException("Dalın ucu okunamadı: " + head.StandardError.Trim());
-        return head.Trimmed;
+        var tip = await _git.RunAsync(cwd, ["rev-parse", "--verify", "HEAD^{commit}"], null, env, null, ct);
+        if (!tip.Succeeded) throw new InvalidOperationException("Dalın ucu okunamadı: " + tip.StandardError.Trim());
+        // The agent may have committed by itself from its terminal: what is in the branch is checked as well.
+        if (await FindUnsafeAttributesAsync(worktree.RepositoryRoot, worktree.BaseCommit, tip.Trimmed, ct) is { } committed)
+        {
+            throw new WorktreeSafetyException(committed, tampered: false);
+        }
+        return tip.Trimmed;
+    }
+
+    public async Task<string?> FindUnsafeAttributesAsync(string repositoryRoot, string baseCommit, string commit, CancellationToken ct = default)
+    {
+        var keys = await _attributes.ConfigurationKeysAsync(repositoryRoot, null, ct);
+        var assignments = await _attributes.FromCommitAsync(repositoryRoot, commit, ct);
+        return await GitAttributesGuard.FindProblemAsync(
+            assignments, keys, file => _attributes.ReadBlobAsync(repositoryRoot, baseCommit, file, ct));
     }
 
     public Task<IReadOnlyList<JobFileChange>> GetChangesAsync(string repositoryRoot, string baseCommit, string tipCommit, CancellationToken ct = default) =>
@@ -174,26 +204,55 @@ public sealed class GitWorktreeService : IWorktreeService
         return delete.Succeeded ? null : delete.StandardError.Trim();
     }
 
-    public async Task<int> RemoveOrphansAsync(IReadOnlyCollection<string> ownedWorktreePaths, CancellationToken ct = default)
+    public async Task<int> RemoveOrphansAsync(
+        IReadOnlyCollection<string> ownedWorktreePaths,
+        IReadOnlyCollection<string> knownRepositoryRoots,
+        CancellationToken ct = default)
     {
         if (!Directory.Exists(WorktreesDirectory)) return 0;
         var owned = ownedWorktreePaths.Select(Normalize).ToHashSet(PathComparer);
+        var commonDirs = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var root in knownRepositoryRoots.Where(Directory.Exists).Distinct(PathComparer))
+        {
+            if (await _integrity.CommonDirAsync(root, ct) is { } common) commonDirs[Path.TrimEndingDirectorySeparator(common)] = root;
+        }
+
         int removed = 0;
         foreach (var repoDir in Directory.EnumerateDirectories(WorktreesDirectory))
         {
             foreach (var dir in Directory.EnumerateDirectories(repoDir))
             {
                 if (owned.Contains(Normalize(dir))) continue;
-                // A worktree's ".git" file names its repository; Git removes only this worktree's entry there.
-                if (File.Exists(Path.Combine(dir, ".git")))
+                // Git is asked to drop the worktree's entry only from a known repository, run from that repository:
+                // the folder's own ".git" pointer is never followed.
+                if (KnownRepositoryOf(dir, commonDirs) is { } repositoryRoot)
                 {
-                    await _git.RunAsync(dir, ["worktree", "remove", "--force", dir], _options.CheckoutTimeout, ct);
+                    await _git.RunAsync(repositoryRoot, ["worktree", "remove", "--force", dir], _options.CheckoutTimeout, ct);
                 }
                 if (!Directory.Exists(dir) || DeleteDirectory(dir)) removed++;
             }
             if (!Directory.EnumerateFileSystemEntries(repoDir).Any()) DeleteDirectory(repoDir);
         }
         return removed;
+    }
+
+    private static string? KnownRepositoryOf(string worktreeDir, Dictionary<string, string> commonDirs)
+    {
+        try
+        {
+            var gitDir = WorkspacePathGuard.ResolveRealPath(WorktreeIntegrity.ReadPointer(worktreeDir));
+            var parent = gitDir is null ? null : Path.GetDirectoryName(gitDir);
+            if (parent is null || Path.GetFileName(parent) != "worktrees") return null;
+            return commonDirs.GetValueOrDefault(Path.GetDirectoryName(parent)!);
+        }
+        catch (WorktreeSafetyException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
     }
 
     /// <summary>True when the path is one of our worktree folders (or below one).</summary>
@@ -225,14 +284,14 @@ public sealed class GitWorktreeService : IWorktreeService
         throw new InvalidOperationException("Boş bir dal adı bulunamadı.");
     }
 
-    private async Task<string[]> IdentityArgumentsAsync(string worktreePath, CancellationToken ct)
+    private async Task<List<string>> IdentityArgumentsAsync(string cwd, Dictionary<string, string> env, CancellationToken ct)
     {
-        var name = await _git.RunAsync(worktreePath, ["config", "--get", "user.name"], ct);
-        var email = await _git.RunAsync(worktreePath, ["config", "--get", "user.email"], ct);
-        var args = new List<string>();
-        if (!name.Succeeded || name.Trimmed.Length == 0) args.AddRange(["-c", "user.name=EsCode"]);
-        if (!email.Succeeded || email.Trimmed.Length == 0) args.AddRange(["-c", "user.email=escode@localhost.invalid"]);
-        return args.ToArray();
+        var name = await _git.RunAsync(cwd, ["config", "--get", "user.name"], null, env, null, ct);
+        var email = await _git.RunAsync(cwd, ["config", "--get", "user.email"], null, env, null, ct);
+        var settings = new List<string>();
+        if (!name.Succeeded || name.Trimmed.Length == 0) settings.Add("user.name=EsCode");
+        if (!email.Succeeded || email.Trimmed.Length == 0) settings.Add("user.email=escode@localhost.invalid");
+        return settings;
     }
 
     private static bool IsInsideReal(string root, string path)

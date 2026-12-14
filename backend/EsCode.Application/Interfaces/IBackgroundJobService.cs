@@ -24,8 +24,12 @@ public interface IBackgroundJobService
     /// <summary>One changed file at the base commit and at the job's result; null when the job or the file is unknown.</summary>
     Task<JobFileVersions?> GetFileAsync(string jobId, string path, CancellationToken ct = default);
 
-    /// <summary>Merges the job branch into the user's current branch (explicit user action only); then removes the worktree and branch.</summary>
-    Task<BackgroundJobActionResult> MergeAsync(string jobId, bool squash, CancellationToken ct = default);
+    /// <summary>
+    /// Merges the job's reviewed commit into the user's current branch (explicit user action only); then removes the
+    /// worktree and branch. <paramref name="reviewedCommit"/> is the result the user looked at: when the job's result
+    /// differs, nothing is merged. A job that is still running is stopped and nothing is merged.
+    /// </summary>
+    Task<BackgroundJobActionResult> MergeAsync(string jobId, bool squash, string? reviewedCommit = null, CancellationToken ct = default);
 
     /// <summary>Removes the worktree and keeps the branch for the user.</summary>
     Task<BackgroundJobActionResult> KeepAsBranchAsync(string jobId, CancellationToken ct = default);

@@ -18,8 +18,12 @@ public interface IWorktreeService
     /// <summary>Creates the job's worktree from <see cref="WorktreeInspection.HeadCommit"/> on a new <c>escode/…</c> branch.</summary>
     Task<WorktreeCreation> CreateAsync(WorktreeInspection repository, string jobId, string shortName, CancellationToken ct = default);
 
-    /// <summary>Commits every change in the worktree to its branch; returns the branch tip (unchanged when there was nothing to commit).</summary>
-    Task<string> CommitAllAsync(string worktreePath, string message, CancellationToken ct = default);
+    /// <summary>
+    /// Commits every change in the worktree to its branch; returns the branch tip (unchanged when there was nothing to
+    /// commit). Throws <see cref="WorktreeSafetyException"/> when the worktree's <c>.git</c> pointer was changed or its
+    /// <c>.gitattributes</c> name drivers the user's configuration does not define.
+    /// </summary>
+    Task<string> CommitAllAsync(JobWorktree worktree, string message, CancellationToken ct = default);
 
     /// <summary>Files that differ between the two commits.</summary>
     Task<IReadOnlyList<JobFileChange>> GetChangesAsync(string repositoryRoot, string baseCommit, string tipCommit, CancellationToken ct = default);
@@ -34,12 +38,21 @@ public interface IWorktreeService
     /// </summary>
     Task<JobMergeResult> MergeAsync(string rootPath, string branchName, string expectedTip, bool squash, string message, CancellationToken ct = default);
 
+    /// <summary>Same check as before a commit, for the files of a commit (an agent may have committed itself): null when safe, else why not.</summary>
+    Task<string?> FindUnsafeAttributesAsync(string repositoryRoot, string baseCommit, string commit, CancellationToken ct = default);
+
     /// <summary>Removes one of our worktrees (and its folder). Returns an error message, or null.</summary>
     Task<string?> RemoveWorktreeAsync(string repositoryRoot, string worktreePath, CancellationToken ct = default);
 
     /// <summary>Deletes one of our <c>escode/</c> branches. Returns an error message, or null.</summary>
     Task<string?> DeleteBranchAsync(string repositoryRoot, string branchName, CancellationToken ct = default);
 
-    /// <summary>Removes worktree folders of ours that no job owns any more; returns how many were removed.</summary>
-    Task<int> RemoveOrphansAsync(IReadOnlyCollection<string> ownedWorktreePaths, CancellationToken ct = default);
+    /// <summary>
+    /// Removes worktree folders of ours that no job owns any more; returns how many were removed. Git is only asked to
+    /// drop a worktree's entry in one of <paramref name="knownRepositoryRoots"/>; otherwise only the folder is deleted.
+    /// </summary>
+    Task<int> RemoveOrphansAsync(
+        IReadOnlyCollection<string> ownedWorktreePaths,
+        IReadOnlyCollection<string> knownRepositoryRoots,
+        CancellationToken ct = default);
 }

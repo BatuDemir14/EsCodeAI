@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Services.Rules;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
@@ -68,6 +69,7 @@ public sealed class DiffReviewService : IDiffReviewService
         string? sessionId,
         CancellationToken ct)
     {
+        if (GitMetadataPath.IsGitMetadata(normalizedRel)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
 
         bool exists = File.Exists(fullPath);
         string diskContent = exists ? await File.ReadAllTextAsync(fullPath, ct) : string.Empty;
@@ -161,6 +163,7 @@ public sealed class DiffReviewService : IDiffReviewService
             return diff;
         }
 
+        if (GitMetadataPath.IsGitMetadata(diff.RelativePath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         var fullPath = _workspaceService.ValidateAndResolvePath(diff.WorkspacePath, diff.RelativePath);
         if (File.Exists(fullPath))
         {
@@ -200,6 +203,7 @@ public sealed class DiffReviewService : IDiffReviewService
             return diff;
         }
 
+        if (GitMetadataPath.IsGitMetadata(diff.RelativePath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         var fullPath = _workspaceService.ValidateAndResolvePath(diff.WorkspacePath, diff.RelativePath);
         if (File.Exists(fullPath))
         {

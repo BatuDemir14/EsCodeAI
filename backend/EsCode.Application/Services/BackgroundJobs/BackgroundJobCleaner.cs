@@ -43,6 +43,17 @@ public sealed class BackgroundJobCleaner
         _turns = turns;
     }
 
+    /// <summary>Stops the language servers and MCP servers that run for the job's worktree.</summary>
+    public async Task StopProcessesAsync(AgentJob job, CancellationToken ct = default)
+    {
+        if (job.WorktreePath is null) return;
+        foreach (var root in new[] { BackgroundJobRunner.JobRoot(job), job.WorktreePath }.Distinct())
+        {
+            await _languageServers.StopAsync(root, null, ct);
+            await _mcp.StopWorkspaceServersAsync(root);
+        }
+    }
+
     /// <summary>Null when everything was removed; otherwise what could not be (the job stays not cleaned up).</summary>
     public async Task<string?> CleanAsync(AgentJob job, bool deleteBranch, CancellationToken ct = default)
     {
@@ -54,10 +65,9 @@ public sealed class BackgroundJobCleaner
         using var exclusive = _turns.TryBeginRestore("bgjob-clean-" + job.Id, roots);
         if (exclusive is null) return "İş hâlâ çalışma kopyasında çalışıyor; durmasını bekleyin.";
 
+        await StopProcessesAsync(job, ct);
         foreach (var root in roots)
         {
-            await _languageServers.StopAsync(root, null, ct);
-            await _mcp.StopWorkspaceServersAsync(root);
             await _codeIndex.DeleteAsync(root, ct);
             await _pendingDiffs.CancelPendingSinceAsync([root], DateTime.MinValue, ct);
             _hooks.Revoke(root);

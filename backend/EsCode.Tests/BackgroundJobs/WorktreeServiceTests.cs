@@ -1,4 +1,5 @@
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using EsCode.Application.Services.Rules;
 
 namespace EsCode.Tests.BackgroundJobs;
@@ -113,7 +114,7 @@ public sealed class WorktreeServiceTests : IDisposable
         var owned = await Worktrees.CreateAsync(inspection, "11111111111111111111111111111111", "kalan");
         var orphan = await Worktrees.CreateAsync(inspection, "22222222222222222222222222222222", "sahipsiz");
 
-        var removed = await Worktrees.RemoveOrphansAsync([owned.WorktreePath]);
+        var removed = await Worktrees.RemoveOrphansAsync([owned.WorktreePath], [_host.Repo]);
 
         Assert.Equal(1, removed);
         Assert.True(Directory.Exists(owned.WorktreePath));
@@ -127,15 +128,16 @@ public sealed class WorktreeServiceTests : IDisposable
     public async Task CommitAll_CommitsEverythingOnTheJobBranch_AndReturnsTheTip()
     {
         var created = await Worktrees.CreateAsync(await Worktrees.InspectAsync(_host.Repo), "33333333333333333333333333333333", "iş");
-        Assert.Equal(created.BaseCommit, await Worktrees.CommitAllAsync(created.WorktreePath, "boş"));
+        var worktree = new JobWorktree(_host.Repo, created.WorktreePath, created.GitDir, created.BaseCommit);
+        Assert.Equal(created.BaseCommit, await Worktrees.CommitAllAsync(worktree, "boş"));
 
         _host.Write("yeni/dosya.txt", "içerik\n", created.WorktreePath);
         File.Delete(Path.Combine(created.WorktreePath, "readme.md"));
-        var tip = await Worktrees.CommitAllAsync(created.WorktreePath, "iş bitti");
+        var tip = await Worktrees.CommitAllAsync(worktree, "iş bitti");
 
         Assert.Equal(tip, BackgroundJobTestHost.Git(_host.Repo, "rev-parse", "refs/heads/" + created.BranchName));
         var changes = await Worktrees.GetChangesAsync(_host.Repo, created.BaseCommit, tip);
         Assert.Equal(["readme.md:D", "yeni/dosya.txt:A"], changes.Select(c => $"{c.Path}:{c.Status}").Order(StringComparer.Ordinal).ToArray());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Worktrees.CommitAllAsync(_host.Repo, "kullanıcının deposu"));
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => Worktrees.CommitAllAsync(worktree with { WorktreePath = _host.Repo }, "kullanıcının deposu"));
     }
 }

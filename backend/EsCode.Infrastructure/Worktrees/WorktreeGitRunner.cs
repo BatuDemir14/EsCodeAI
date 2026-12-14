@@ -32,14 +32,26 @@ public sealed class WorktreeGitRunner
     /// <summary>Empty folder used as <c>core.hooksPath</c>; created on first use.</summary>
     public string EmptyHooksDirectory => Path.Combine(_paths.DataRoot, "git-support", "empty-hooks");
 
+    /// <summary>Empty file used as <c>core.attributesFile</c> (no global attributes can assign drivers to our commands).</summary>
+    public string EmptyFile => Path.Combine(_paths.DataRoot, "git-support", "empty");
+
     public Task<WorktreeGitResult> RunAsync(string workingDirectory, IReadOnlyList<string> arguments, CancellationToken ct = default) =>
         RunAsync(workingDirectory, arguments, null, ct);
 
+    public Task<WorktreeGitResult> RunAsync(string workingDirectory, IReadOnlyList<string> arguments, TimeSpan? timeout, CancellationToken ct = default) =>
+        RunAsync(workingDirectory, arguments, timeout, null, null, ct);
+
+    /// <summary>
+    /// Same as the other overloads; <paramref name="environment"/> adds variables (a job's explicit <c>GIT_DIR</c> and
+    /// <c>GIT_WORK_TREE</c>) and <paramref name="extraConfiguration"/> adds <c>-c</c> settings after the fixed ones.
+    /// </summary>
     /// <exception cref="WorktreeGitException">Git could not be started or ran out of time.</exception>
     public async Task<WorktreeGitResult> RunAsync(
         string workingDirectory,
         IReadOnlyList<string> arguments,
         TimeSpan? timeout,
+        IReadOnlyDictionary<string, string>? environment,
+        IReadOnlyList<string>? extraConfiguration,
         CancellationToken ct = default)
     {
         PrepareHooksDirectory();
@@ -66,11 +78,14 @@ public sealed class WorktreeGitRunner
         psi.Environment["GIT_MERGE_AUTOEDIT"] = "no";
         psi.Environment["GIT_EDITOR"] = "true";
         psi.Environment["LC_ALL"] = "C";
+        foreach (var (key, value) in environment ?? new Dictionary<string, string>()) psi.Environment[key] = value;
 
         string[] fixedConfiguration =
         [
             $"core.hooksPath={EmptyHooksDirectory}",
+            $"core.attributesFile={EmptyFile}",
             "core.fsmonitor=false",
+            "diff.external=",
             "core.quotePath=false",
             "commit.gpgsign=false",
             "tag.gpgsign=false",
@@ -79,6 +94,11 @@ public sealed class WorktreeGitRunner
             "advice.detachedHead=false"
         ];
         foreach (var setting in fixedConfiguration)
+        {
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(setting);
+        }
+        foreach (var setting in extraConfiguration ?? [])
         {
             psi.ArgumentList.Add("-c");
             psi.ArgumentList.Add(setting);
@@ -121,6 +141,7 @@ public sealed class WorktreeGitRunner
     {
         var dir = EmptyHooksDirectory;
         Directory.CreateDirectory(dir);
+        if (!File.Exists(EmptyFile) || new FileInfo(EmptyFile).Length > 0) File.WriteAllBytes(EmptyFile, []);
         // Nothing may live in it: a file placed there would run as a hook of the user's repository.
         foreach (var entry in Directory.EnumerateFileSystemEntries(dir))
         {

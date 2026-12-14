@@ -100,7 +100,13 @@ public sealed class SchemaMigrator
         """),
 
         // 4: MCP client: workspace server approvals; stored servers move to command + args array
-        new(McpSchemaMigration.Sql, McpSchemaMigration.MigrateData)
+        new(McpSchemaMigration.Sql, McpSchemaMigration.MigrateData),
+
+        // 5: background jobs in worktrees (issue #18); existing jobs are not isolated
+        new("""
+            ALTER TABLE agent_jobs ADD COLUMN isolation TEXT NOT NULL DEFAULT 'none';
+            CREATE INDEX IF NOT EXISTS idx_agent_jobs_isolation ON agent_jobs(isolation);
+        """)
     ];
 
     public static int LatestVersion => Migrations.Length;

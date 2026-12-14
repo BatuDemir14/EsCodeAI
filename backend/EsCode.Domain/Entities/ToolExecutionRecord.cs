@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using EsCode.Domain.Enums;
+using EsCode.Domain.Models;
 
 namespace EsCode.Domain.Entities;
 
@@ -17,4 +19,11 @@ public sealed class ToolExecutionRecord
     /// the model reads; that is <see cref="ResultContent"/>.
     /// </summary>
     public string? DisplayJson { get; set; }
+
+    /// <summary>
+    /// Hooks that ran around this call (issue #16). Carried from the tool broker to the tool loop, which streams
+    /// each as a <c>hook</c> event; never stored with the message and never part of what the model reads.
+    /// </summary>
+    [JsonIgnore]
+    public List<HookRunInfo>? HookRuns { get; set; }
 }

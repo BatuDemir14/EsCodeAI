@@ -104,6 +104,10 @@ public sealed class ToolLoopRunner : IToolLoopRunner
                 });
 
                 yield return new AgentStreamEvent("tool_result", Tool: execRecord);
+                foreach (var hookRun in execRecord.HookRuns ?? [])
+                {
+                    yield return new AgentStreamEvent("hook", Hook: hookRun);
+                }
                 if (updatedTodos is not null)
                 {
                     yield return new AgentStreamEvent("todos", Todos: updatedTodos);

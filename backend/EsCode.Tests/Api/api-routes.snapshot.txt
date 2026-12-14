@@ -53,6 +53,10 @@ GET /api/git/status
 GET /api/git/status-all
 POST /api/git/unstage
 GET /api/health
+GET /api/hooks
+POST /api/hooks/approve
+POST /api/hooks/enabled
+POST /api/hooks/revoke
 DELETE /api/index
 POST /api/index/build
 GET /api/index/graph

@@ -24,13 +24,13 @@ describe('WebFetchDomainSettings', () => {
     const updateSetting = vi.fn().mockResolvedValue(undefined);
     render(<WebFetchDomainSettings draft={makeSettings()} updateSetting={updateSetting} />);
 
-    expect(screen.getByText('Her zaman izinli alan adı yok.')).toBeInTheDocument();
+    expect(screen.getByText('Her zaman izinli ana makine yok.')).toBeInTheDocument();
     expect(screen.getByText(/Ask ve Plan modları dahil/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('İzinli alan adı ekle'), { target: { value: 'not a domain' } });
+    fireEvent.change(screen.getByLabelText('İzinli ana makine ekle'), { target: { value: 'not a domain' } });
     fireEvent.click(screen.getByRole('button', { name: 'Ekle' }));
-    expect(screen.getByText(/Geçerli bir alan adı girin/)).toBeInTheDocument();
+    expect(screen.getByText(/Geçerli bir ana makine adı girin/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('İzinli alan adı ekle'), {
+    fireEvent.change(screen.getByLabelText('İzinli ana makine ekle'), {
       target: { value: 'https://Learn.Microsoft.com/en-us/dotnet' }
     });
     fireEvent.click(screen.getByRole('button', { name: 'Ekle' }));
@@ -41,5 +41,6 @@ describe('WebFetchDomainSettings', () => {
     expect(normalizeDomainInput('*.example.com.')).toBe('example.com');
     expect(normalizeDomainInput('http://example.com:8080/x')).toBe('example.com');
     expect(normalizeDomainInput('localhost')).toBeNull();
+    expect(normalizeDomainInput('Bücher.Example')).toBe('bücher.example');
   });
 });

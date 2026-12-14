@@ -4,8 +4,8 @@ import type { SettingsSectionProps } from '../types';
 import { normalizeDomainInput } from '../webDomains';
 
 /**
- * Domains `web_fetch` may read without asking ("always" approvals). Every other domain is asked about in the chat
- * first, showing the full URL; removing a domain here makes the agent ask again.
+ * Exact hosts `web_fetch` may read without asking ("always" approvals). Every other host is asked about in the chat
+ * first, showing the full URL; removing a host here makes the agent ask again.
  */
 export const WebFetchDomainSettings: React.FC<SettingsSectionProps> = ({ draft, updateSetting }) => {
   const [input, setInput] = useState('');
@@ -15,7 +15,7 @@ export const WebFetchDomainSettings: React.FC<SettingsSectionProps> = ({ draft, 
   const add = async () => {
     const domain = normalizeDomainInput(input);
     if (!domain) {
-      setError('Geçerli bir alan adı girin (ör. docs.python.org).');
+      setError('Geçerli bir ana makine adı girin (ör. docs.python.org).');
       return;
     }
     setError(null);
@@ -28,18 +28,18 @@ export const WebFetchDomainSettings: React.FC<SettingsSectionProps> = ({ draft, 
       <div>
         <strong>Web Sayfası Okuma İzinleri (web_fetch)</strong>
         <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-          Ajan bir web sayfasını okumadan önce, Ask ve Plan modları dahil, alan adı için onayınızı ister ve tam adresi
-          (sorgu dizesi dahil) gösterir; adresteki her şey o siteye gönderilir. Burada listelenen alan adları sorulmadan
-          okunur; eşleşme kayıtlı alan adına göredir (docs.python.org eklemek python.org&apos;un tamamına izin verir).
-          Bir alan adını kaldırdığınızda ajan yeniden sorar. &quot;Bu oturumda&quot; izinleri sohbet silinince veya
-          uygulama yeniden başlayınca biter.
+          Ajan bir web sayfasını okumadan önce, Ask ve Plan modları dahil, ana makine için onayınızı ister ve tam adresi
+          (sorgu dizesi dahil) gösterir; adresteki her şey o siteye gönderilir. İzin yalnızca tam olarak o ana makineyi
+          kapsar: docs.python.org izni python.org&apos;u veya başka alt alan adlarını kapsamaz. Burada listelenen ana
+          makineler sorulmadan okunur; kaldırdığınızda ajan yeniden sorar. &quot;Bu oturumda&quot; izinleri sohbet
+          silinince veya uygulama yeniden başlayınca biter.
         </div>
       </div>
 
       {domains.length === 0 ? (
-        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Her zaman izinli alan adı yok.</div>
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Her zaman izinli ana makine yok.</div>
       ) : (
-        <ul aria-label="Her zaman izinli alan adları" style={{ margin: 0, paddingLeft: 0, listStyle: 'none' }}>
+        <ul aria-label="Her zaman izinli ana makineler" style={{ margin: 0, paddingLeft: 0, listStyle: 'none' }}>
           {domains.map((d) => (
             <li key={d} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
               <code>{d}</code>
@@ -63,7 +63,7 @@ export const WebFetchDomainSettings: React.FC<SettingsSectionProps> = ({ draft, 
       <div style={{ display: 'flex', gap: 6 }}>
         <input
           className="input-field"
-          aria-label="İzinli alan adı ekle"
+          aria-label="İzinli ana makine ekle"
           placeholder="ör. learn.microsoft.com"
           value={input}
           onChange={(e) => setInput(e.target.value)}

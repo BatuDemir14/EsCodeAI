@@ -329,7 +329,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }));
       if (decision === 'allow_always') {
         await useSettingsStore.getState().reloadSettings();
-        if (kind === 'web') showToast('Alan adı izinli web alan adlarına eklendi (Ayarlar > Agents & Security).');
+        if (kind === 'web')
+          showToast('Ana makine her zaman izinli web adreslerine eklendi (Ayarlar > Agents & Security).');
         else showToast('Terminal onay politikası "Her Zaman İzin Ver" olarak güncellendi.');
       }
     } catch (err: unknown) {

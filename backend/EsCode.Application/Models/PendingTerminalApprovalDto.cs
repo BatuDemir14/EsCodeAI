@@ -16,6 +16,6 @@ public sealed record PendingTerminalApprovalDto(
     public const string KindTerminal = "terminal";
     public const string KindMcp = "mcp";
 
-    /// <summary>A <c>web_fetch</c> to a domain not approved yet: <c>Command</c> is the full URL, <c>WorkingDirectory</c> the domain.</summary>
+    /// <summary>A <c>web_fetch</c> to a host not approved yet: <c>Command</c> is the full URL, <c>WorkingDirectory</c> the exact host the approval covers.</summary>
     public const string KindWeb = "web";
 }

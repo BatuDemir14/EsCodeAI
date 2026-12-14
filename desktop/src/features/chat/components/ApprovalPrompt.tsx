@@ -10,13 +10,13 @@ interface ApprovalPromptProps {
 
 const ALWAYS_TITLE = {
   mcp: 'Bu MCP aracını her zaman sormadan çalıştırır (MCP panelinden geri alınabilir)',
-  web: 'Bu alan adını her zaman sormadan okur (Ayarlar > Agents & Security bölümünden kaldırılabilir)',
+  web: 'Yalnızca bu ana makineyi her zaman sormadan okur (Ayarlar > Agents & Security bölümünden kaldırılabilir)',
   terminal: "Ayarlardaki Terminal Onay Politikasını 'Tüm Güvenli Komutlara Otomatik İzin Ver' olarak günceller"
 };
 
 /**
  * Card asking the user to approve, always allow or reject a terminal command, an MCP tool call or a web page fetch
- * (`web_fetch` to a domain not approved yet) requested by the agent. MCP calls and web domains can also be allowed for
+ * (`web_fetch` to a host not approved yet; the approval covers that exact host only) requested by the agent. MCP calls and web hosts can also be allowed for
  * the rest of the chat session. For a web fetch the full URL is shown, query string included: it is what the site
  * receives.
  */
@@ -86,7 +86,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, o
 
       {req.workingDirectory && (
         <div style={{ fontSize: 11, color: '#8b8d97' }}>
-          {isWeb ? 'Alan adı' : isMcp ? 'Sunucu' : 'Klasör'}: <code>{req.workingDirectory}</code>
+          {isWeb ? 'Yalnızca bu ana makine' : isMcp ? 'Sunucu' : 'Klasör'}: <code>{req.workingDirectory}</code>
         </div>
       )}
 
@@ -105,7 +105,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, o
             style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px' }}
             title={
               isWeb
-                ? 'Bu sohbet oturumunda bu alan adı yeniden sorulmadan okunur'
+                ? 'Bu sohbet oturumunda yalnızca bu ana makine yeniden sorulmadan okunur'
                 : 'Bu sohbet oturumunda bu araç yeniden sorulmadan çalışır'
             }
             onClick={() => onResolve('allow_session')}
@@ -128,7 +128,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, o
           aria-label={ALWAYS_TITLE[kind]}
           onClick={() => onResolve('allow_always')}
         >
-          <Zap size={12} /> {isWeb ? 'Bu Alan Adına Her Zaman İzin Ver' : 'Her Zaman İzin Ver'}
+          <Zap size={12} /> {isWeb ? 'Bu Ana Makineye Her Zaman İzin Ver' : 'Her Zaman İzin Ver'}
         </button>
 
         <button

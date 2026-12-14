@@ -6,11 +6,12 @@ using EsCode.Domain.Entities;
 namespace EsCode.Infrastructure.Web;
 
 /// <summary>
-/// Asks the user before <c>web_fetch</c> contacts a registrable domain (<see cref="RegistrableDomain"/>) that is
-/// not approved yet, in every mode. The prompt shows the full URL, query string included, because whatever is in
+/// Asks the user before <c>web_fetch</c> contacts a host that is not approved yet, in every mode. The approval key
+/// is the exact host (<see cref="WebApprovalHost"/>): never a parent domain, so subdomains and other tenants of a
+/// shared suffix are asked about separately. The prompt shows the full URL, query string included, because whatever is in
 /// it is sent to that site. Answers: once (this fetch only), this session (until the chat session is deleted or
 /// the backend restarts) or always (stored in <see cref="AppSettings.WebFetchAllowedDomains"/>). Without a
-/// connected chat stream nobody can answer and the fetch is refused. Every decision is audited (domain only: the
+/// connected chat stream nobody can answer and the fetch is refused. Every decision is audited (host only: the
 /// URL may carry data that should not be copied into the log).
 /// </summary>
 public sealed class WebDomainApprovalGate : IWebDomainApprovals
@@ -39,7 +40,7 @@ public sealed class WebDomainApprovalGate : IWebDomainApprovals
 
     /// <summary>
     /// Null when <paramref name="uri"/> may be fetched; otherwise the refusal shown to the model.
-    /// <paramref name="approvedInThisFetch"/> holds the domains approved during the current call (a redirect back
+    /// <paramref name="approvedInThisFetch"/> holds the hosts approved during the current call (a redirect back
     /// to one of them is not asked again).
     /// </summary>
     public async Task<string?> AuthorizeAsync(
@@ -50,21 +51,21 @@ public sealed class WebDomainApprovalGate : IWebDomainApprovals
         ISet<string> approvedInThisFetch,
         CancellationToken ct)
     {
-        var domain = RegistrableDomain.From(uri.IdnHost);
-        if (approvedInThisFetch.Contains(domain)) return null;
+        var host = WebApprovalHost.From(uri);
+        if (approvedInThisFetch.Contains(host)) return null;
 
         var settings = await _settings.GetSettingsAsync(ct);
-        if (settings.WebFetchAllowedDomains.Any(d => string.Equals(RegistrableDomain.Normalize(d), domain, StringComparison.Ordinal)) ||
-            (sessionId is not null && _sessionApprovals.ContainsKey((sessionId, domain))))
+        if (settings.WebFetchAllowedDomains.Any(d => string.Equals(WebApprovalHost.Normalize(d), host, StringComparison.Ordinal)) ||
+            (sessionId is not null && _sessionApprovals.ContainsKey((sessionId, host))))
         {
-            approvedInThisFetch.Add(domain);
+            approvedInThisFetch.Add(host);
             return null;
         }
 
-        var reason = isRedirect
-            ? $"Sayfa '{domain}' alan adına yönlendiriyor. Ajan bu adresi okumak için onayınızı bekliyor; adresteki her şey (sorgu dizesi dahil) bu siteye gönderilir."
-            : $"Ajan '{domain}' alan adındaki bu adresi okumak için onayınızı bekliyor; adresteki her şey (sorgu dizesi dahil) bu siteye gönderilir.";
-        var decision = await _approvals.RequestApprovalAsync(sessionId, PendingTerminalApprovalDto.KindWeb, uri.AbsoluteUri, domain, reason, ct);
+        var reason = (isRedirect ? "Sayfa başka bir ana makineye yönlendiriyor. " : string.Empty) +
+                     "Ajan bu adresi okumak için onayınızı bekliyor; adresteki her şey (sorgu dizesi dahil) bu siteye gönderilir. " +
+                     $"Yalnızca bu ana makine: {host}";
+        var decision = await _approvals.RequestApprovalAsync(sessionId, PendingTerminalApprovalDto.KindWeb, uri.AbsoluteUri, host, reason, ct);
 
         switch (decision)
         {
@@ -72,28 +73,28 @@ public sealed class WebDomainApprovalGate : IWebDomainApprovals
                 break;
             case TerminalApprovalDecision.ApproveForSession when sessionId is not null:
                 if (_sessionApprovals.Count >= MaxSessionEntries) _sessionApprovals.Clear();
-                _sessionApprovals[(sessionId, domain)] = true;
+                _sessionApprovals[(sessionId, host)] = true;
                 break;
             case TerminalApprovalDecision.ApproveAndAllowAlways:
-                await AddAlwaysAsync(domain, ct);
+                await AddAlwaysAsync(host, ct);
                 break;
             default:
-                await LogAsync(modeId, false, $"Rejected web_fetch to domain '{domain}'{(isRedirect ? " (redirect)" : string.Empty)}.", ct);
-                return $"The user did not approve fetching from '{domain}' (or no EsCode window was connected to ask). " +
-                       "Respect this decision: do not retry this domain or send its content elsewhere.";
+                await LogAsync(modeId, false, $"Rejected web_fetch to host '{host}'{(isRedirect ? " (redirect)" : string.Empty)}.", ct);
+                return $"The user did not approve fetching from '{host}' (or no EsCode window was connected to ask). " +
+                       "Respect this decision: do not retry this host or send its content elsewhere.";
         }
 
-        approvedInThisFetch.Add(domain);
-        await LogAsync(modeId, true, $"Approved web_fetch to domain '{domain}' ({decision}){(isRedirect ? " (redirect)" : string.Empty)}.", ct);
+        approvedInThisFetch.Add(host);
+        await LogAsync(modeId, true, $"Approved web_fetch to host '{host}' ({decision}){(isRedirect ? " (redirect)" : string.Empty)}.", ct);
         return null;
     }
 
-    private async Task AddAlwaysAsync(string domain, CancellationToken ct)
+    private async Task AddAlwaysAsync(string host, CancellationToken ct)
     {
         var latest = await _settings.GetSettingsAsync(ct);
-        if (!latest.WebFetchAllowedDomains.Any(d => string.Equals(RegistrableDomain.Normalize(d), domain, StringComparison.Ordinal)))
+        if (!latest.WebFetchAllowedDomains.Any(d => string.Equals(WebApprovalHost.Normalize(d), host, StringComparison.Ordinal)))
         {
-            latest.WebFetchAllowedDomains.Add(domain);
+            latest.WebFetchAllowedDomains.Add(host);
             await _settings.SaveSettingsAsync(latest, ct);
         }
     }

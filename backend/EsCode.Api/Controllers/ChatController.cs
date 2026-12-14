@@ -16,6 +16,7 @@ public sealed class ChatController : ControllerBase
     private readonly IAgentOrchestrator _orchestrator;
     private readonly IChatRepository _chatRepository;
     private readonly ITerminalApprovalService _terminalApprovalService;
+    private readonly IWebDomainApprovals _webDomainApprovals;
     private readonly IChatCompactor _chatCompactor;
     private readonly ICheckpointService _checkpointService;
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -30,8 +31,10 @@ public sealed class ChatController : ControllerBase
         IChatRepository chatRepository,
         ITerminalApprovalService terminalApprovalService,
         IChatCompactor chatCompactor,
-        ICheckpointService checkpointService)
+        ICheckpointService checkpointService,
+        IWebDomainApprovals webDomainApprovals)
     {
+        _webDomainApprovals = webDomainApprovals;
         _checkpointService = checkpointService;
         _chatCompactor = chatCompactor;
         _orchestrator = orchestrator;
@@ -70,6 +73,7 @@ public sealed class ChatController : ControllerBase
     {
         await _checkpointService.DeleteForSessionAsync(id, ct);
         await _chatRepository.DeleteSessionAsync(id, ct);
+        _webDomainApprovals.ForgetSession(id);
         return NoContent();
     }
 

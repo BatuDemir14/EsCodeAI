@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Clock, Plug, Terminal, X, Zap } from 'lucide-react';
+import { Check, Clock, Globe, Plug, Terminal, X, Zap } from 'lucide-react';
 import type { PendingTerminalApproval } from '../../../types/api';
 import type { TerminalApprovalDecision } from '../types';
 
@@ -8,12 +8,22 @@ interface ApprovalPromptProps {
   onResolve: (decision: TerminalApprovalDecision) => void;
 }
 
+const ALWAYS_TITLE = {
+  mcp: 'Bu MCP aracını her zaman sormadan çalıştırır (MCP panelinden geri alınabilir)',
+  web: 'Yalnızca bu ana makineyi her zaman sormadan okur (Ayarlar > Agents & Security bölümünden kaldırılabilir)',
+  terminal: "Ayarlardaki Terminal Onay Politikasını 'Tüm Güvenli Komutlara Otomatik İzin Ver' olarak günceller"
+};
+
 /**
- * Card asking the user to approve, always allow or reject a terminal command or an MCP tool call requested by the
- * agent. MCP calls can also be allowed for the rest of the chat session.
+ * Card asking the user to approve, always allow or reject a terminal command, an MCP tool call or a web page fetch
+ * (`web_fetch` to a host not approved yet; the approval covers that exact host only) requested by the agent. MCP calls and web hosts can also be allowed for
+ * the rest of the chat session. For a web fetch the full URL is shown, query string included: it is what the site
+ * receives.
  */
 export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, onResolve }) => {
   const isMcp = req.kind === 'mcp';
+  const isWeb = req.kind === 'web';
+  const kind = isWeb ? 'web' : isMcp ? 'mcp' : 'terminal';
   return (
     <div
       style={{
@@ -39,8 +49,18 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, o
             color: '#fde047'
           }}
         >
-          {isMcp ? <Plug size={14} color="#facc15" /> : <Terminal size={14} color="#facc15" />}
-          {isMcp ? 'MCP Aracı Onayı Bekleniyor' : 'Terminal Komutu Onayı Bekleniyor'}
+          {isWeb ? (
+            <Globe size={14} color="#facc15" />
+          ) : isMcp ? (
+            <Plug size={14} color="#facc15" />
+          ) : (
+            <Terminal size={14} color="#facc15" />
+          )}
+          {isWeb
+            ? 'Web Sayfası Okuma Onayı Bekleniyor'
+            : isMcp
+              ? 'MCP Aracı Onayı Bekleniyor'
+              : 'Terminal Komutu Onayı Bekleniyor'}
         </span>
         <span className="chip" style={{ fontSize: 10.5, color: '#a1a1aa' }}>
           {req.reason}
@@ -66,7 +86,7 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, o
 
       {req.workingDirectory && (
         <div style={{ fontSize: 11, color: '#8b8d97' }}>
-          {isMcp ? 'Sunucu' : 'Klasör'}: <code>{req.workingDirectory}</code>
+          {isWeb ? 'Yalnızca bu ana makine' : isMcp ? 'Sunucu' : 'Klasör'}: <code>{req.workingDirectory}</code>
         </div>
       )}
 
@@ -76,14 +96,18 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, o
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 11px' }}
           onClick={() => onResolve('approve')}
         >
-          <Check size={12} /> Çalıştır (Onayla)
+          <Check size={12} /> {isWeb ? 'Bir Kez İzin Ver' : 'Çalıştır (Onayla)'}
         </button>
 
-        {isMcp && (
+        {(isMcp || isWeb) && (
           <button
             className="btn"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px' }}
-            title="Bu sohbet oturumunda bu araç yeniden sorulmadan çalışır"
+            title={
+              isWeb
+                ? 'Bu sohbet oturumunda yalnızca bu ana makine yeniden sorulmadan okunur'
+                : 'Bu sohbet oturumunda bu araç yeniden sorulmadan çalışır'
+            }
             onClick={() => onResolve('allow_session')}
           >
             <Clock size={12} /> Bu Oturumda İzin Ver
@@ -100,19 +124,11 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, o
             borderColor: 'rgba(59, 130, 246, 0.45)',
             color: '#93c5fd'
           }}
-          title={
-            isMcp
-              ? 'Bu MCP aracını her zaman sormadan çalıştırır (MCP panelinden geri alınabilir)'
-              : "Ayarlardaki Terminal Onay Politikasını 'Tüm Güvenli Komutlara Otomatik İzin Ver' olarak günceller"
-          }
-          aria-label={
-            isMcp
-              ? 'Bu MCP aracını her zaman sormadan çalıştırır (MCP panelinden geri alınabilir)'
-              : "Ayarlardaki Terminal Onay Politikasını 'Tüm Güvenli Komutlara Otomatik İzin Ver' olarak günceller"
-          }
+          title={ALWAYS_TITLE[kind]}
+          aria-label={ALWAYS_TITLE[kind]}
           onClick={() => onResolve('allow_always')}
         >
-          <Zap size={12} /> Her Zaman İzin Ver
+          <Zap size={12} /> {isWeb ? 'Bu Ana Makineye Her Zaman İzin Ver' : 'Her Zaman İzin Ver'}
         </button>
 
         <button

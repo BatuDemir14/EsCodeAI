@@ -77,6 +77,8 @@ GET /api/settings/audit
 POST /api/terminal/approvals/{approvalId}
 POST /api/terminal/run
 POST /api/terminal/stream
+GET /api/web-search/settings
+PUT /api/web-search/settings
 GET /api/workspace/browse
 GET /api/workspace/file
 PUT /api/workspace/file

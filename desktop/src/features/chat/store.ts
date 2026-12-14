@@ -321,6 +321,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   resolveTerminalApproval: async (approvalId, decision) => {
+    const kind = get().pendingTerminalApprovals.find((a) => a.approvalId === approvalId)?.kind;
     try {
       await apiClient.resolveTerminalApproval(approvalId, decision);
       set((s) => ({
@@ -328,7 +329,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }));
       if (decision === 'allow_always') {
         await useSettingsStore.getState().reloadSettings();
-        showToast('Terminal onay politikası "Her Zaman İzin Ver" olarak güncellendi.');
+        if (kind === 'web')
+          showToast('Ana makine her zaman izinli web adreslerine eklendi (Ayarlar > Agents & Security).');
+        else showToast('Terminal onay politikası "Her Zaman İzin Ver" olarak güncellendi.');
       }
     } catch (err: unknown) {
       showToast(errorMessage(err));

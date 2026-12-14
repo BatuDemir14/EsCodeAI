@@ -18,6 +18,8 @@ using EsCode.Infrastructure.Security;
 using EsCode.Infrastructure.Terminal;
 using EsCode.Infrastructure.Tools;
 using EsCode.Infrastructure.Verification;
+using EsCode.Infrastructure.Web;
+using EsCode.Infrastructure.Web.Search;
 using EsCode.Infrastructure.Workspace;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -81,6 +83,19 @@ public static class DependencyInjection
         services.AddSingleton<ICodeVerificationService, WorkspaceCodeVerifier>();
         services.AddSingleton<IMultiAgentManager, MultiAgentManager>();
 
+        // Web access (#20): SSRF-guarded page fetcher.
+        services.AddSingleton<IWebHostResolver, DnsWebHostResolver>();
+        services.AddSingleton<IWebConnector, SocketWebConnector>();
+        services.AddSingleton(new WebFetchOptions());
+        services.AddSingleton(sp => new WebAddressGuard(sp.GetRequiredService<IWebHostResolver>()));
+        services.AddSingleton<WebPageFetcher>();
+        services.AddSingleton<WebDomainApprovalGate>();
+        services.AddSingleton<IWebDomainApprovals>(sp => sp.GetRequiredService<WebDomainApprovalGate>());
+        // Web search (#20): off until the user picks a provider and saves its key.
+        services.AddSingleton<IWebSearchSettingsStore, WebSearchSettingsRepository>();
+        services.AddSingleton(_ => new WebSearchHttp());
+        services.AddSingleton<IWebSearchProvider, BraveSearchProvider>();
+        services.AddSingleton<IWebSearchProvider, TavilySearchProvider>();
         // Language-server diagnostics (issue #17); hosts and tests may replace the options.
         services.AddSingleton(new LanguageServerOptions());
         services.AddSingleton(new DiagnosticsFeedbackOptions());
@@ -98,6 +113,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, GitStatusTool>();
         services.AddSingleton<IToolHandler, GitDiffTool>();
         services.AddSingleton<IToolHandler, WebFetchTool>();
+        services.AddSingleton<IToolHandler, WebSearchTool>();
         services.AddSingleton<IToolHandler, CodeSearchSymbolsTool>();
         services.AddSingleton<IToolHandler, CodeDefinitionTool>();
         services.AddSingleton<IToolHandler, CodeReferencesTool>();

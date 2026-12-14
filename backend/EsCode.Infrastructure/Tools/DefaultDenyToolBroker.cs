@@ -55,6 +55,7 @@ public sealed class DefaultDenyToolBroker : IToolBroker
             .ToList();
 
     private bool IsPermitted(IToolHandler handler, ModeProfile mode, AppSettings settings) =>
+        handler.IsAvailable &&
         (handler is not IModeGatedToolHandler gated || gated.IsAvailableIn(mode)) &&
         _modePolicyService.IsPermissionGranted(mode, handler.RequiredPermissions, settings);
 

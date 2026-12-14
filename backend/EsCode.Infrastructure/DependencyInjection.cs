@@ -4,11 +4,13 @@ using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Application.Services.Commands;
 using EsCode.Application.Services.Completion;
+using EsCode.Application.Services.Diagnostics;
 using EsCode.Application.Services.Rules;
 using EsCode.Infrastructure.Checkpoints;
 using EsCode.Infrastructure.CodeIndex;
 using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
+using EsCode.Infrastructure.LanguageServers;
 using EsCode.Infrastructure.Llm;
 using EsCode.Infrastructure.Persistence;
 using EsCode.Infrastructure.Security;
@@ -78,6 +80,12 @@ public static class DependencyInjection
         services.AddSingleton<ICodeVerificationService, WorkspaceCodeVerifier>();
         services.AddSingleton<IMultiAgentManager, MultiAgentManager>();
 
+        // Language-server diagnostics (issue #17); hosts and tests may replace the options.
+        services.AddSingleton(new LanguageServerOptions());
+        services.AddSingleton(new DiagnosticsFeedbackOptions());
+        services.AddSingleton<ILanguageServerManager, LanguageServerManager>();
+        services.AddSingleton<IEditDiagnosticsFeedback, EditDiagnosticsFeedback>();
+
         // Register SOLID Open/Closed IToolHandlers
         services.AddSingleton<IToolHandler, ListDirectoryTool>();
         services.AddSingleton<IToolHandler, ReadFileTool>();
@@ -96,6 +104,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, CodeDependentsTool>();
         services.AddSingleton<IToolHandler, CodeGraphTool>();
         services.AddSingleton<IToolHandler, UpdateTodosTool>();
+        services.AddSingleton<IToolHandler, GetDiagnosticsTool>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
         // Agent turn pipeline (collaborators of AgentOrchestrator)

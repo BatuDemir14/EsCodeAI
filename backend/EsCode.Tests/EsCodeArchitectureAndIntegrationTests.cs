@@ -22,6 +22,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(_dbPath);
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         _provider = services.BuildServiceProvider();
     }
 
@@ -333,6 +334,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "reverify.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
@@ -393,6 +395,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "plan-workflow.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
@@ -520,6 +523,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "loop-guard.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
@@ -578,6 +582,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "no-double-approval.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
@@ -738,6 +743,7 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
     {
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "term-approval.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         using var sp = services.BuildServiceProvider();
 
         var approvalSvc = sp.GetRequiredService<ITerminalApprovalService>();
@@ -825,6 +831,7 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "deliverables.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));

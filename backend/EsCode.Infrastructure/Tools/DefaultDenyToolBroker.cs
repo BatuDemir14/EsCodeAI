@@ -15,15 +15,18 @@ public sealed class DefaultDenyToolBroker : IToolBroker
     private readonly Dictionary<string, IToolHandler> _handlers;
     private readonly IModePolicyService _modePolicyService;
     private readonly IAuditRepository _auditRepository;
+    private readonly IEditDiagnosticsFeedback? _diagnosticsFeedback;
 
     public DefaultDenyToolBroker(
         IEnumerable<IToolHandler> handlers,
         IModePolicyService modePolicyService,
-        IAuditRepository auditRepository)
+        IAuditRepository auditRepository,
+        IEditDiagnosticsFeedback? diagnosticsFeedback = null)
     {
         _handlers = handlers.ToDictionary(h => h.Name, StringComparer.OrdinalIgnoreCase);
         _modePolicyService = modePolicyService;
         _auditRepository = auditRepository;
+        _diagnosticsFeedback = diagnosticsFeedback;
     }
 
     public IReadOnlyList<LlmToolDefinition> GetPermittedTools(ModeProfile mode, AppSettings settings)
@@ -82,6 +85,7 @@ public sealed class DefaultDenyToolBroker : IToolBroker
         try
         {
             var result = await handler.ExecuteAsync(call.ArgumentsJson, context, ct);
+            var diagnosticsNote = await DescribeDiagnosticsAsync(handler, result, context, ct);
             sw.Stop();
 
             await LogAuditAsync(
@@ -92,11 +96,13 @@ public sealed class DefaultDenyToolBroker : IToolBroker
                 ct);
 
             string payload = CapToolOutput(result.Output, maxChars: 22000);
+            // Diagnostics are added after the cap: the note has its own limits and must stay whole.
+            var message = CapToolOutput(result.Output, maxChars: 4000) + diagnosticsNote;
             if (result.CreatedDiffs is { Count: > 0 })
             {
                 payload = JsonSerializer.Serialize(new
                 {
-                    message = CapToolOutput(result.Output, maxChars: 4000),
+                    message,
                     __diffs = result.CreatedDiffs
                 });
             }
@@ -104,7 +110,7 @@ public sealed class DefaultDenyToolBroker : IToolBroker
             {
                 payload = JsonSerializer.Serialize(new
                 {
-                    message = CapToolOutput(result.Output, maxChars: 4000),
+                    message,
                     __diff = result.CreatedDiff
                 });
             }
@@ -135,6 +141,26 @@ public sealed class DefaultDenyToolBroker : IToolBroker
                 DurationMs = sw.ElapsedMilliseconds,
                 ResultContent = $"Tool Error: {ex.Message}"
             };
+        }
+    }
+
+    /// <summary>
+    /// Language-server errors for the files a successful write just changed (issue #17), as text to append to the
+    /// result; empty when there are none, no server answered in time, or the feedback itself failed.
+    /// </summary>
+    private async Task<string> DescribeDiagnosticsAsync(IToolHandler handler, ToolExecutionResult result, ToolExecutionContext context, CancellationToken ct)
+    {
+        if (_diagnosticsFeedback is null || !result.Success || !handler.RequiredPermissions.HasFlag(ToolPermissionFlags.WriteFiles)) return string.Empty;
+        var changes = result.CreatedDiffs is { Count: > 0 } list ? list : result.CreatedDiff is { } single ? [single] : new List<PendingDiffChange>();
+        if (changes.Count == 0) return string.Empty;
+        try
+        {
+            var note = await _diagnosticsFeedback.DescribeAfterEditAsync(changes, context, ct);
+            return string.IsNullOrEmpty(note) ? string.Empty : "\n\n" + note;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return string.Empty;
         }
     }
 

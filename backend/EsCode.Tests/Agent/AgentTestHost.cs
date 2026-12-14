@@ -4,6 +4,7 @@ using EsCode.Application.Services.Agent;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure;
+using EsCode.Infrastructure.LanguageServers;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EsCode.Tests.Agent;
@@ -22,7 +23,8 @@ public sealed class AgentTestHost : IDisposable
     public ScriptedVerifier Verifier { get; } = new();
 
     /// <param name="llmClient">Replaces the scripted LLM, e.g. a real HTTP client over a fake handler.</param>
-    public AgentTestHost(bool useScriptedVerifier = false, ILlmClient? llmClient = null)
+    /// <param name="languageServers">Language-server options; off by default so no test starts a real server by accident.</param>
+    public AgentTestHost(bool useScriptedVerifier = false, ILlmClient? llmClient = null, LanguageServerOptions? languageServers = null)
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "EsCodeAgentUnit_" + Guid.NewGuid().ToString("N")[..10]);
         Workspace = Path.Combine(_tempDir, "ws");
@@ -30,6 +32,7 @@ public sealed class AgentTestHost : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "state.db"));
+        services.AddSingleton(languageServers ?? LanguageServerOptions.Disabled);
         services.AddSingleton<ILlmClient>(llmClient ?? Llm);
         services.AddSingleton<ILlmClientFactory>(new SingleClientFactory(llmClient ?? Llm));
         if (useScriptedVerifier)

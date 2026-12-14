@@ -11,20 +11,33 @@ const UPDATE_SOURCE = Object.freeze({ provider: 'github', owner: 'emresoyleriz',
 const DISABLE_ENV = 'ESCODE_DISABLE_UPDATES';
 
 /**
- * Null when the app may check for updates, otherwise the reason it must not:
+ * Null when the app may check for updates, otherwise the reason it must not. An update is only ever installed when
+ * its code signature is verified against the running app's publisher, so unsigned builds never self-update:
  * - `development`: not a packaged build (source checkout, `electron .`);
- * - `test`: a test runner or a disabled environment switch;
+ * - `test`: a test runner or the ESCODE_DISABLE_UPDATES switch;
  * - `disabled-in-settings`: the user turned updates off;
- * - `unsupported-package`: a Linux .deb install (updated by the package manager; only the AppImage self-updates);
- * - `unsigned-mac`: macOS only installs an update signed with the same Developer ID as the running app.
+ * - `unsigned-mac`: Squirrel.Mac installs only an update signed with the running app's Developer ID, so the app
+ *   itself must be Developer ID signed;
+ * - `unsigned-win`: electron-updater verifies the installer's Authenticode signature only when the build carries
+ *   a publisher name (app-update.yml `publisherName`), and the running app must itself be validly signed;
+ * - `linux-manual`: no signature check exists for AppImage / deb updates (checksums only), so Linux updates are
+ *   installed by hand from the release page.
  */
-function updateCheckBlockReason({ isPackaged, env = {}, enabled, platform, isAppImage = false, macSigned = false }) {
+function updateCheckBlockReason({
+  isPackaged,
+  env = {},
+  enabled,
+  platform,
+  macSigned = false,
+  winPublisherConfigured = false,
+  winSigned = false
+}) {
   if (!isPackaged) return 'development';
   if (env[DISABLE_ENV] === '1' || env.VITEST || env.NODE_ENV === 'test') return 'test';
   if (!enabled) return 'disabled-in-settings';
-  if (platform === 'linux' && !isAppImage) return 'unsupported-package';
-  if (platform === 'darwin' && !macSigned) return 'unsigned-mac';
-  return null;
+  if (platform === 'darwin') return macSigned ? null : 'unsigned-mac';
+  if (platform === 'win32') return winPublisherConfigured && winSigned ? null : 'unsigned-win';
+  return 'linux-manual';
 }
 
 /**
@@ -54,7 +67,7 @@ function countActiveJobs(jobs) {
   return jobs.filter((job) => job && !FINISHED_JOB_STATUSES.has(job.status)).length;
 }
 
-/** Null when installing (which restarts the app) is safe now, otherwise why not. */
+/** Null when downloading or installing (which restarts the app) is safe now, otherwise why not. */
 function installBlockReason({ ready, rendererBusy, activeJobs }) {
   if (!ready) return 'not-ready';
   if (rendererBusy) return 'agent-turn-running';

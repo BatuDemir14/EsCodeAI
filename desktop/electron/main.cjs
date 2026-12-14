@@ -12,7 +12,8 @@ const {
 } = require('./sessionToken.cjs');
 const { resolveBackendCommand, resolvePackagedBackend } = require('./backendLauncher.cjs');
 const { pickBackendPort, LOOPBACK } = require('./backendPort.cjs');
-const { startBackend, stopBackend, killBackendNow } = require('./backendProcess.cjs');
+const { startBackend, startWithRetries, stopBackend, killBackendNow } = require('./backendProcess.cjs');
+const { probeOwnedBackend } = require('./backendProof.cjs');
 const { mainWindowWebPreferences, isPermissionAllowed, isNavigationAllowed } = require('./windowSecurity.cjs');
 const { userDataOverride } = require('./appPaths.cjs');
 const { createPtyManager, loadNodePty } = require('./ptyManager.cjs');
@@ -40,9 +41,11 @@ const DEV_SERVER_ORIGINS = [DEV_SERVER_URL, 'http://localhost:5175'];
 const DIST_INDEX = path.join(__dirname, '..', 'dist', 'index.html');
 
 // Per-launch API token. A launcher script that already started the backend passes the same value in
-// ESCODE_API_TOKEN; otherwise it is generated here and handed to the backend we spawn. It is kept in memory
-// only and removed from our own environment so nothing else we start inherits it.
-const API_TOKEN = resolveSessionToken(IS_PACKAGED ? {} : process.env);
+// ESCODE_API_TOKEN; otherwise it is generated here and handed to the backend we spawn (a packaged app makes a new
+// one for every start attempt). It is kept in memory only and removed from our own environment so nothing else we
+// start inherits it. It is sent only to a backend that proved it holds it (`verifiedBackendUrl`, backendProof.cjs).
+let apiToken = resolveSessionToken(IS_PACKAGED ? {} : process.env);
+let verifiedBackendUrl = null;
 delete process.env[TOKEN_ENV];
 
 let backendProcess = null;
@@ -57,8 +60,8 @@ let shutdownDone = false;
 /** GET a JSON document from our own backend with the session token. */
 function backendGetJson(apiPath) {
   return new Promise((resolve, reject) => {
-    if (!backendUrl) return reject(new Error('backend not started'));
-    const req = http.get(`${backendUrl}${apiPath}`, { headers: { Authorization: `Bearer ${API_TOKEN}` } }, (res) => {
+    if (!backendUrl || backendUrl !== verifiedBackendUrl) return reject(new Error('backend not verified'));
+    const req = http.get(`${backendUrl}${apiPath}`, { headers: { Authorization: `Bearer ${apiToken}` } }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => (body += chunk));
@@ -95,11 +98,16 @@ function isTrustedSender(event) {
   );
 }
 
-/** Resolves to { up, authorized }: is a backend listening, and does it accept our token? */
-function probeBackend() {
-  return backendGetJson('/api/health')
-    .then((health) => ({ up: true, authorized: health && health.authorized === true }))
-    .catch((err) => ({ up: /^HTTP /.test(err.message) || err instanceof SyntaxError, authorized: false }));
+/**
+ * Resolves to { up, authorized }: is a backend listening, and does it hold our token? The probe carries a challenge
+ * and no token; only a backend that answers it correctly becomes `verifiedBackendUrl`.
+ */
+async function probeBackend() {
+  const url = backendUrl;
+  const token = apiToken;
+  const state = await probeOwnedBackend(url, token);
+  if (state.owned && url === backendUrl && token === apiToken) verifiedBackendUrl = url;
+  return { up: state.up, authorized: state.owned };
 }
 
 /** Source checkout: reuse a backend that accepts our token, or start one with `dotnet`. False if the API is unusable. */
@@ -115,7 +123,7 @@ async function ensureDevBackendStarted() {
       cwd: backendRoot,
       windowsHide: true,
       stdio: 'ignore',
-      env: backendEnv({ ...process.env, ...launch.env, ESCODE_PARENT_PID: String(process.pid) }, API_TOKEN)
+      env: backendEnv({ ...process.env, ...launch.env, ESCODE_PARENT_PID: String(process.pid) }, apiToken)
     });
     backendProcess.on('error', () => {
       backendProcess = null;
@@ -151,38 +159,41 @@ function openBackendLog() {
 async function startPackagedBackend() {
   const log = openBackendLog();
   const stdio = log.fd === null ? 'ignore' : ['ignore', log.fd, log.fd];
-  let lastError = null;
   try {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const port = await pickBackendPort({ preferred: attempt === 0 ? 5188 : 0 });
-      const url = `http://${LOOPBACK}:${port}`;
-      const launch = resolvePackagedBackend({ resourcesPath: process.resourcesPath, backendUrl: url });
-      if (!launch) throw new Error(`Paketteki backend bulunamadı: ${path.join(process.resourcesPath, 'backend')}`);
-      backendUrl = url;
-      const env = backendEnv(
-        {
-          ...process.env,
-          ESCODE_PACKAGED_APP: '1',
-          ESCODE_PARENT_PID: String(process.pid),
-          ASPNETCORE_ENVIRONMENT: 'Production'
-        },
-        API_TOKEN
-      );
-      try {
-        backendProcess = await startBackend({ launch, env, spawn, probe: probeBackend, stdio });
-        backendProcess.once('exit', () => (backendProcess = null));
-        return;
-      } catch (err) {
-        lastError = err;
-        if (!err.retryable) break;
+    const started = await startWithRetries({
+      pickPort: (attempt) => pickBackendPort({ preferred: attempt === 0 ? 5188 : 0 }),
+      makeToken: () => resolveSessionToken({}),
+      launchFor: (url) => resolvePackagedBackend({ resourcesPath: process.resourcesPath, backendUrl: url }),
+      start: ({ launch, url, token }) => {
+        backendUrl = url;
+        apiToken = token;
+        verifiedBackendUrl = null;
+        const env = backendEnv(
+          {
+            ...process.env,
+            ESCODE_PACKAGED_APP: '1',
+            ESCODE_PARENT_PID: String(process.pid),
+            ASPNETCORE_ENVIRONMENT: 'Production'
+          },
+          token
+        );
+        return startBackend({ launch, env, spawn, probe: probeBackend, stdio });
       }
-    }
+    });
+    backendProcess = started.child;
+    backendProcess.once('exit', () => {
+      backendProcess = null;
+      verifiedBackendUrl = null;
+    });
+  } catch (err) {
+    backendUrl = null;
+    verifiedBackendUrl = null;
+    const where = log.file ? `\n\nAyrıntılar: ${log.file}` : '';
+    const missing = err && err.reason === 'missing' ? `: ${path.join(process.resourcesPath, 'backend')}` : '';
+    throw new Error(`${err && err.message ? err.message : 'Backend başlatılamadı.'}${missing}${where}`);
   } finally {
     if (log.fd !== null) fs.closeSync(log.fd);
   }
-  backendUrl = null;
-  const where = log.file ? `\n\nAyrıntılar: ${log.file}` : '';
-  throw new Error(`${lastError ? lastError.message : 'Backend başlatılamadı.'}${where}`);
 }
 
 function installApplicationMenu() {
@@ -244,9 +255,12 @@ ipcMain.handle('dialog:openDirectory', async () => {
 ipcMain.handle('backend:getUrl', () => backendUrl);
 
 // The token only goes to the top frame of our own window while it shows our own page.
-ipcMain.handle('backend:getApiToken', (event) => {
+// A backend that is still starting (or has not proved that it holds the token) gets nothing yet: the page receives
+// an empty token, which it does not cache, and asks again later.
+ipcMain.handle('backend:getApiToken', async (event) => {
   if (!isTrustedSender(event)) throw new Error('API token is not available to this page.');
-  return API_TOKEN;
+  if (backendUrl && backendUrl !== verifiedBackendUrl) await probeBackend();
+  return backendUrl && backendUrl === verifiedBackendUrl ? apiToken : '';
 });
 
 /** Delivers an event to the app's own page only. */
@@ -307,8 +321,8 @@ app.whenReady().then(async () => {
   } else if (!(await ensureDevBackendStarted())) {
     dialog.showErrorBox(
       'EsCode backend rejected this session',
-      `A backend is already running on ${backendUrl}, but it was started with a different session token ` +
-        `(or without one), so this window cannot talk to it.\n\n` +
+      `Something is already answering on ${backendUrl}, but it could not prove that it holds this session's ` +
+        `token, so the token was not sent to it and this window cannot use it.\n\n` +
         `Stop that backend and start EsCode again, or start both with the same ${TOKEN_ENV} value.`
     );
     app.quit();

@@ -10,6 +10,7 @@ function setup(trusted = true) {
     getStatus: () => ({ state: 'ready', version: '1.2.0' }),
     isEnabled: () => true,
     setEnabled: async (v) => calls.push(['setEnabled', v]),
+    download: async (...args) => calls.push(['download', ...args]),
     install: async (o) => {
       calls.push(['install', o]);
       return { ok: true };
@@ -32,7 +33,12 @@ describe('update IPC', () => {
 
   it('refuses every channel to any other page', () => {
     const ipc = setup(false);
-    for (const channel of [UPDATE_CHANNELS.getStatus, UPDATE_CHANNELS.setEnabled, UPDATE_CHANNELS.install]) {
+    for (const channel of [
+      UPDATE_CHANNELS.getStatus,
+      UPDATE_CHANNELS.setEnabled,
+      UPDATE_CHANNELS.download,
+      UPDATE_CHANNELS.install
+    ]) {
       expect(() => ipc.invoke(channel, true)).toThrow(/not available/);
     }
     expect(ipc.calls).toEqual([]);
@@ -46,6 +52,12 @@ describe('update IPC', () => {
       ['install', { rendererBusy: true }],
       ['install', { rendererBusy: false }]
     ]);
+  });
+
+  it('starts a download without passing anything the page sends', async () => {
+    const ipc = setup();
+    await ipc.invoke(UPDATE_CHANNELS.download, { url: 'https://evil.example.com/x.exe' });
+    expect(ipc.calls).toEqual([['download']]);
   });
 
   it('validates the setting value', () => {

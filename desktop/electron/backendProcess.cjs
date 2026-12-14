@@ -68,6 +68,30 @@ async function startBackend({
 }
 
 /**
+ * Up to `attempts` starts: each with a new port (the preferred one first) and a NEW token, so a token is never
+ * reused after a start that something else may have answered. Resolves to { child, url, token }; rejects with the
+ * last BackendStartError when no attempt succeeds or a failure is not retryable.
+ */
+async function startWithRetries({ attempts = 3, pickPort, makeToken, launchFor, start }) {
+  let lastError = new BackendStartError('spawn-failed', 'Backend could not be started.');
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const port = await pickPort(attempt);
+    const url = `http://127.0.0.1:${port}`;
+    const token = makeToken();
+    const launch = launchFor(url);
+    if (!launch) throw new BackendStartError('missing', 'The bundled backend was not found.');
+    try {
+      const child = await start({ launch, url, token });
+      return { child, url, token };
+    } catch (err) {
+      lastError = err;
+      if (!err || !err.retryable) break;
+    }
+  }
+  throw lastError;
+}
+
+/**
  * Stops the backend. POSIX: SIGTERM first, so the host shuts down normally and stops the language servers and MCP
  * servers it started, then SIGKILL after `graceMs`. Windows has no SIGTERM: `taskkill /T /F` ends the whole tree.
  * Resolves once the process has exited (or after the forced kill).
@@ -148,4 +172,4 @@ function messageOf(err) {
   return err && err.message ? err.message : String(err);
 }
 
-module.exports = { BackendStartError, startBackend, stopBackend, killBackendNow };
+module.exports = { BackendStartError, startBackend, startWithRetries, stopBackend, killBackendNow };

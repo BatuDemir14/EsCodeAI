@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('escodeDesktop', {
     getStatus: () => ipcRenderer.invoke('update:getStatus'),
     isEnabled: () => ipcRenderer.invoke('update:getEnabled'),
     setEnabled: (enabled) => ipcRenderer.invoke('update:setEnabled', enabled),
+    download: () => ipcRenderer.invoke('update:download'),
     install: (rendererBusy) => ipcRenderer.invoke('update:install', { rendererBusy: rendererBusy === true }),
     onStatus: (listener) => subscribe('update:status', listener)
   }

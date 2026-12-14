@@ -200,3 +200,55 @@ describe('killBackendNow', () => {
     expect(child.signals).toEqual([]);
   });
 });
+
+describe('startWithRetries', () => {
+  const { startWithRetries } = createRequire(import.meta.url)('./backendProcess.cjs');
+
+  it('retries on a new port with a NEW token after a retryable failure', async () => {
+    const attempts = [];
+    let n = 0;
+    const result = await startWithRetries({
+      pickPort: async (attempt) => (attempt === 0 ? 5188 : 60000 + attempt),
+      makeToken: () => `token-${++n}`,
+      launchFor: (url) => ({ command: 'x', args: ['--urls', url] }),
+      start: async ({ url, token }) => {
+        attempts.push({ url, token });
+        if (attempts.length < 3) throw new BackendStartError('foreign-backend', 'taken', { retryable: true });
+        return 'child';
+      }
+    });
+
+    expect(attempts.map((a) => a.url)).toEqual([
+      'http://127.0.0.1:5188',
+      'http://127.0.0.1:60001',
+      'http://127.0.0.1:60002'
+    ]);
+    expect(new Set(attempts.map((a) => a.token)).size).toBe(3);
+    expect(result).toEqual({ child: 'child', url: 'http://127.0.0.1:60002', token: 'token-3' });
+  });
+
+  it('stops at a failure that another port cannot fix', async () => {
+    let calls = 0;
+    const error = await startWithRetries({
+      pickPort: async () => 5188,
+      makeToken: () => 't',
+      launchFor: () => ({ command: 'x', args: [] }),
+      start: async () => {
+        calls++;
+        throw new BackendStartError('timeout', 'slow');
+      }
+    }).catch((e) => e);
+    expect(error.reason).toBe('timeout');
+    expect(calls).toBe(1);
+  });
+
+  it('fails when the bundled backend is missing', async () => {
+    const error = await startWithRetries({
+      pickPort: async () => 5188,
+      makeToken: () => 't',
+      launchFor: () => null,
+      start: async () => 'never'
+    }).catch((e) => e);
+    expect(error.reason).toBe('missing');
+  });
+});

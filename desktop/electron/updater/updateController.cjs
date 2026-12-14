@@ -9,10 +9,10 @@ const { UPDATE_SOURCE, assertTrustedFeed, installBlockReason, updateCheckBlockRe
  */
 function createUpdateController({
   loadUpdater, // () => electron-updater's autoUpdater; only called once a check is allowed
-  environment, // () => ({ isPackaged, env, platform, isAppImage, macSigned })
+  environment, // () => ({ isPackaged, env, platform, macSigned, winPublisherConfigured, winSigned })
   preferences, // { read(): { updatesEnabled }, write(patch) }
   countActiveJobs, // async () => number (throws when the backend cannot tell)
-  confirmUnknownJobs, // async () => boolean
+  confirmInstall, // async ({ jobsUnknown }) => boolean: the second confirmation, a native dialog
   prepareForInstall, // async () => void: stop terminals and the backend before the installer runs
   publish = () => {},
   feed = UPDATE_SOURCE
@@ -34,8 +34,8 @@ function createUpdateController({
     const trusted = assertTrustedFeed(feed);
     updater = loadUpdater();
     updater.setFeedURL({ ...trusted });
-    updater.autoDownload = true; // download in the background ...
-    updater.autoInstallOnAppQuit = false; // ... but install only when the user asks for it
+    updater.autoDownload = false; // download only after the user agrees ...
+    updater.autoInstallOnAppQuit = false; // ... and install only after a second confirmation
     updater.allowDowngrade = false;
     updater.allowPrerelease = false;
     updater.fullChangelog = false;
@@ -67,6 +67,20 @@ function createUpdateController({
     return status;
   }
 
+  /** First consent: the user asked to download the update that was found. */
+  async function download() {
+    if (status.state !== 'available' || !updater) return { ok: false, reason: 'not-available' };
+    if (blockReason()) return { ok: false, reason: blockReason() };
+    set({ state: 'downloading', version: status.version, percent: 0 });
+    try {
+      await updater.downloadUpdate();
+      return { ok: true };
+    } catch (err) {
+      set({ state: 'error', message: messageOf(err) });
+      return { ok: false, reason: 'download-failed' };
+    }
+  }
+
   async function setEnabled(enabled) {
     preferences.write({ updatesEnabled: Boolean(enabled) });
     if (!enabled) {
@@ -83,6 +97,8 @@ function createUpdateController({
    * turn in progress or the backend reports agent jobs that have not finished.
    */
   async function install({ rendererBusy = false } = {}) {
+    const gate = blockReason();
+    if (gate && gate !== 'disabled-in-settings') return { ok: false, reason: gate };
     let activeJobs = null;
     if (status.state === 'ready' && updater && !rendererBusy) {
       try {
@@ -96,11 +112,9 @@ function createUpdateController({
       rendererBusy,
       activeJobs
     });
-    if (reason === 'jobs-unknown') {
-      if (!(await confirmUnknownJobs())) return { ok: false, reason };
-    } else if (reason) {
-      return { ok: false, reason };
-    }
+    if (reason && reason !== 'jobs-unknown') return { ok: false, reason };
+    // Second confirmation, also when the backend could not report its jobs (the dialog says so).
+    if (!(await confirmInstall({ jobsUnknown: reason === 'jobs-unknown' }))) return { ok: false, reason: 'declined' };
     await prepareForInstall();
     updater.quitAndInstall(false, true);
     return { ok: true };
@@ -108,6 +122,7 @@ function createUpdateController({
 
   return {
     checkNow,
+    download,
     setEnabled,
     install,
     getStatus: () => status,

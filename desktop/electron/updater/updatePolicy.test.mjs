@@ -22,19 +22,25 @@ describe('updateCheckBlockReason', () => {
     expect(updateCheckBlockReason({ ...packagedMac, enabled: false })).toBe('disabled-in-settings');
   });
 
-  it('needs a Developer ID signed app on macOS', () => {
+  it('macOS: only a Developer ID signed app updates', () => {
     expect(updateCheckBlockReason({ ...packagedMac, macSigned: false })).toBe('unsigned-mac');
     expect(updateCheckBlockReason(packagedMac)).toBeNull();
   });
 
-  it('updates only the AppImage on Linux', () => {
-    const linux = { isPackaged: true, env: {}, enabled: true, platform: 'linux' };
-    expect(updateCheckBlockReason({ ...linux, isAppImage: false })).toBe('unsupported-package');
-    expect(updateCheckBlockReason({ ...linux, isAppImage: true })).toBeNull();
+  it('Windows: needs a configured publisher name AND a validly signed running app', () => {
+    const win = { isPackaged: true, env: {}, enabled: true, platform: 'win32' };
+    expect(updateCheckBlockReason(win)).toBe('unsigned-win');
+    expect(updateCheckBlockReason({ ...win, winPublisherConfigured: true, winSigned: false })).toBe('unsigned-win');
+    expect(updateCheckBlockReason({ ...win, winPublisherConfigured: false, winSigned: true })).toBe('unsigned-win');
+    expect(updateCheckBlockReason({ ...win, winPublisherConfigured: true, winSigned: true })).toBeNull();
   });
 
-  it('checks on Windows when packaged and enabled', () => {
-    expect(updateCheckBlockReason({ isPackaged: true, env: {}, enabled: true, platform: 'win32' })).toBeNull();
+  it('Linux: never self-updates (no signature check for AppImage / deb)', () => {
+    const linux = { isPackaged: true, env: {}, enabled: true, platform: 'linux' };
+    expect(updateCheckBlockReason(linux)).toBe('linux-manual');
+    expect(updateCheckBlockReason({ ...linux, isAppImage: true, macSigned: true, winSigned: true })).toBe(
+      'linux-manual'
+    );
   });
 });
 

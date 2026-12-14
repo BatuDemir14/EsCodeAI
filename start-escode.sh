@@ -49,10 +49,19 @@ if [ -z "${ESCODE_API_TOKEN:-}" ]; then
 fi
 export ESCODE_API_TOKEN
 
-# True when the backend that is already running accepts our token (health reports "authorized":true).
+# True when the backend that is already running holds our token. The token itself is never sent: the backend
+# answers a random challenge with HMAC-SHA256(SHA-256(token), "challenge:port") (see ApiSessionToken.ProofFor),
+# so a foreign program listening on the port learns nothing.
 backend_accepts_token() {
-  printf 'header = "Authorization: Bearer %s"\n' "$ESCODE_API_TOKEN" |
-    curl -fs -m 2 -K - "$API_URL/api/health" 2>/dev/null | grep -q '"authorized":[[:space:]]*true'
+  command -v openssl >/dev/null 2>&1 || fail "openssl not found; it is needed to verify the running backend."
+  local challenge port key expected body
+  challenge="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  port="${API_URL##*:}"
+  port="${port%%/*}"
+  key="$(printf '%s' "$ESCODE_API_TOKEN" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+  expected="$(printf '%s:%s' "$challenge" "$port" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$key" -r | cut -d' ' -f1)"
+  body="$(curl -fs -m 2 "$API_URL/api/health?challenge=$challenge" 2>/dev/null)" || return 1
+  printf '%s' "$body" | grep -q "\"proof\":[[:space:]]*\"$expected\""
 }
 
 # Stops the backend only if this script started it; a backend that was already running is left alone.

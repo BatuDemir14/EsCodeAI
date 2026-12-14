@@ -51,5 +51,22 @@ public sealed class ApiSessionToken
     public bool Matches(string? candidate)
         => candidate is not null && CryptographicOperations.FixedTimeEquals(Hash(candidate), _hash);
 
+    /// <summary>
+    /// Proof that this backend holds the token, without the client sending it: hex HMAC-SHA256 keyed with
+    /// SHA-256(token) over <c>"{challenge}:{localPort}"</c>. A launcher sends a fresh random challenge to
+    /// <c>/api/health</c> and checks the proof before it sends the token anywhere, so a foreign process that took the
+    /// port never sees the token. The port is part of the input, so a relay to a real backend on another port fails.
+    /// Returns null for a challenge that is not 32–128 hex characters.
+    /// </summary>
+    public string? ProofFor(string? challenge, int localPort)
+    {
+        if (!IsValidChallenge(challenge)) return null;
+        var input = Encoding.UTF8.GetBytes($"{challenge}:{localPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        return Convert.ToHexStringLower(HMACSHA256.HashData(_hash, input));
+    }
+
+    public static bool IsValidChallenge(string? challenge)
+        => challenge is { Length: >= 32 and <= 128 } && challenge.All(char.IsAsciiHexDigit);
+
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
 }

@@ -16,12 +16,16 @@ import { useEditorStore } from '../../editor/store';
 import { useWorkspaceRoots, useWorkspaceStore } from '../../explorer/store';
 import { useTerminalStore } from '../store';
 import type { DockTab } from '../types';
+import type { TerminalMode } from '../usePtyMode';
+import { PtyTabStrip } from './PtyTabStrip';
 
 interface DockTabsProps {
   dockTab: DockTab;
   setDockTab: (tab: DockTab) => void;
   selectedTerminalText: string;
   setSelectedTerminalText: (text: string) => void;
+  /** `pty`: tabs of the interactive terminal. Otherwise the chips of the single-command terminal. */
+  terminalMode?: TerminalMode;
 }
 
 /** Header row of the bottom dock: tab buttons, terminal instance chips and window controls. */
@@ -29,7 +33,8 @@ export const DockTabs: React.FC<DockTabsProps> = ({
   dockTab,
   setDockTab,
   selectedTerminalText,
-  setSelectedTerminalText
+  setSelectedTerminalText,
+  terminalMode = 'legacy'
 }) => {
   const pendingDiffs = useEditorStore((s) => s.pendingDiffs);
   const auditLogs = useWorkspaceStore((s) => s.auditLogs);
@@ -85,7 +90,8 @@ export const DockTabs: React.FC<DockTabsProps> = ({
             + Add to Chat
           </button>
         )}
-        {dockTab === 'terminal' && (
+        {terminalMode === 'pty' && dockTab === 'terminal' && <PtyTabStrip onActivate={() => setDockTab('terminal')} />}
+        {terminalMode === 'legacy' && dockTab === 'terminal' && (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginRight: 4 }}>
               {instances.map((t) => (

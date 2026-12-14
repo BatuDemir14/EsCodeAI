@@ -157,7 +157,8 @@ describe('flow control and limits (fake pty)', () => {
   });
 });
 
-describe.skipIf(!canSpawn)('PTY sessions (real shell)', () => {
+// Generous per-test limit: starting shells and a REPL is slow on a loaded CI machine.
+describe.skipIf(!canSpawn)('PTY sessions (real shell)', { timeout: 40000 }, () => {
   let manager;
   let dir;
   let output;

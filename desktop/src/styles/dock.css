@@ -50,3 +50,118 @@
   background: #0e131b;
   border-top: 1px solid var(--border-subtle);
 }
+
+/* Interactive (PTY) terminal */
+.pty-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+}
+
+.pty-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pty-terminal {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0 0 8px;
+  overflow: hidden;
+}
+
+.pty-placeholder {
+  padding: 10px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.pty-tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pty-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pty-tab {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  color: var(--text-secondary);
+}
+.pty-tab.active {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.pty-tab-btn,
+.pty-tab-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pty-tab-btn {
+  padding: 2px 4px 2px 7px;
+}
+.pty-tab-close {
+  padding: 2px 5px 2px 2px;
+  color: var(--text-muted);
+}
+.pty-tab-close:hover {
+  color: var(--danger);
+}
+.pty-tab-ended {
+  text-decoration: line-through;
+}
+.pty-tab-root {
+  color: var(--text-muted);
+}
+
+.pty-tab-rename {
+  width: 110px;
+  font-size: 11px;
+  padding: 1px 5px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: none;
+  outline: none;
+}
+
+.agent-terminal-empty {
+  color: var(--text-muted);
+}
+.agent-terminal-entry {
+  margin-bottom: 10px;
+}
+.agent-terminal-command {
+  color: var(--accent);
+  font-weight: 600;
+}
+.agent-terminal-status {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.agent-terminal-status.failed,
+.agent-terminal-status.blocked {
+  color: var(--danger);
+}

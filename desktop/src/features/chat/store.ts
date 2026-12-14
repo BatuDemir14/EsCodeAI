@@ -8,6 +8,7 @@ import { useAgentsStore } from '../agents/store';
 import { useEditorStore } from '../editor/store';
 import { useWorkspaceStore } from '../explorer/store';
 import { useSettingsStore } from '../settings/store';
+import { useAgentTerminalStore } from '../terminal/agentTerminalStore';
 import { applyCompaction } from './compaction';
 import { createStreamTextBatcher } from './streamBatcher';
 import {
@@ -180,6 +181,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       if (evt.type === 'tool_start' || evt.type === 'tool_result' || evt.type === 'terminal_approval') {
         batcher.flush();
+      }
+      if ((evt.type === 'tool_start' || evt.type === 'tool_result') && evt.tool) {
+        // Mirrored into the read-only "Agent" terminal tab; the agent still runs through the backend tool.
+        useAgentTerminalStore.getState().record(evt.tool);
       }
       apply(evt);
 

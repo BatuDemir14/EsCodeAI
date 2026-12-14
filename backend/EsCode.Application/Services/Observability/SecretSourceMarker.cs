@@ -28,13 +28,44 @@ public static partial class SecretSourceMarker
     /// <summary>True for content with a secret-ish <c>NAME=value</c> line, or three or more <c>NAME=value</c> lines.</summary>
     public static bool LooksLikeDotEnv(string? content)
     {
-        if (string.IsNullOrEmpty(content)) return false;
+        if (string.IsNullOrEmpty(content) || !content.Contains('=')) return false;
         int lines = 0;
-        foreach (Match m in DotEnvAssignment().Matches(content))
+        foreach (var line in content.AsSpan().EnumerateLines())
         {
-            if (SecretishName().IsMatch(m.Groups["name"].Value) || ++lines >= 3) return true;
+            if (AssignmentName(line) is { } name && (SecretishName().IsMatch(name) || ++lines >= 3)) return true;
         }
         return false;
+    }
+
+    /// <summary>The NAME of a <c>NAME=value</c> line (optionally <c>path:12:</c> or <c>export </c> in front); null otherwise.</summary>
+    private static string? AssignmentName(ReadOnlySpan<char> line)
+    {
+        int eq = line.IndexOf('=');
+        if (eq < 2 || eq + 1 >= line.Length || char.IsWhiteSpace(line[eq + 1])) return null;
+        var head = line[..eq].TrimStart();
+        // grep / ripgrep prefix "path:12:"
+        int colon = head.LastIndexOf(':');
+        if (colon >= 0)
+        {
+            var before = head[..colon];
+            int numStart = before.LastIndexOf(':');
+            if (numStart < 0 || colon - numStart < 2 || !IsDigits(before[(numStart + 1)..])) return null;
+            head = head[(colon + 1)..].TrimStart();
+        }
+        if (head.StartsWith("export ", StringComparison.Ordinal)) head = head[7..].TrimStart();
+        if (head.Length is < 2 or > 64 || !char.IsAsciiLetterUpper(head[0])) return null;
+        foreach (var c in head)
+        {
+            if (!char.IsAsciiLetterUpper(c) && !char.IsAsciiDigit(c) && c != '_') return null;
+        }
+        return head.ToString();
+    }
+
+    private static bool IsDigits(ReadOnlySpan<char> s)
+    {
+        if (s.IsEmpty) return false;
+        foreach (var c in s) if (!char.IsAsciiDigit(c)) return false;
+        return true;
     }
 
     private static bool ReadsEnvFile(string argumentsJson, IReadOnlyList<string> roots)
@@ -99,9 +130,6 @@ public static partial class SecretSourceMarker
                 break;
         }
     }
-
-    [GeneratedRegex(@"^[ \t]*(?:[^\s:]+:\d+:)?[ \t]*(?:export[ \t]+)?(?<name>[A-Z][A-Z0-9_]{1,63})=\S", RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex DotEnvAssignment();
 
     [GeneratedRegex(@"KEY|TOKEN|SECRET|PASSW|PWD|CREDENTIAL|AUTH|PRIVATE|CONNECTION|DSN|DATABASE_URL", RegexOptions.CultureInvariant)]
     private static partial Regex SecretishName();

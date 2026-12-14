@@ -62,7 +62,8 @@ public sealed partial class SecretRedactor
     }
 
     /// <summary>True when the text names a dotenv file (a path such as <c>.env</c>, <c>app/.env.local</c>, <c>prod.env</c>, or grep output <c>.env:3:</c>).</summary>
-    public static bool ReferencesEnvFile(string? text) => !string.IsNullOrEmpty(text) && EnvFileReference().IsMatch(text);
+    public static bool ReferencesEnvFile(string? text) =>
+        !string.IsNullOrEmpty(text) && text.Contains("env", StringComparison.OrdinalIgnoreCase) && EnvFileReference().IsMatch(text);
 
     /// <summary>
     /// True when tool arguments name a dotenv file: every string value of the JSON is checked as a path and as text
@@ -96,6 +97,13 @@ public sealed partial class SecretRedactor
     /// </summary>
     public string RedactToolText(string? text, int maxChars) =>
         ReferencesEnvFile(text) ? EnvFileOmitted : TraceText.Cap(Redact(text), maxChars);
+
+    /// <summary>
+    /// As <see cref="RedactToolText"/> for a short preview: only a window of the text (four times the preview, ending
+    /// outside any word-like run) is redacted, so recording a large tool result stays cheap.
+    /// </summary>
+    public string RedactPreview(string? text, int maxChars) =>
+        ReferencesEnvFile(text) ? EnvFileOmitted : TraceText.Cap(Redact(TraceText.Window(text, maxChars * 4)), maxChars);
 
     public string Redact(string? text)
     {

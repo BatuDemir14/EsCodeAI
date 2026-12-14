@@ -99,10 +99,10 @@ public sealed class TurnTrace
             // Redacted by pattern before the cap and before anything is stored; exports redact again with the known values.
             ArgumentsPreview = SecretRedactor.ArgumentsTouchEnvFile(call.ArgumentsJson)
                 ? SecretRedactor.EnvFileOmitted
-                : TraceText.Cap(SecretRedactor.PatternsOnly.Redact(call.ArgumentsJson), TraceText.PreviewChars),
+                : SecretRedactor.PatternsOnly.RedactPreview(call.ArgumentsJson, TraceText.PreviewChars),
             ResultPreview = record.ContainsSecretsHint
                 ? SecretRedactor.EnvFileOmitted
-                : SecretRedactor.PatternsOnly.RedactToolText(record.ResultContent, TraceText.PreviewChars),
+                : SecretRedactor.PatternsOnly.RedactPreview(record.ResultContent, TraceText.PreviewChars),
             Hooks = record.HookRuns?.ToList() ?? []
         };
         lock (_gate)

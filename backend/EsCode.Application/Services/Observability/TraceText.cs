@@ -23,5 +23,20 @@ public static class TraceText
         return string.Concat(text.AsSpan(0, cut), $"… [+{text.Length - cut} karakter]");
     }
 
+    /// <summary>
+    /// The start of a long text that is enough to produce a capped preview: at least <paramref name="minChars"/>,
+    /// ending where a word-like run ends so no secret is cut. Redacting this instead of the whole text keeps
+    /// recording cheap; the preview is then capped well inside it.
+    /// </summary>
+    public static string Window(string? text, int minChars)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        if (text.Length <= minChars) return text;
+        int end = minChars;
+        while (end < text.Length && IsTokenChar(text[end])) end++;
+        // A run longer than the window itself: keep everything rather than risk a cut inside it.
+        return end - minChars > minChars ? text : text[..end];
+    }
+
     private static bool IsTokenChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '-' or '+' or '/' or '=' or '.' or '~' or '%';
 }

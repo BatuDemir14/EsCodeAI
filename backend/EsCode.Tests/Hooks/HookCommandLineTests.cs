@@ -28,7 +28,7 @@ public sealed class HookCommandLineTests
         HookEvents.Stop, null, "node", null, false, null, env ?? new Dictionary<string, string>(), 30, source,
         source == HookSources.Workspace ? "/ws" : null, "k");
 
-    private static IDictionary Parent() => new Hashtable
+    private static Hashtable Parent() => new Hashtable
     {
         ["PATH"] = "/usr/bin",
         ["HOME"] = "/home/u",

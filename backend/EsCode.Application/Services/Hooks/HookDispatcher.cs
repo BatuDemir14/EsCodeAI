@@ -103,7 +103,8 @@ public sealed class HookDispatcher : IHookDispatcher
             hook.Event, hook.Source, hook.DisplayCommand, hook.Key, invocation.ToolName, outcome, exitCode, ms,
             message is null ? null : HookText.Clean(message, HookText.MaxPreviewChars), DateTime.UtcNow);
 
-        var root = hook.RootPath ?? invocation.Workspace.Roots.FirstOrDefault()?.Path;
+        var firstRoot = invocation.Workspace.Roots.FirstOrDefault()?.Path;
+        var root = hook.RootPath ?? (firstRoot is null ? null : WorkspacePathGuard.ResolveRealPath(firstRoot) ?? firstRoot);
         var values = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["ESCODE_FILE_PATH"] = filePath ?? string.Empty,

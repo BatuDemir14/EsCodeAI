@@ -348,6 +348,7 @@ export interface AgentStreamEvent {
     | 'compaction_start'
     | 'compaction'
     | 'compaction_failed'
+    | 'checkpoint'
     | 'error'
     | 'done';
   text?: string;

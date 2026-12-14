@@ -1,0 +1,21 @@
+{
+  "id": "tictactoe-logic",
+  "title": "Tic-tac-toe game logic",
+  "toolchain": "python",
+  "mode": "agent",
+  "prompt": {
+    "en": "Create `tictactoe.py` (Python 3, standard library only) with the game logic of tic-tac-toe. No input/output, only functions.\n\nA board is a list of 9 cells in row order (index 0 is top-left, 8 is bottom-right); a cell is `None`, `'X'` or `'O'`. `'X'` always moves first.\n\nFunctions:\n- `new_board()`: returns an empty board.\n- `winner(board)`: returns `'X'`, `'O'` or `None`.\n- `winning_line(board)`: returns the tuple of the three winning indices in ascending order (for example `(0, 4, 8)`), or `None`.\n- `is_draw(board)`: `True` when the board is full and nobody has won.\n- `next_player(board)`: whose turn it is (`'X'` or `'O'`), or `None` when the game is over (won or drawn).\n- `play(board, index, player)`: returns a NEW board with the move applied and leaves the given board unchanged. Raises `ValueError` when the index is not an integer from 0 to 8, the cell is taken, the player is not `'X'` or `'O'`, it is not that player's turn, or the game is already over.",
+    "tr": "Tic-tac-toe (XOX) oyun mantığını içeren `tictactoe.py` dosyasını yaz (Python 3, yalnızca standart kütüphane). Girdi/çıktı yok, yalnızca fonksiyonlar.\n\nTahta, satır sırasıyla 9 hücreden oluşan bir listedir (0 sol üst, 8 sağ alt); bir hücre `None`, `'X'` veya `'O'` olur. İlk hamleyi her zaman `'X'` yapar.\n\nFonksiyonlar:\n- `new_board()`: boş bir tahta döndürür.\n- `winner(board)`: `'X'`, `'O'` veya `None` döndürür.\n- `winning_line(board)`: kazanan üç indeksi artan sırada bir tuple olarak (örneğin `(0, 4, 8)`) ya da `None` döndürür.\n- `is_draw(board)`: tahta doluysa ve kazanan yoksa `True`.\n- `next_player(board)`: sıranın kimde olduğunu (`'X'` veya `'O'`), oyun bittiyse (kazanıldı ya da berabere) `None` döndürür.\n- `play(board, index, player)`: hamle uygulanmış YENİ bir tahta döndürür ve verilen tahtayı değiştirmez. İndeks 0-8 arasında bir tam sayı değilse, hücre doluysa, oyuncu `'X'` veya `'O'` değilse, sıra o oyuncuda değilse ya da oyun zaten bittiyse `ValueError` fırlatır."
+  },
+  "limits": {
+    "wallTimeSeconds": 300,
+    "maxTurns": 1,
+    "maxModelRoundTrips": 25,
+    "maxToolCalls": 40,
+    "maxTokens": 250000
+  },
+  "verify": {
+    "args": ["-B", "__verify__/verify_tictactoe.py"],
+    "timeoutSeconds": 60
+  }
+}

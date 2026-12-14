@@ -17,6 +17,7 @@ public sealed class ChatController : ControllerBase
     private readonly IChatRepository _chatRepository;
     private readonly ITerminalApprovalService _terminalApprovalService;
     private readonly IChatCompactor _chatCompactor;
+    private readonly ICheckpointService _checkpointService;
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -28,8 +29,10 @@ public sealed class ChatController : ControllerBase
         IAgentOrchestrator orchestrator,
         IChatRepository chatRepository,
         ITerminalApprovalService terminalApprovalService,
-        IChatCompactor chatCompactor)
+        IChatCompactor chatCompactor,
+        ICheckpointService checkpointService)
     {
+        _checkpointService = checkpointService;
         _chatCompactor = chatCompactor;
         _orchestrator = orchestrator;
         _chatRepository = chatRepository;
@@ -65,6 +68,7 @@ public sealed class ChatController : ControllerBase
     [HttpDelete("sessions/{id}")]
     public async Task<IActionResult> DeleteSession(string id, CancellationToken ct)
     {
+        await _checkpointService.DeleteForSessionAsync(id, ct);
         await _chatRepository.DeleteSessionAsync(id, ct);
         return NoContent();
     }

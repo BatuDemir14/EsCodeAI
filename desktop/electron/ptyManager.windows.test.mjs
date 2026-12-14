@@ -83,9 +83,12 @@ describe.skipIf(!canSpawn)('PTY sessions (real PowerShell on Windows)', { timeou
     manager.write(id, 'ping -n 300 127.0.0.1\r');
     const [child] = await childrenOf(id, pid, 1);
 
+    const before = output[id].length;
     manager.write(id, '\x03');
     await waitFor(() => !isAlive(child), 'ping to stop');
     expect(isAlive(pid)).toBe(true);
+    // Input typed before PowerShell shows its prompt again can be dropped while PSReadLine takes the console back.
+    await waitFor(() => /PS [^\r\n]*> /.test(output[id].slice(before)), 'the prompt after Ctrl+C');
     manager.write(id, 'Write-Output ("alive-" + (1+1))\r');
     await seen(id, 'alive-2');
   });

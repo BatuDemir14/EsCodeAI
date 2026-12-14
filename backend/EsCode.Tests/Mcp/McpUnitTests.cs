@@ -135,6 +135,9 @@ public sealed class McpUnitTests : IDisposable
     [InlineData("LOG_LEVEL")]
     [InlineData("REQUEST_TIMEOUT")]
     [InlineData("OPENAI_MODEL")]
+    // Names that merely start with GO: Go's own variables never end in an allowed suffix.
+    [InlineData("GOOGLE_API_KEY")]
+    [InlineData("GOOGLE_PROJECT")]
     public void WorkspaceEnv_AcceptsAllowedSuffixes(string name)
     {
         Assert.Null(McpProcessEnvironment.WorkspaceRefusal(name));

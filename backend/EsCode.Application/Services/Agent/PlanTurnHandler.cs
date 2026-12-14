@@ -114,6 +114,7 @@ APPROVED PLAN TO IMPLEMENT ({state.ApprovedPlanPath}):
         if (state.Mode.ModeType != AgentModeType.Plan ||
             state.BudgetExhausted ||
             state.StoppedByLoopGuard ||
+            state.StopReason == TurnStopReasons.EmptyResponse ||
             state.WasCancelled ||
             state.FullAssistantText.Length <= 100 ||
             string.IsNullOrWhiteSpace(state.Workspace))

@@ -160,6 +160,10 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
                 yield break;
             }
+            if (TurnClosingText.ExplainEmptyAnswer(state) is { } emptyAnswerNotice)
+            {
+                yield return emptyAnswerNotice;
+            }
             await foreach (var evt in _planTurnHandler.SaveGeneratedPlanAsync(state))
             {
                 yield return evt;

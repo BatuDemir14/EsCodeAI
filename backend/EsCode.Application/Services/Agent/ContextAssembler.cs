@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.CodeIndex;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Domain.Models;
@@ -30,17 +31,20 @@ public sealed class ContextAssembler : IContextAssembler
     private readonly IWorkspaceService _workspaceService;
     private readonly IRulesSkillsService _rulesSkillsService;
     private readonly IProjectRulesLoader _projectRulesLoader;
+    private readonly ICodeIndexService _codeIndex;
 
     public ContextAssembler(
         IContextEngine contextEngine,
         IWorkspaceService workspaceService,
         IRulesSkillsService rulesSkillsService,
-        IProjectRulesLoader projectRulesLoader)
+        IProjectRulesLoader projectRulesLoader,
+        ICodeIndexService codeIndex)
     {
         _contextEngine = contextEngine;
         _workspaceService = workspaceService;
         _rulesSkillsService = rulesSkillsService;
         _projectRulesLoader = projectRulesLoader;
+        _codeIndex = codeIndex;
     }
 
     public async Task<List<string>> BuildWorkspaceContextAsync(AgentTurnState state, CancellationToken ct = default)
@@ -60,10 +64,6 @@ public sealed class ContextAssembler : IContextAssembler
                 StringComparison.OrdinalIgnoreCase);
 
         var ctxSw = Stopwatch.StartNew();
-        if (!string.IsNullOrWhiteSpace(workspace) && Directory.Exists(workspace))
-        {
-            AiWorkspaceService.EnsureInitializedAndRefreshIndex(workspace);
-        }
         int contextBudgetTokens = Math.Max(1000, (int)(state.AvailableInputBudget * (mode.ModeType == AgentModeType.Plan ? 0.52 : 0.35)));
         var (enrichedContext, resolvedRefs) = await _contextEngine.BuildContextAsync(
             workspace,
@@ -144,6 +144,22 @@ public sealed class ContextAssembler : IContextAssembler
         {
             sb.AppendLine();
             sb.Append(projectRules.PromptSection);
+        }
+
+        // Stable as long as the index is: the map is a pure function of it. Without an index nothing is added
+        // and the agent searches the way it always did.
+        // A mode that cannot search is not offered the code tools either, so it is not told about them.
+        bool canUseCodeTools = mode.Permissions.HasFlag(ToolPermissionFlags.SearchCode);
+        var codeMap = CodeIndexPromptSection.Build(
+            [.. openWorkspace.Roots
+                .Where(r => canUseCodeTools && !string.IsNullOrWhiteSpace(r.Path) && _codeIndex.HasIndex(r.Path))
+                .Select(r => (r.Name, _codeIndex.GetMap(r.Path, CodeIndexPromptSection.MaxFiles)))],
+            labelRoots: openWorkspace.Roots.Count > 1,
+            _contextEngine.EstimateTokens);
+        if (codeMap.Length > 0)
+        {
+            sb.AppendLine();
+            sb.Append(codeMap);
         }
 
         var perTurn = new StringBuilder();

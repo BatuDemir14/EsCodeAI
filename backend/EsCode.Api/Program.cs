@@ -27,6 +27,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddSingleton(ApiSessionToken.FromEnvironment());
 builder.Services.AddSingleton<WorkspaceRootResolver>();
 builder.Services.AddEsCodeCore();
+builder.Services.AddHostedService<CodeIndexWorker>();
 
 var app = builder.Build();
 

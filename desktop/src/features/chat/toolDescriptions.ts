@@ -45,11 +45,29 @@ export function describeToolLive(tool: ToolExecutionRecord): { verb: string; tar
       return { verb: 'Exploring', target: target || 'workspace' };
     case 'search_code':
       return { verb: 'Searching', target: target || 'codebase' };
+    case 'code_search_symbols':
+    case 'code_definition':
+    case 'code_references':
+      return { verb: 'Index lookup', target: codeIndexTarget(tool) || 'symbol' };
+    case 'code_file_outline':
+      return { verb: 'Outlining', target: target || 'file' };
+    case 'code_dependents':
+      return { verb: 'Finding dependents of', target: target || 'file' };
     case 'run_terminal':
       return { verb: 'Running', target: target.slice(0, 28) || 'terminal' };
     case 'verify_changes':
       return { verb: 'Verifying', target: 'build & syntax' };
     default:
       return { verb: 'Running', target: tool.toolName };
+  }
+}
+
+/** The symbol or query a `code_*` index tool was asked about. */
+function codeIndexTarget(tool: ToolExecutionRecord): string {
+  try {
+    const p = JSON.parse(tool.argumentsJson || '{}');
+    return String(p.symbol || p.query || '');
+  } catch {
+    return '';
   }
 }

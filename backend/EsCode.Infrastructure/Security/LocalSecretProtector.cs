@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using EsCode.Application.Interfaces;
 
+using EsCode.Infrastructure.Persistence;
+
 namespace EsCode.Infrastructure.Security;
 
 /// <summary>
@@ -43,8 +45,8 @@ public sealed class LocalSecretProtector : ISecretProtector
             stores.Add(new MacKeychainSecretKeyStore());
         }
 
-        stores.Add(new KeyFileSecretKeyStore(dataDirectory ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EsCode")));
+        stores.Add(new KeyFileSecretKeyStore(dataDirectory ?? AppDataPaths.Resolve(
+            null, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)).DataRoot));
         return new LocalSecretProtector(stores);
     }
 

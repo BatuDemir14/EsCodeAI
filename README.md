@@ -49,7 +49,7 @@ Platform farkları:
 
 ## Mimari
 - `backend/EsCode.Domain` — Çekirdek varlıklar, enum'lar ve modeller
-- `backend/EsCode.Application` — `AgentOrchestrator`, `ToolLoopGuard`, `PlanExecutionService`, `ModelCapabilityService`, `AiWorkspaceService`, `TerminalApprovalService`, `MultiAgentManager`
+- `backend/EsCode.Application` — `AgentOrchestrator`, `ToolLoopGuard`, `PlanExecutionService`, `ModelCapabilityService`, `TerminalApprovalService`, `MultiAgentManager`
 - `backend/EsCode.Infrastructure` — SQLite + DPAPI şifreli gizli anahtar deposu, OpenAI/Anthropic istemcileri, `DefaultDenyToolBroker`, `WorkspaceCodeVerifier`, `ProcessTerminalService`, `GitCliService` (worktree destekli)
 - `backend/EsCode.Api` — REST + SSE Streaming API
 - `backend/EsCode.Tests` — xUnit mimari, entegrasyon ve P0 coding-agent eval testleri

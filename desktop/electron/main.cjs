@@ -11,6 +11,9 @@ const {
   isLoopbackHttpUrl
 } = require('./sessionToken.cjs');
 const { resolveBackendCommand } = require('./backendLauncher.cjs');
+const { createPtyManager, loadNodePty } = require('./ptyManager.cjs');
+const { registerPtyIpc } = require('./ptyIpc.cjs');
+const { fetchWorkspaceRoots, resolveAllowedCwd } = require('./workspaceRoots.cjs');
 
 const BACKEND_URL = process.env.ESCODE_API_URL || 'http://127.0.0.1:5188';
 if (!isLoopbackHttpUrl(BACKEND_URL)) {
@@ -29,6 +32,50 @@ delete process.env[TOKEN_ENV];
 
 let backendProcess = null;
 let mainWindow = null;
+
+// Interactive terminal sessions of this launch. They live only in this process's memory and die with it.
+const nodePty = loadNodePty();
+const ptyManager = nodePty.pty ? createPtyManager({ pty: nodePty.pty }) : null;
+let quitAfterTerminalsClosed = false;
+
+/** GET a JSON document from our own backend with the session token. */
+function backendGetJson(apiPath) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(`${BACKEND_URL}${apiPath}`, { headers: { Authorization: `Bearer ${API_TOKEN}` } }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => (body += chunk));
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`));
+        try {
+          resolve(JSON.parse(body));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.setTimeout(3000, () => req.destroy(new Error('timeout')));
+  });
+}
+
+const trustedPageOptions = () => ({
+  distIndexPath: DIST_INDEX,
+  devServerOrigins: DEV_SERVER_ORIGINS,
+  isPackaged: app.isPackaged
+});
+
+/** True only for the top frame of our own window while it shows our own page. */
+function isTrustedSender(event) {
+  const frame = event.senderFrame;
+  return Boolean(
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    event.sender === mainWindow.webContents &&
+    frame === mainWindow.webContents.mainFrame &&
+    isTrustedRendererUrl(frame.url, trustedPageOptions())
+  );
+}
 
 /** Resolves to { up, authorized }: is a backend listening, and does it accept our token? */
 function probeBackend() {
@@ -106,6 +153,15 @@ function createMainWindow() {
     }
   });
 
+  // Terminal output is untrusted text: nothing it prints (or anything else) may open another window.
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Sessions belong to one page load: a reload, a navigation or a crashed renderer ends them.
+  if (ptyManager) {
+    mainWindow.webContents.on('did-navigate', () => ptyManager.disposeAll());
+    mainWindow.webContents.on('render-process-gone', () => ptyManager.disposeAll());
+    mainWindow.on('closed', () => ptyManager.disposeAll());
+  }
+
   const devServerUrl = DEV_SERVER_URL;
   const distIndex = DIST_INDEX;
 
@@ -140,18 +196,22 @@ ipcMain.handle('backend:getUrl', () => BACKEND_URL);
 
 // The token only goes to the top frame of our own window while it shows our own page.
 ipcMain.handle('backend:getApiToken', (event) => {
-  const frame = event.senderFrame;
-  const trusted =
-    mainWindow &&
-    event.sender === mainWindow.webContents &&
-    frame === mainWindow.webContents.mainFrame &&
-    isTrustedRendererUrl(frame.url, {
-      distIndexPath: DIST_INDEX,
-      devServerOrigins: DEV_SERVER_ORIGINS,
-      isPackaged: app.isPackaged
-    });
-  if (!trusted) throw new Error('API token is not available to this page.');
+  if (!isTrustedSender(event)) throw new Error('API token is not available to this page.');
   return API_TOKEN;
+});
+
+registerPtyIpc({
+  ipcMain,
+  manager: ptyManager,
+  unavailableReason: nodePty.error,
+  isTrustedSender,
+  resolveCwd: async (cwd) => resolveAllowedCwd(cwd, await fetchWorkspaceRoots(backendGetJson)),
+  send: (channel, ...args) => {
+    const contents = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
+    if (!contents || contents.isDestroyed()) return;
+    if (!isTrustedRendererUrl(contents.getURL(), trustedPageOptions())) return;
+    contents.send(channel, ...args);
+  }
 });
 
 app.whenReady().then(async () => {
@@ -179,3 +239,14 @@ app.on('window-all-closed', () => {
   // There is no dock "activate" handler that reopens a window, so the app also quits on macOS.
   app.quit();
 });
+
+// Quitting: hang up every terminal (whole process trees) first, then quit; the synchronous kill in
+// `will-quit` / `exit` is the backstop so that no shell or dev server outlives the app.
+app.on('before-quit', (event) => {
+  if (!ptyManager || quitAfterTerminalsClosed || ptyManager.count() === 0) return;
+  event.preventDefault();
+  quitAfterTerminalsClosed = true;
+  ptyManager.closeAll().finally(() => app.quit());
+});
+app.on('will-quit', () => ptyManager && ptyManager.disposeAll());
+process.on('exit', () => ptyManager && ptyManager.disposeAll());

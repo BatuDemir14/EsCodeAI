@@ -30,8 +30,8 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         TimeSpan? firstByteTimeout = null)
     {
         _httpClient = httpClient;
-        _sender = new LlmHttpSender(httpClient, retryPolicy, firstByteTimeout ?? DefaultFirstByteTimeout);
         _logger = logger ?? NullLogger<OpenAiCompatibleLlmClient>.Instance;
+        _sender = new LlmHttpSender(httpClient, retryPolicy, firstByteTimeout ?? DefaultFirstByteTimeout, _logger);
     }
 
     public LlmProviderKind SupportedKind => LlmProviderKind.OpenAiCompatible;
@@ -54,7 +54,9 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             var shape = attempt;
             var withReasoning = includeReasoning;
             await foreach (var step in _sender.SendAsync(
-                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect, withReasoning), ct))
+                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect, withReasoning),
+                new LlmCallContext(request.Provider.Id, dialect.NormalizeModelId(request.ModelId)),
+                ct))
             {
                 if (step.Retry is not null)
                 {
@@ -183,8 +185,11 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         _logger.LogWarning("LLM fallback for model {Model} at {Endpoint}: {Reason}", modelId, endpoint, reason);
     }
 
-    private static string Truncate(string body) =>
-        body.Length <= MaxLoggedBodyLength ? body : body[..MaxLoggedBodyLength] + "...";
+    private static string Truncate(string body)
+    {
+        var redacted = LlmFailureLog.Redact(body);
+        return redacted.Length <= MaxLoggedBodyLength ? redacted : redacted[..MaxLoggedBodyLength] + "...";
+    }
 
     public async Task<List<LlmModelInfo>> DiscoverModelsAsync(
         LlmProviderConfig provider,

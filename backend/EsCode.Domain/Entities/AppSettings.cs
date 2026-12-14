@@ -48,6 +48,12 @@ public sealed class AppSettings
     public int MaxDeniedToolCalls { get; set; } = 8;
     public int MaxParallelSubAgents { get; set; } = 3;
     public int AgentTimeoutSeconds { get; set; } = 180;
+
+    /// <summary>
+    /// Longest wait for a model provider to start answering a chat request (15-600 s, default 120). Turns with
+    /// a thinking level wait longer (see LlmTimeouts in the application layer), since the model thinks first.
+    /// </summary>
+    public int LlmFirstByteTimeoutSeconds { get; set; } = 120;
     public double DefaultTemperature { get; set; } = 0.2;
     public int DefaultMaxTokens { get; set; } = 8192;
 

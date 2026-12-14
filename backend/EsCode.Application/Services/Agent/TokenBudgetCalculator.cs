@@ -1,4 +1,5 @@
 using EsCode.Application.Models;
+using EsCode.Application.Services.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 
@@ -48,12 +49,7 @@ public static class TokenBudgetCalculator
         string modelId,
         AppSettings settings)
     {
-        var modelInfo = provider.Models.FirstOrDefault(m =>
-            string.Equals(m.Id, modelId, StringComparison.OrdinalIgnoreCase));
-
-        return Calculate(
-            modelInfo?.ContextWindow ?? 32768,
-            modelInfo?.MaxOutputTokens,
-            settings.DefaultMaxTokens);
+        var limits = KnownModelLimits.Effective(provider, modelId);
+        return Calculate(limits.ContextWindow, limits.MaxOutputTokens, settings.DefaultMaxTokens);
     }
 }

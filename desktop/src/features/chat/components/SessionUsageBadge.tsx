@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLayoutStore } from '../../../app/layoutStore';
 import { formatCostUsd, formatTokenCount, summarizeSessionUsage } from '../sessionUsage';
 import { useChatStore } from '../store';
 
@@ -18,14 +19,14 @@ export const SessionUsageBadge: React.FC = () => {
     `Giriş: ${usage.promptTokens} token (önbellekten okunan ${usage.cacheReadTokens}, önbelleğe yazılan ${usage.cacheCreationTokens})`,
     `Çıkış: ${usage.completionTokens} token`,
     usage.costUsd === null
-      ? 'Bu modelin fiyatı tanımlı değil; yalnızca token gösteriliyor (Model Studio’dan fiyat girilebilir).'
+      ? 'Fiyat tanımlı değil — Model Studio’dan girebilirsiniz. Şimdilik yalnızca token gösteriliyor.'
       : 'Maliyet, tanımlı liste fiyatlarıyla hesaplanan bir tahmindir; sağlayıcı faturası farklı olabilir.',
     usage.costUsd !== null && usage.unpricedTurns > 0
       ? `${usage.unpricedTurns} yanıtın fiyatı bilinmiyor; maliyete dahil değil.`
       : ''
   ].filter(Boolean);
 
-  return (
+  const chip = (
     <span
       className="chip"
       style={{ fontSize: 10.5, flexShrink: 0 }}
@@ -36,5 +37,29 @@ export const SessionUsageBadge: React.FC = () => {
         ? tokensText
         : `${formatCostUsd(usage.costUsd)}${usage.unpricedTurns > 0 ? '+' : ''} · ${tokensText}`}
     </span>
+  );
+  if (usage.costUsd !== null) return chip;
+
+  return (
+    <>
+      {chip}
+      <button
+        type="button"
+        style={{
+          fontSize: 10.5,
+          flexShrink: 0,
+          color: 'var(--text-muted)',
+          background: 'none',
+          border: 'none',
+          padding: 0,
+          cursor: 'pointer',
+          textDecoration: 'underline'
+        }}
+        title="Model Studio'da bu modelin fiyat alanlarını açar"
+        onClick={() => useLayoutStore.getState().openSettings('models', 'prices')}
+      >
+        Fiyat tanımlı değil — Model Studio’dan girebilirsiniz
+      </button>
+    </>
   );
 };

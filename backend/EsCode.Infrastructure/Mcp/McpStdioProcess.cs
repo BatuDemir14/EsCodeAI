@@ -119,8 +119,9 @@ internal sealed class McpStdioProcess : IAsyncDisposable
         // and escape the tree kill.
         Kill();
         try { Input.Dispose(); } catch (IOException) { }
-        await Task.WhenAny(Exited, Task.Delay(TimeSpan.FromSeconds(5)));
-        await Task.WhenAny(_stderrPump, Task.Delay(TimeSpan.FromSeconds(1)));
+        // WaitAsync with a timeout releases its timer as soon as the task completes; errors and timeouts are ignored.
+        await ((Task)Exited).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await _stderrPump.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         _process.Dispose();
     }
 }

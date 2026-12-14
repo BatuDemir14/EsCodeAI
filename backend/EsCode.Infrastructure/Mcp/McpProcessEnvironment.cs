@@ -47,7 +47,7 @@ internal static partial class McpProcessEnvironment
         "LD_", "DYLD_", "PYTHON", "GIT_", "NODE_", "ELECTRON_", "BASH_FUNC_", "OPENSSL_", "XDG_", "R_PROFILE", "R_ENVIRON",
         "R_LIBS", "PERL", "RUBY", "JAVA_", "_JAVA_", "JDK_JAVA_", "DOTNET_", "COREHOST_", "COR_", "CORECLR_", "COMPLUS_",
         "MSBUILD", "NPM_CONFIG_", "YARN_", "PNPM_", "BUN_", "DENO_", "PHP", "MAVEN_", "GRADLE_", "PIP_", "UV_", "CONDA_",
-        "VIRTUAL_ENV", "CARGO_", "RUSTC", "RUSTUP_", "GO", "CGO_", "ERL_", "ELIXIR_", "MIX_", "JULIA_", "BUNDLE_",
+        "VIRTUAL_ENV", "CARGO_", "RUSTC", "RUSTUP_", "GOFLAGS", "GOPROXY", "GOPATH", "GOROOT", "CGO_", "ERL_", "ELIXIR_", "MIX_", "JULIA_", "BUNDLE_",
         "COMPOSER_", "GEM_", "LUA_", "TCL", "SSL_", "CURL_", "HTTP_", "HTTPS_", "ALL_PROXY", "NO_PROXY", "MALLOC_", "GLIBC_",
         "GCONV_", "LOCPATH", "NLSPATH", "TERMINFO"
     ];

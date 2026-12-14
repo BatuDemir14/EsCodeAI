@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using Microsoft.Extensions.Logging;
@@ -219,11 +220,12 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
                             Id = id,
                             DisplayName = id,
                             ProviderId = provider.Id,
-                            ContextWindow = 32768,
-                            MaxOutputTokens = 4096,
+                            ContextWindow = KnownModelLimits.DefaultContextWindow,
+                            MaxOutputTokens = KnownModelLimits.DefaultMaxOutputTokens,
                             SupportsTools = true,
                             SupportsStreaming = true
                         });
+                        KnownModelLimits.ApplyTo(list[^1]);
                     }
                 }
             }

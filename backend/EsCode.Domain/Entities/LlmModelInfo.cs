@@ -7,8 +7,15 @@ public sealed class LlmModelInfo
     public string Id { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public string ProviderId { get; set; } = string.Empty;
+    /// <summary>Total tokens (input + output) the model accepts; 32768 is the conservative default for unknown models.</summary>
     public int ContextWindow { get; set; } = 32768;
     public int MaxOutputTokens { get; set; } = 4096;
+
+    /// <summary>
+    /// True once the user edited <see cref="ContextWindow"/> or <see cref="MaxOutputTokens"/> in Model Studio;
+    /// documented limits of known models then never overwrite them.
+    /// </summary>
+    public bool LimitsUserSet { get; set; }
     public double DefaultTemperature { get; set; } = 0.2;
     public bool SupportsTools { get; set; } = true;
     public bool SupportsStreaming { get; set; } = true;

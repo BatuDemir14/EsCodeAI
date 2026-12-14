@@ -9,19 +9,34 @@ namespace EsCode.Application.Services.Observability;
 /// <summary>
 /// Marks a tool record whose result may hold secrets, at the source, so exports can leave it out whatever the
 /// command looked like: a file argument whose resolved real path (links followed) is a dotenv file, or a result
-/// that looks like dotenv content (one <c>NAME=value</c> line with a secret-ish name, or three or more such lines,
+/// that looks like dotenv content. The disk is only touched for an allowed call of a file-reading tool, and only for
+/// a path that lies lexically inside a workspace root; UNC (<c>\\host\share</c>, <c>//host</c>) and device paths
+/// (<c>\\?\</c>, <c>\\.\</c>) are never probed (on Windows probing them can contact a remote host). Everything
+/// else is judged by its name only. Content checks (one <c>NAME=value</c> line with a secret-ish name, or three or more such lines,
 /// also as <c>path:line:</c> grep output). The name-based checks of <see cref="SecretRedactor"/> stay as a second layer.
 /// </summary>
 public static partial class SecretSourceMarker
 {
+    /// <summary>Tools whose path argument is a file they read; only these are probed on disk.</summary>
+    private static readonly HashSet<string> FileReadingTools = new(StringComparer.OrdinalIgnoreCase) { "read_file", "code_file_outline" };
+
     private static readonly string[] PathProperties = ["path", "file", "file_path", "filePath", "filename", "paths", "files", "target"];
 
-    public static void Mark(LlmToolCall call, ToolExecutionRecord record, IReadOnlyList<string> workspaceRoots)
+    /// <param name="resolveRealPath">
+    /// Disk probe: the real path of an existing file (links followed), or null. Injected by tests; it is only ever
+    /// called with a path inside a workspace root.
+    /// </param>
+    public static void Mark(
+        LlmToolCall call,
+        ToolExecutionRecord record,
+        IReadOnlyList<string> workspaceRoots,
+        Func<string, string?>? resolveRealPath = null)
     {
         if (record.ContainsSecretsHint) return;
         record.ContainsSecretsHint =
             SecretRedactor.ArgumentsTouchEnvFile(call.ArgumentsJson) ||
-            ReadsEnvFile(call.ArgumentsJson, workspaceRoots) ||
+            (record.Allowed && FileReadingTools.Contains(call.Name) &&
+                ReadsEnvFile(call.ArgumentsJson, workspaceRoots, resolveRealPath ?? ResolveRealPath)) ||
             LooksLikeDotEnv(record.ResultContent);
     }
 
@@ -68,34 +83,60 @@ public static partial class SecretSourceMarker
         return true;
     }
 
-    private static bool ReadsEnvFile(string argumentsJson, IReadOnlyList<string> roots)
+    private static bool ReadsEnvFile(string argumentsJson, IReadOnlyList<string> roots, Func<string, string?> resolveRealPath)
     {
         foreach (var candidate in FileArguments(argumentsJson))
         {
+            if (SecretRedactor.IsEnvFilePath(candidate)) return true;
+            if (IsRemoteOrDevicePath(candidate)) continue;
             WorkspaceAddress.TrySplit(candidate, out _, out var relative);
-            var paths = Path.IsPathFullyQualified(relative)
-                ? [relative]
-                : roots.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => Path.Combine(r, relative));
-            foreach (var path in paths)
+            foreach (var full in InsideRoots(relative, roots))
             {
-                if (ResolvedPathIsEnvFile(path)) return true;
+                if (resolveRealPath(full) is { } real && SecretRedactor.IsEnvFilePath(real)) return true;
             }
         }
         return false;
     }
 
-    private static bool ResolvedPathIsEnvFile(string path)
+    /// <summary>UNC, <c>//host</c> and device paths, in either slash style.</summary>
+    public static bool IsRemoteOrDevicePath(string path)
+    {
+        var p = path.Trim();
+        return p.Length >= 2 && (p[0] is '\\' or '/') && (p[1] is '\\' or '/');
+    }
+
+    /// <summary>The full paths (computed without touching the disk) of <paramref name="relative"/> that lie inside a root.</summary>
+    private static IEnumerable<string> InsideRoots(string relative, IReadOnlyList<string> roots)
+    {
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (var root in roots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root) || IsRemoteOrDevicePath(root)) continue;
+            string fullRoot, full;
+            try
+            {
+                fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+                full = Path.GetFullPath(Path.IsPathFullyQualified(relative) ? relative : Path.Combine(fullRoot, relative));
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                continue;
+            }
+            if (IsRemoteOrDevicePath(full)) continue;
+            if (full.StartsWith(fullRoot + Path.DirectorySeparatorChar, comparison)) yield return full;
+        }
+    }
+
+    private static string? ResolveRealPath(string full)
     {
         try
         {
-            var full = Path.GetFullPath(path);
-            if (!File.Exists(full)) return false;
-            var real = new FileInfo(full).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? full;
-            return SecretRedactor.IsEnvFilePath(real);
+            if (!File.Exists(full)) return null;
+            return new FileInfo(full).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? full;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return false;
+            return null;
         }
     }
 

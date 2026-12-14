@@ -78,6 +78,56 @@ public sealed class SecretSourceMarkerTests : IDisposable
         Assert.Equal(SecretRedactor.EnvFileOmitted, Assert.Single(trace.ToRecord(RedactionCapAndEnvTests.MinimalState()).ToolCalls).ResultPreview);
     }
 
+    [Theory]
+    [InlineData("\\\\attacker\\share\\notes.txt")]
+    [InlineData("//attacker/share/notes.txt")]
+    [InlineData("\\\\?\\C:\\notes.txt")]
+    [InlineData("\\\\.\\pipe\\notes")]
+    [InlineData("../outside/notes.txt")]
+    public void RemoteDeviceAndOutsideRootPaths_AreNeverProbed(string path)
+    {
+        var probed = new List<string>();
+        var args = System.Text.Json.JsonSerializer.Serialize(new { path });
+        var record = new ToolExecutionRecord { ToolName = "read_file", ArgumentsJson = args, ResultContent = "plain text" };
+
+        SecretSourceMarker.Mark(new LlmToolCall("c", "read_file", args), record, [_root], p => { probed.Add(p); return null; });
+
+        Assert.Empty(probed);
+        Assert.False(record.ContainsSecretsHint);
+    }
+
+    [Fact]
+    public void AbsolutePathOutsideEveryRoot_IsNotProbed()
+    {
+        var probed = new List<string>();
+        var outside = Path.Combine(Path.GetTempPath(), "elsewhere", "notes.txt");
+        var args = System.Text.Json.JsonSerializer.Serialize(new { path = outside });
+
+        SecretSourceMarker.Mark(new LlmToolCall("c", "read_file", args),
+            new ToolExecutionRecord { ToolName = "read_file", ArgumentsJson = args }, [_root], p => { probed.Add(p); return null; });
+
+        Assert.Empty(probed);
+    }
+
+    [Fact]
+    public void OnlyAllowedCallsOfFileReadingTools_AreProbed()
+    {
+        var probed = new List<string>();
+        string? Probe(string p) { probed.Add(p); return Path.Combine(_root, ".env"); }
+        const string args = "{\"path\":\"notes.txt\"}";
+
+        var denied = new ToolExecutionRecord { ToolName = "read_file", ArgumentsJson = args, Allowed = false };
+        SecretSourceMarker.Mark(new LlmToolCall("c", "read_file", args), denied, [_root], Probe);
+        var writer = new ToolExecutionRecord { ToolName = "write_file", ArgumentsJson = args };
+        SecretSourceMarker.Mark(new LlmToolCall("c", "write_file", args), writer, [_root], Probe);
+        Assert.Empty(probed);
+
+        var reader = new ToolExecutionRecord { ToolName = "read_file", ArgumentsJson = args };
+        SecretSourceMarker.Mark(new LlmToolCall("c", "read_file", args), reader, [_root], Probe);
+        Assert.Equal(Path.Combine(_root, "notes.txt"), Assert.Single(probed));
+        Assert.True(reader.ContainsSecretsHint);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { }

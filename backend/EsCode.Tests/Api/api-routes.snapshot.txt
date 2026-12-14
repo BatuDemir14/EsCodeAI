@@ -10,6 +10,8 @@ GET /api/chat/sessions/{sessionId}/checkpoints
 GET /api/chat/sessions/{sessionId}/checkpoints/{checkpointId}/preview
 POST /api/chat/sessions/{sessionId}/checkpoints/{checkpointId}/restore
 POST /api/chat/stream
+POST /api/completion/inline
+GET /api/completion/usage
 GET /api/customize/mcp
 POST /api/customize/mcp
 DELETE /api/customize/mcp/{id}

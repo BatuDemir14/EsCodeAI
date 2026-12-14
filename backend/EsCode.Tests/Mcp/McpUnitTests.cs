@@ -104,7 +104,7 @@ public sealed class McpUnitTests : IDisposable
         "GOPATH", "GOFLAGS", "CGO_CFLAGS", "ERL_LIBS", "ELIXIR_ERL_OPTIONS", "JULIA_LOAD_PATH", "R_LIBS_USER",
         "BUNDLE_GEMFILE", "COMPOSER_HOME", "CARGO_HOME", "RUSTC_WRAPPER", "DEBUG", "CONFIG",
         // An allowed suffix does not help a dangerous family.
-        "NODE_TOKEN", "GIT_API_KEY", "PYTHON_KEY", "LD_URL", "DOTNET_SECRET", "GO_TOKEN", "CGO_HOST", "ELECTRON_URL",
+        "NODE_TOKEN", "GIT_API_KEY", "PYTHON_KEY", "LD_URL", "DOTNET_SECRET", "CGO_TOKEN", "CGO_HOST", "ELECTRON_URL",
         "NPM_CONFIG_REGISTRY_URL", "HTTP_PROXY_URL", "PERL_USER", "JAVA_HOST", "XDG_LEVEL",
         // Not upper-case ASCII, or only the suffix itself.
         "path", "Path", "node_options", "PSModulePath", "psmodulepath", "Api_Token", "api_token", "BASH_FUNC_x%%",
@@ -135,6 +135,9 @@ public sealed class McpUnitTests : IDisposable
     [InlineData("LOG_LEVEL")]
     [InlineData("REQUEST_TIMEOUT")]
     [InlineData("OPENAI_MODEL")]
+    // Names that merely start with GO: Go's own variables never end in an allowed suffix.
+    [InlineData("GOOGLE_API_KEY")]
+    [InlineData("GOOGLE_PROJECT")]
     public void WorkspaceEnv_AcceptsAllowedSuffixes(string name)
     {
         Assert.Null(McpProcessEnvironment.WorkspaceRefusal(name));

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import React, { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { makeMode, makeModel, makeProvider, makeSkill } from '../../../test/factories';
+import { buildCommandList } from '../slashCommands/registry';
 import { ChatComposer, type ChatComposerProps } from './ChatComposer';
 
 const MENU_TITLE = 'BAĞLAM & AKSİYONLAR (@ / /)';
@@ -10,6 +11,15 @@ const MENU_TITLE = 'BAĞLAM & AKSİYONLAR (@ / /)';
 function setup(overrides: Partial<ChatComposerProps> = {}) {
   const onSend = vi.fn();
   const onStop = vi.fn();
+  const onRunAction = vi.fn();
+  const skills = [makeSkill({ slashCommand: 'review', name: 'Code Review' })];
+  const commands = buildCommandList(
+    [
+      { name: 'fix-tests', description: 'Testleri düzelt', source: 'workspace', acceptsArguments: true },
+      { name: 'review', description: 'Değişiklikleri incele', source: 'builtin', acceptsArguments: true }
+    ],
+    skills
+  );
   const Harness: React.FC = () => {
     const [prompt, setPrompt] = useState('');
     const [showMenu, setShowMenu] = useState(false);
@@ -20,7 +30,9 @@ function setup(overrides: Partial<ChatComposerProps> = {}) {
         showMenu={showMenu}
         onShowMenuChange={setShowMenu}
         activeFilePath="src/app.ts"
-        skills={[makeSkill({ slashCommand: 'review', name: 'Code Review' })]}
+        skills={skills}
+        commands={commands}
+        onRunAction={onRunAction}
         onSend={onSend}
         providers={[makeProvider({ id: 'local', models: [makeModel('gemma')] })]}
         selectedProviderId="local"
@@ -41,7 +53,7 @@ function setup(overrides: Partial<ChatComposerProps> = {}) {
   };
   render(<Harness />);
   const textarea = screen.getByRole('textbox', { name: "Agent'a mesaj yaz" });
-  return { onSend, onStop, textarea, user: userEvent.setup() };
+  return { onSend, onStop, onRunAction, textarea, user: userEvent.setup() };
 }
 
 describe('ChatComposer', () => {

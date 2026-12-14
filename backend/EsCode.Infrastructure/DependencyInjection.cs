@@ -2,6 +2,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
+using EsCode.Application.Services.Commands;
 using EsCode.Application.Services.Completion;
 using EsCode.Application.Services.Rules;
 using EsCode.Infrastructure.Checkpoints;
@@ -94,6 +95,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, CodeFileOutlineTool>();
         services.AddSingleton<IToolHandler, CodeDependentsTool>();
         services.AddSingleton<IToolHandler, CodeGraphTool>();
+        services.AddSingleton<IToolHandler, UpdateTodosTool>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
         // Agent turn pipeline (collaborators of AgentOrchestrator)
@@ -101,6 +103,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolCallParser, ToolCallParser>();
         services.AddSingleton<IConversationHistoryBuilder, ConversationHistoryBuilder>();
         services.AddSingleton<IProjectRulesLoader, ProjectRulesLoader>();
+        services.AddSingleton<ISlashCommandService, SlashCommandService>();
         services.AddSingleton<IContextAssembler, ContextAssembler>();
         services.AddSingleton<IToolLoopRunner, ToolLoopRunner>();
         services.AddSingleton<IVerificationCoordinator, VerificationCoordinator>();

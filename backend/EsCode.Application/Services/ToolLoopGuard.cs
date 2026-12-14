@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using EsCode.Application.Services.Agent;
+using EsCode.Application.Services.Agent.Todos;
 
 namespace EsCode.Application.Services;
 
@@ -53,6 +54,14 @@ public sealed class ToolLoopGuard
 
         foreach (var item in outcomes)
         {
+            // The to-do list is bookkeeping: a successful update is neither progress nor a repeated action, so a
+            // round of only list updates counts as a round without progress, and re-sending the same list between
+            // real steps never trips the repeated-call rule. A rejected update still counts as a failed call.
+            if (item.Allowed && item.Success && TodoTurnUpdate.IsTodoTool(item.ToolName))
+            {
+                continue;
+            }
+
             // Advance workspace revision whenever a file is successfully created/modified so subsequent
             // build/test/read verification calls (e.g. edit -> npm run build -> fix -> npm run build) are
             // recognized as genuine forward progress rather than repeated identical calls!

@@ -57,6 +57,8 @@ export function describeToolLive(tool: ToolExecutionRecord): { verb: string; tar
       return { verb: 'Graphing', target: codeIndexTarget(tool) || 'code' };
     case 'run_terminal':
       return { verb: 'Running', target: target.slice(0, 28) || 'terminal' };
+    case 'update_todos':
+      return { verb: 'Updating', target: 'to-do list' };
     case 'verify_changes':
       return { verb: 'Verifying', target: 'build & syntax' };
     default:

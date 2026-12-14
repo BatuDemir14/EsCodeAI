@@ -8,7 +8,7 @@ public static class PriorMessageFormatter
 {
     public static string Format(ChatMessage m)
     {
-        if (m.Role == "user") return m.Content ?? string.Empty;
+        if (m.Role == "user") return m.ExpandedContent ?? m.Content ?? string.Empty;
 
         var sb = new StringBuilder(m.Content ?? string.Empty);
         if (m.CreatedDiffs is { Count: > 0 })

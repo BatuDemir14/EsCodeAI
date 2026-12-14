@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Agent.Todos;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 
@@ -87,6 +88,7 @@ public sealed class ToolLoopRunner : IToolLoopRunner
             {
                 var call = batch[idx];
                 var (execRecord, diffsFromCall) = batchResults[idx];
+                var updatedTodos = TodoTurnUpdate.Apply(state, call, execRecord);
                 state.ExecutedTools.Add(execRecord);
 
                 _multiAgentManager.UpdateJob(state.MainJob.Id, j =>
@@ -102,6 +104,10 @@ public sealed class ToolLoopRunner : IToolLoopRunner
                 });
 
                 yield return new AgentStreamEvent("tool_result", Tool: execRecord);
+                if (updatedTodos is not null)
+                {
+                    yield return new AgentStreamEvent("todos", Todos: updatedTodos);
+                }
                 foreach (var createdDiff in diffsFromCall)
                 {
                     var existingIdx = state.CreatedDiffs.FindIndex(d => d.Id == createdDiff.Id);

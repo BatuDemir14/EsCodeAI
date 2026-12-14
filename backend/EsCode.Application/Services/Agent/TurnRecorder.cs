@@ -193,6 +193,7 @@ public sealed class TurnRecorder
         ModelId = state.ModelId,
         ToolCalls = state.ExecutedTools,
         CreatedDiffs = state.CreatedDiffs,
+        Todos = state.TodosChanged ? state.Todos : null,
         PromptTokens = state.TotalPromptTokens,
         CompletionTokens = state.TotalCompletionTokens,
         CacheReadTokens = state.TotalCacheReadTokens,

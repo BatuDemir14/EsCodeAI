@@ -1,3 +1,4 @@
+import type { TodoItem } from './todos';
 import type { InlineCompletionSettingsFields } from './completion';
 
 export interface LlmModelInfo {
@@ -231,6 +232,10 @@ export interface ChatMessage {
   /** Input tokens of the last model request of the turn, and the budget they are measured against. */
   contextUsedTokens?: number | null;
   contextLimitTokens?: number | null;
+  /** User message that invoked a slash command: what the model received (`content` is what was typed). */
+  expandedContent?: string | null;
+  /** Assistant message: the to-do list at the end of a turn that changed it. */
+  todos?: TodoItem[] | null;
 }
 
 /** Outcome of a compaction: payload of the `compaction` SSE event and of `POST /chat/sessions/{id}/compact`. */
@@ -362,6 +367,7 @@ export interface AgentStreamEvent {
     | 'compaction'
     | 'compaction_failed'
     | 'checkpoint'
+    | 'todos'
     | 'error'
     | 'done';
   text?: string;
@@ -382,6 +388,8 @@ export interface AgentStreamEvent {
   contextLimitTokens?: number | null;
   /** `done`: why the backend stopped the turn early; absent or null when the model finished on its own. */
   stopReason?: TurnStopReason | null;
+  /** `todos`: the agent's whole to-do list after an accepted update. */
+  todos?: TodoItem[] | null;
 }
 
 /** Reasons the backend reports in `done.stopReason` (see TurnStopReasons in the backend). */

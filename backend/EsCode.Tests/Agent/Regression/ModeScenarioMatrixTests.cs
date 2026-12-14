@@ -189,6 +189,8 @@ public sealed class ModeScenarioMatrixTests : IDisposable
         Assert.Equal(1, run.LlmCalls);
         Assert.Empty(run.TerminalEvents);
         Assert.Equal("session subagent:Running delta subagent:Cancelled", run.Sequence);
+        // The checkpoint is taken before the model is called, so a turn stopped mid-stream still has one to return to.
+        Assert.Single(run.Events, e => e.Type == "checkpoint");
         Assert.Equal(AgentTaskStatus.Cancelled, run.JobStatus);
         Assert.Equal("user,assistant", run.Roles);
         Assert.Contains("kullanıcı tarafından durduruldu", run.LastAssistantContent);

@@ -43,7 +43,8 @@ public static class TurnHarness
                 ct))
             {
                 events.Add(evt);
-                trace.Add(TurnRun.Describe(evt));
+                // The per-turn checkpoint (issue #13) is covered by its own tests; the trace describes the agent loop.
+                if (evt.Type != "checkpoint") trace.Add(TurnRun.Describe(evt));
                 onEvent?.Invoke(evt);
             }
         }

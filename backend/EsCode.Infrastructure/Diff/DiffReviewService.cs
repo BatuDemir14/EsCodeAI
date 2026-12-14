@@ -216,7 +216,7 @@ public sealed class DiffReviewService : IDiffReviewService
 
             if (diff.IsNewFile)
             {
-                File.Delete(fullPath);
+                await _workspaceService.DeletePathAsync(diff.WorkspacePath, diff.RelativePath, ct);
             }
             else
             {

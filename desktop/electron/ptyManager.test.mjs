@@ -237,6 +237,8 @@ describe.skipIf(!canSpawn)('PTY sessions (real shell)', { timeout: 40000 }, () =
     manager.write(id, '6*7+1000\r');
     await seen(id, '1042');
     manager.write(id, '.exit\r');
+    // Wait for the REPL to be gone: input written while it is still exiting can be read by it and lost.
+    await waitFor(() => manager.pidsOf(id).length === 1, 'the REPL to exit');
     manager.write(id, 'echo back-$((2+3))\r');
     await seen(id, 'back-5');
   });

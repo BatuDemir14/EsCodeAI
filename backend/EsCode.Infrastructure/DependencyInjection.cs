@@ -3,6 +3,7 @@ using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Application.Services.Rules;
+using EsCode.Infrastructure.CodeIndex;
 using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
 using EsCode.Infrastructure.Llm;
@@ -22,12 +23,21 @@ public static class DependencyInjection
         this IServiceCollection services,
         string? customDatabasePath = null)
     {
-        // With a custom database path (tests, portable setups) the secret key lives next to that database.
-        services.AddSingleton<ISecretProtector>(_ => LocalSecretProtector.CreateDefault(
-            string.IsNullOrWhiteSpace(customDatabasePath)
-                ? null
-                : Path.GetDirectoryName(Path.GetFullPath(customDatabasePath))));
-        services.AddSingleton(_ => SqliteConnectionFactory.CreateInitialized(customDatabasePath));
+        // With a custom database path (tests, portable setups) the secret key and the code indexes live next to
+        // that database; with ESCODE_DATA_DIR everything lives in that directory.
+        var customDataDirectory = string.IsNullOrWhiteSpace(customDatabasePath)
+            ? null
+            : Path.GetDirectoryName(Path.GetFullPath(customDatabasePath));
+        services.AddSingleton<IAppDataPaths>(_ => customDataDirectory is null
+            ? AppDataPaths.FromEnvironment()
+            : new AppDataPaths(customDataDirectory, isOverridden: true));
+        services.AddSingleton<ISecretProtector>(sp =>
+        {
+            var paths = sp.GetRequiredService<IAppDataPaths>();
+            return LocalSecretProtector.CreateDefault(paths.IsOverridden ? paths.DataRoot : null);
+        });
+        services.AddSingleton(sp => SqliteConnectionFactory.CreateInitialized(
+            customDatabasePath, sp.GetRequiredService<IAppDataPaths>()));
         services.AddSingleton<ISettingsService, SettingsRepository>();
         services.AddSingleton<IChatRepository, ChatSessionRepository>();
         services.AddSingleton<IWorkspaceRepository, WorkspaceRepository>();
@@ -54,6 +64,7 @@ public static class DependencyInjection
         services.AddSingleton<ILlmClient, AnthropicLlmClient>();
         services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
 
+        services.AddSingleton<ICodeIndexService, CodeIndexService>();
         services.AddSingleton<IWorkspaceService, WorkspaceService>();
         services.AddSingleton<IGitService, GitCliService>();
         services.AddSingleton<IContextEngine, ContextEngine>();
@@ -75,6 +86,11 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, GitStatusTool>();
         services.AddSingleton<IToolHandler, GitDiffTool>();
         services.AddSingleton<IToolHandler, WebFetchTool>();
+        services.AddSingleton<IToolHandler, CodeSearchSymbolsTool>();
+        services.AddSingleton<IToolHandler, CodeDefinitionTool>();
+        services.AddSingleton<IToolHandler, CodeReferencesTool>();
+        services.AddSingleton<IToolHandler, CodeFileOutlineTool>();
+        services.AddSingleton<IToolHandler, CodeDependentsTool>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
         // Agent turn pipeline (collaborators of AgentOrchestrator)

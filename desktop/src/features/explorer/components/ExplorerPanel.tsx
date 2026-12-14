@@ -3,6 +3,7 @@ import { FilePlus, FolderInput, FolderOpen, FolderPlus, RefreshCw } from 'lucide
 import { SidebarPanel } from '../../../shared/ui/SidebarPanel';
 import { useExplorerTree } from '../hooks/useExplorerTree';
 import { useWorkspaceStore } from '../store';
+import { CodeIndexPanel } from '../../codeIndex/components/CodeIndexPanel';
 import { useGitStore } from '../../git/store';
 import { ExplorerContextMenu } from './ExplorerContextMenu';
 import { RootSection } from './RootSection';
@@ -105,6 +106,8 @@ export const ExplorerPanel: React.FC = () => {
           <div style={{ padding: 12, color: 'var(--text-muted)' }}>Loading workspace tree...</div>
         )}
       </div>
+
+      {workspacePath && <CodeIndexPanel />}
 
       {ctxMenu && (
         <ExplorerContextMenu

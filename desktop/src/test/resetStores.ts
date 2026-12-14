@@ -1,6 +1,7 @@
 import { useLayoutStore } from '../app/layoutStore';
 import { useAgentsStore } from '../features/agents/store';
 import { useChatStore } from '../features/chat/store';
+import { stopCodeIndexPolling, useCodeIndexStore } from '../features/codeIndex/store';
 import { useEditorStore } from '../features/editor/store';
 import { useWorkspaceStore } from '../features/explorer/store';
 import { useGitStore } from '../features/git/store';
@@ -15,6 +16,7 @@ const stores = [
   useLayoutStore,
   useAgentsStore,
   useChatStore,
+  useCodeIndexStore,
   useEditorStore,
   useWorkspaceStore,
   useGitStore,
@@ -31,4 +33,5 @@ export function resetStores(): void {
     (store as { setState: (state: unknown, replace: true) => void }).setState(store.getInitialState(), true);
   }
   resetDraftState();
+  stopCodeIndexPolling();
 }

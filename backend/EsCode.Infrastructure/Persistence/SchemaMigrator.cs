@@ -80,7 +80,24 @@ public sealed class SchemaMigrator
         """),
 
         // 2: multi-root workspaces; existing folders become single-root workspaces
-        new(WorkspaceSchemaMigration.Sql, WorkspaceSchemaMigration.MigrateData)
+        new(WorkspaceSchemaMigration.Sql, WorkspaceSchemaMigration.MigrateData),
+
+        // 3: workspace checkpoints (snapshot data itself lives in shadow Git repositories on disk)
+        new("""
+            CREATE TABLE IF NOT EXISTS checkpoints (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                message_id TEXT NOT NULL,
+                workspace_id TEXT,
+                kind TEXT NOT NULL,
+                commit_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                file_count INTEGER NOT NULL,
+                roots_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_checkpoints_session ON checkpoints(session_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_checkpoints_created ON checkpoints(created_at);
+        """)
     ];
 
     public static int LatestVersion => Migrations.Length;

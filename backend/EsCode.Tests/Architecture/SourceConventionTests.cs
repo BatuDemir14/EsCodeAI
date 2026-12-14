@@ -23,7 +23,7 @@ public sealed partial class SourceConventionTests
     private static IEnumerable<(string Relative, string Full)> ProductionSources()
     {
         var root = BackendRoot();
-        foreach (var project in new[] { "EsCode.Domain", "EsCode.Application", "EsCode.Infrastructure", "EsCode.Api" })
+        foreach (var project in new[] { "EsCode.Domain", "EsCode.Application", "EsCode.Infrastructure", "EsCode.Api", "EsCode.Benchmarks" })
         {
             foreach (var file in Directory.EnumerateFiles(Path.Combine(root, project), "*.cs", SearchOption.AllDirectories))
             {

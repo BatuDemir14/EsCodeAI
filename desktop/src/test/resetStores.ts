@@ -1,6 +1,8 @@
 import { useLayoutStore } from '../app/layoutStore';
 import { useAgentsStore } from '../features/agents/store';
+import { useCheckpointStore } from '../features/chat/checkpointStore';
 import { useChatStore } from '../features/chat/store';
+import { useCodeGraphStore } from '../features/codeGraph/store';
 import { stopCodeIndexPolling, useCodeIndexStore } from '../features/codeIndex/store';
 import { useEditorStore } from '../features/editor/store';
 import { useWorkspaceStore } from '../features/explorer/store';
@@ -16,7 +18,9 @@ const stores = [
   useLayoutStore,
   useAgentsStore,
   useChatStore,
+  useCheckpointStore,
   useCodeIndexStore,
+  useCodeGraphStore,
   useEditorStore,
   useWorkspaceStore,
   useGitStore,

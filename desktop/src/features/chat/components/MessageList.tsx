@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { ChatMessage } from '../../../types/api';
+import { useCheckpointStore } from '../checkpointStore';
 import { useChatStore } from '../store';
 import { ChatWelcome } from './ChatWelcome';
 import { CompactionDivider } from './CompactionDivider';
 import { LiveTurn } from './LiveTurn';
 import { MessageItem } from './MessageItem';
+import { RestoreCheckpointDialog } from './RestoreCheckpointDialog';
+import { RestoreUndoBar } from './RestoreUndoBar';
 import { StreamErrorCard } from './StreamErrorCard';
 import { TurnStopNotice } from './TurnStopNotice';
 
@@ -27,12 +30,18 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
   const streamError = useChatStore((s) => s.streamError);
   const stopReason = useChatStore((s) => s.stopReason);
   const selectedModeId = useChatStore((s) => s.selectedModeId);
+  const sessionId = useChatStore((s) => s.activeSession?.id ?? '');
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' });
   }, [messages.length, isStreaming, streamingToolCount, streamingDiffCount, approvalCount, streamError, stopReason]);
+
+  // Which user messages have a checkpoint: asked again whenever the session changes or a turn has ended.
+  useEffect(() => {
+    if (!isStreaming) void useCheckpointStore.getState().load(sessionId);
+  }, [sessionId, isStreaming, messages.length]);
 
   return (
     <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -80,6 +89,7 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
             onContinue={() => useChatStore.getState().sendMessage('Devam et', [])}
           />
         )}
+        <RestoreUndoBar sessionId={sessionId} />
 
         {queuedPrompts.length > 0 && (
           <div className="work-trace-drawer" style={{ borderColor: 'rgba(234, 179, 8, 0.35)' }}>
@@ -91,6 +101,7 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
 
         <div ref={bottomRef} />
       </div>
+      <RestoreCheckpointDialog />
       {showScrollBottom && (
         <button
           className="scroll-bottom-fab"

@@ -1,3 +1,4 @@
+import type { CodeGraph, CodeGraphRequest, CodeGraphTarget } from '../features/codeGraph/types';
 import type { CodeIndexStatus } from '../features/codeIndex/types';
 import { requestJson } from './http';
 
@@ -15,5 +16,18 @@ export const indexApi = {
       })
     )[0],
   remove: async (rootPath: string) =>
-    (await requestJson<CodeIndexStatus[]>(`/index?${target(rootPath)}`, { method: 'DELETE' }))[0]
+    (await requestJson<CodeIndexStatus[]>(`/index?${target(rootPath)}`, { method: 'DELETE' }))[0],
+  /**
+   * The layered sub-graph around a concept (`query`) or one file (`nodeId`), over all roots of the target
+   * taken as one graph. Read-only.
+   */
+  graph: (where: CodeGraphTarget, request: CodeGraphRequest) => {
+    const params = new URLSearchParams(where);
+    if (request.query) params.set('query', request.query);
+    if (request.nodeId) params.set('nodeId', request.nodeId);
+    if (request.depth) params.set('depth', String(request.depth));
+    if (request.maxNodes) params.set('maxNodes', String(request.maxNodes));
+    if (request.direction) params.set('direction', request.direction);
+    return requestJson<CodeGraph>(`/index/graph?${params.toString()}`);
+  }
 };

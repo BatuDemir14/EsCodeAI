@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ToolResultCards } from '../../codeGraph/components/ToolResultCards';
 import { useEditorStore } from '../../editor/store';
 import { useChatStore } from '../store';
 import { ApprovalPrompt } from './ApprovalPrompt';
@@ -52,6 +53,7 @@ export const LiveTurn: React.FC = () => {
         </span>
       </div>
       <WorkTraceCollapsible isLive elapsedSec={liveElapsedSec} reasoning={streamingReasoning} tools={streamingTools} />
+      <ToolResultCards tools={streamingTools} />
 
       {pendingTerminalApprovals.map((req) => (
         <ApprovalPrompt

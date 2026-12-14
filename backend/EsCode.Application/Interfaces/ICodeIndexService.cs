@@ -1,10 +1,13 @@
 using EsCode.Application.Models;
+using EsCode.Domain.Entities;
 
 namespace EsCode.Application.Interfaces;
 
 /// <summary>
-/// The code graph index: one SQLite database per workspace root, stored in the application data directory
-/// (never inside the project). Queries return nothing for a root that has no index.
+/// The code graph index. Each folder has one SQLite database in the application data directory (never inside
+/// the project), keyed by the folder's real path, so a folder that is a root of several workspaces is indexed
+/// once and shared. A workspace's graph is the union of the indexes of its roots, joined by
+/// <see cref="QueryGraph"/>. Queries return nothing for a root that has no index.
 /// </summary>
 public interface ICodeIndexService
 {
@@ -46,4 +49,11 @@ public interface ICodeIndexService
 
     /// <summary>The most depended-on files with their top-level symbols, in a stable order.</summary>
     IReadOnlyList<CodeMapFile> GetMap(string rootPath, int maxFiles);
+
+    /// <summary>
+    /// A layered sub-graph over the indexes of all given roots taken together (one graph per workspace):
+    /// edges between roots are resolved when the query runs, so they are never stale. Roots without an index
+    /// are listed in the result and left out.
+    /// </summary>
+    CodeGraphResult QueryGraph(IReadOnlyList<WorkspaceRoot> roots, CodeGraphQuery query);
 }

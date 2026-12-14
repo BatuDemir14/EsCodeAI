@@ -12,6 +12,7 @@ public sealed class LayerDependencyTests
     private static readonly Assembly Application = typeof(IAgentOrchestrator).Assembly;
     private static readonly Assembly Infrastructure = typeof(DependencyInjection).Assembly;
     private static readonly Assembly Api = typeof(Program).Assembly;
+    private static readonly Assembly Benchmarks = typeof(EsCode.Benchmarks.BenchmarkCli).Assembly;
 
     private static string[] EsCodeReferences(Assembly assembly) => assembly
         .GetReferencedAssemblies()
@@ -44,6 +45,28 @@ public sealed class LayerDependencyTests
     [Fact]
     public void Api_DependsOnApplication()
         => Assert.Contains("EsCode.Application", EsCodeReferences(Api));
+
+    /// <summary>The benchmark runner composes the services in process: it never goes through the API or a web host.</summary>
+    [Fact]
+    public void Benchmarks_ComposeApplicationAndInfrastructure_WithoutApiOrWebHost()
+    {
+        var refs = EsCodeReferences(Benchmarks);
+        Assert.Contains("EsCode.Application", refs);
+        Assert.Contains("EsCode.Infrastructure", refs);
+        Assert.DoesNotContain("EsCode.Api", refs);
+        Assert.DoesNotContain(AllReferences(Benchmarks), name => name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("EsCode.Domain")]
+    [InlineData("EsCode.Application")]
+    [InlineData("EsCode.Infrastructure")]
+    [InlineData("EsCode.Api")]
+    public void NoProductionLayer_DependsOnBenchmarks(string layer)
+    {
+        var assembly = new[] { Domain, Application, Infrastructure, Api }.Single(a => a.GetName().Name == layer);
+        Assert.DoesNotContain("EsCode.Benchmarks", EsCodeReferences(assembly));
+    }
 
     [Theory]
     [InlineData("Microsoft.Data.Sqlite")]

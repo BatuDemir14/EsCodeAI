@@ -34,4 +34,24 @@ describe('indexApi', () => {
       { url: `${BASE_URL}/index?workspacePath=%2Fwork%2Fmy%20api`, method: 'DELETE', body: undefined }
     ]);
   });
+
+  it('asks for the graph of a workspace or a folder with only the given options', async () => {
+    const fetchMock = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ query: 'ödeme', layers: [], edges: [] }), { status: 200 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const graph = await indexApi.graph(
+      { workspaceId: 'ws-1' },
+      { query: 'ödeme sistemi', depth: 3, maxNodes: 150, direction: 'both' }
+    );
+    await indexApi.graph({ workspacePath: '/work/my api' }, { nodeId: 'api:src/a b.ts' });
+
+    expect(graph.query).toBe('ödeme');
+    const urls = fetchMock.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${String(url)}`);
+    expect(urls).toEqual([
+      `GET ${BASE_URL}/index/graph?workspaceId=ws-1&query=${encodeURIComponent('ödeme').replace(/%20/g, '+')}+sistemi&depth=3&maxNodes=150&direction=both`,
+      `GET ${BASE_URL}/index/graph?workspacePath=%2Fwork%2Fmy+api&nodeId=api%3Asrc%2Fa+b.ts`
+    ]);
+  });
 });

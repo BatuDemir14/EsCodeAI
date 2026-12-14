@@ -6,6 +6,9 @@ POST /api/chat/sessions
 DELETE /api/chat/sessions/{id}
 GET /api/chat/sessions/{id}
 POST /api/chat/sessions/{id}/compact
+GET /api/chat/sessions/{sessionId}/checkpoints
+GET /api/chat/sessions/{sessionId}/checkpoints/{checkpointId}/preview
+POST /api/chat/sessions/{sessionId}/checkpoints/{checkpointId}/restore
 POST /api/chat/stream
 GET /api/customize/mcp
 POST /api/customize/mcp
@@ -43,6 +46,7 @@ POST /api/git/unstage
 GET /api/health
 DELETE /api/index
 POST /api/index/build
+GET /api/index/graph
 GET /api/index/status
 GET /api/models/providers
 POST /api/models/providers

@@ -3,6 +3,7 @@ using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Application.Services.Rules;
+using EsCode.Infrastructure.Checkpoints;
 using EsCode.Infrastructure.CodeIndex;
 using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
@@ -91,6 +92,7 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, CodeReferencesTool>();
         services.AddSingleton<IToolHandler, CodeFileOutlineTool>();
         services.AddSingleton<IToolHandler, CodeDependentsTool>();
+        services.AddSingleton<IToolHandler, CodeGraphTool>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
         // Agent turn pipeline (collaborators of AgentOrchestrator)
@@ -111,6 +113,18 @@ public static class DependencyInjection
         services.AddSingleton<ConversationSummarizer>();
         services.AddSingleton<IChatCompactor, ChatCompactor>();
         services.AddSingleton<TurnCompactionStep>();
+
+        // Workspace checkpoints (shadow Git repositories next to the state database)
+        services.AddSingleton(sp => CheckpointStoreOptions.NextToDatabase(sp.GetRequiredService<SqliteConnectionFactory>().DatabasePath));
+        services.AddSingleton<ShadowGitRunner>();
+        services.AddSingleton<ShadowRepositoryFactory>();
+        services.AddSingleton<CheckpointRepository>();
+        services.AddSingleton<CheckpointCleaner>();
+        services.AddSingleton<CheckpointRestorer>();
+        services.AddSingleton<IPendingDiffCanceller, PendingDiffCanceller>();
+        services.AddSingleton<ISessionTurnTracker, SessionTurnTracker>();
+        services.AddSingleton<ICheckpointService, CheckpointService>();
+
         services.AddSingleton<IAgentOrchestrator, AgentOrchestrator>();
 
         return services;

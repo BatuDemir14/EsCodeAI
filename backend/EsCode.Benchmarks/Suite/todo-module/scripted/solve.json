@@ -1,0 +1,9 @@
+{
+  "name": "solve",
+  "expect": ["success"],
+  "steps": [
+    { "toolCalls": [ { "tool": "write_file", "args": { "path": "todo.js", "content": { "$file": "files/todo.js" } } } ] },
+    { "toolCalls": [ { "tool": "run_terminal", "args": { "command": "node --check todo.js" } } ] },
+    { "text": "todo.js exports createTodoList with add, complete, remove, list, stats and serialize." }
+  ]
+}

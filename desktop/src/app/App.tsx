@@ -1,5 +1,6 @@
 import React, { lazy, Suspense } from 'react';
 import { AgentChatPane } from '../features/chat/components/AgentChatPane';
+import { useCodeGraphStore } from '../features/codeGraph/store';
 import { CollapsedChatStrip } from '../features/chat/components/CollapsedChatStrip';
 import { useQueueDrain } from '../features/chat/hooks/useQueueDrain';
 import { EditorPane } from '../features/editor/components/EditorPane';
@@ -16,6 +17,8 @@ import { useLayoutStore } from './layoutStore';
 
 // The settings dialog is only needed on demand, so it is split into its own chunk.
 const SettingsModal = lazy(() => import('../features/settings/components/SettingsModal'));
+// So is the code graph view: its drawing code is not part of the first load.
+const CodeGraphView = lazy(() => import('../features/codeGraph/components/CodeGraphView'));
 
 /** IDE shell: top bar, activity bar, sidebar, editor, chat pane, status bar and global dialogs. */
 export const App: React.FC = () => {
@@ -27,6 +30,7 @@ export const App: React.FC = () => {
   const showChatPane = useLayoutStore((s) => s.showChatPane);
   const settingsModalCat = useLayoutStore((s) => s.settingsModalCat);
   const showFolderBrowser = useLayoutStore((s) => s.showFolderBrowser);
+  const showCodeGraph = useCodeGraphStore((s) => s.isOpen);
 
   return (
     <div className="ide-shell" data-theme={settings?.theme ?? 'dark'}>
@@ -63,6 +67,12 @@ export const App: React.FC = () => {
             settings={settings}
             onClose={() => useLayoutStore.getState().closeSettings()}
           />
+        </Suspense>
+      )}
+
+      {showCodeGraph && (
+        <Suspense fallback={null}>
+          <CodeGraphView />
         </Suspense>
       )}
 

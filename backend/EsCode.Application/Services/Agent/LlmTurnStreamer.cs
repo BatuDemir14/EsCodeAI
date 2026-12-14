@@ -262,23 +262,44 @@ public sealed class LlmTurnStreamer
         "retrying",
         Retry: new AgentRetryInfo(notice.Attempt, notice.MaxAttempts, notice.DelaySeconds, notice.Kind.ToString()));
 
-    /// <summary>When the iteration budget ran out, asks the model for a short status and appends the budget note.</summary>
+    /// <summary>
+    /// Closes a turn that was stopped early. A mode that can write files gets a short status from the model and
+    /// the budget note. A read-only turn (see <see cref="TurnClosingText"/>) gets its answer instead: the model
+    /// is asked once, without tools, to write the plan or answer from what it gathered.
+    /// </summary>
     public async IAsyncEnumerable<AgentStreamEvent> StreamBudgetWrapUpAsync(AgentTurnState state)
     {
-        if (!state.BudgetExhausted || state.StoppedByLoopGuard)
+        bool stoppedEarly = state.BudgetExhausted || state.StoppedByLoopGuard;
+        if (stoppedEarly && state.IsReadOnlyMode)
         {
-            yield break;
+            // The loop guard already wrote its own notice; a spent budget is announced before the answer so
+            // that the answer (which Plan mode saves as the plan file) stays free of notices.
+            if (!state.StoppedByLoopGuard)
+            {
+                yield return state.AppendDelta(
+                    (state.FullAssistantText.Length > 0 ? "\n\n" : string.Empty) + TurnClosingText.ReadOnlyBudgetNotice(state));
+            }
+            yield return state.AppendDelta("\n\n");
+
+            state.LlmMessages.Add(new LlmChatMessage("user", TurnClosingText.ReadOnlyClosingPrompt(state)));
+            state.ClosingAnswerStart = state.FullAssistantText.Length;
+            await foreach (var evt in StreamFollowUpAsync(state, state.MaxOutputTokens))
+            {
+                yield return evt;
+            }
         }
-
-        state.LlmMessages.Add(new LlmChatMessage(
-            "user",
-            "MAXIMUM SAFETY ROUND CEILING REACHED: Stop calling tools. Summarize concisely in 2-3 sentences what was completed and what remains."));
-
-        await foreach (var evt in StreamFollowUpAsync(state, 768))
+        else if (state.BudgetExhausted && !state.StoppedByLoopGuard)
         {
-            yield return evt;
-        }
+            state.LlmMessages.Add(new LlmChatMessage(
+                "user",
+                "MAXIMUM SAFETY ROUND CEILING REACHED: Stop calling tools. Summarize concisely in 2-3 sentences what was completed and what remains."));
 
-        yield return state.AppendDelta(TurnClosingText.BudgetNotice(state));
+            await foreach (var evt in StreamFollowUpAsync(state, 768))
+            {
+                yield return evt;
+            }
+
+            yield return state.AppendDelta(TurnClosingText.BudgetNotice(state));
+        }
     }
 }

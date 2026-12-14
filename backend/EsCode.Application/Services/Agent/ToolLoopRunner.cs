@@ -145,9 +145,11 @@ public sealed class ToolLoopRunner : IToolLoopRunner
 
         // Dynamic Productive Continuation: never cut off an actively progressing build at 10-18 rounds.
         // Keep extending up to the hard ceiling as long as ToolLoopGuard confirms genuine forward progress.
+        // Read-only modes are not extended: every new read looks like progress, so exploration would never
+        // have to converge (issue #38). Their turn closes with a tool-less answer instead.
         if (iteration == state.MaxIterations - 1)
         {
-            if (state.LoopGuard.HasRecentForwardProgress && state.MaxIterations < state.HardMaxIterations)
+            if (!state.IsReadOnlyMode && state.LoopGuard.HasRecentForwardProgress && state.MaxIterations < state.HardMaxIterations)
             {
                 state.MaxIterations = Math.Min(state.HardMaxIterations, state.MaxIterations + 25);
             }

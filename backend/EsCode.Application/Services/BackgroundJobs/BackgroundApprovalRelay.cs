@@ -51,7 +51,7 @@ public sealed class BackgroundApprovalRelay
             Kind = request.Kind,
             Command = request.Command,
             WorkingDirectory = request.WorkingDirectory,
-            Reason = $"Arka plan işi «{job.Name}»: {request.Reason}",
+            Reason = $"Arka plan işi «{job.Name}»: {request.Reason}{GuardSummary(request)}",
             ExpiresAtUtc = DateTime.UtcNow + timeout
         };
         _jobs.UpdateJob(job.Id, j =>
@@ -62,6 +62,12 @@ public sealed class BackgroundApprovalRelay
         });
         _ = RejectWhenExpiredAsync(job, approval.ApprovalId, timeout, ct);
     }
+
+    /// <summary>For a guarded approval (issue #52): the rules that fired and the warning, so the job card says why.</summary>
+    private static string GuardSummary(PendingTerminalApprovalDto request) =>
+        request.Guard is { } guard
+            ? $" — Kural: {string.Join("; ", guard.Rules.Select(r => r.Text))}{(guard.Warning is null ? string.Empty : " — " + guard.Warning)}"
+            : string.Empty;
 
     private async Task RejectWhenExpiredAsync(AgentJob job, string approvalId, TimeSpan timeout, CancellationToken ct)
     {

@@ -46,6 +46,26 @@ public sealed class AppSettings
 
     /// <summary>A turn stops after this many tool calls were denied by the mode or the user (1-100, default 8).</summary>
     public int MaxDeniedToolCalls { get; set; } = 8;
+
+    /// <summary>
+    /// An agent edit that removes more lines than this from an existing file is not applied on its own but asked
+    /// about first (issue #52; 1-100000, default 30).
+    /// </summary>
+    public int LargeDeletionLineThreshold { get; set; } = 30;
+
+    /// <summary>
+    /// An agent edit that removes more than this share (percent) of an existing file's lines is asked about first
+    /// (issue #52; 1-100, default 40). Applies from 5 removed lines up, so small fixes in tiny files stay quiet.
+    /// </summary>
+    public int LargeDeletionPercentThreshold { get; set; } = 40;
+
+    /// <summary>
+    /// "Ajanın DELETE/DROP gibi yıkıcı veritabanı komutları çalıştırmasına izin ver". Off by default: such commands
+    /// (DELETE, DROP, TRUNCATE, ALTER, dropdb, Mongo delete*/drop*, Redis DEL/FLUSH*, migration drop/reset/rollback …)
+    /// are refused outright. On: they are always asked about (never run automatically), whatever the terminal policy.
+    /// </summary>
+    public bool AllowDestructiveSql { get; set; }
+
     /// <summary>Parallel sub-agents of a Multitask turn, and background jobs running at the same time (more wait in a queue).</summary>
     public int MaxParallelSubAgents { get; set; } = 3;
 

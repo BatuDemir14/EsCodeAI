@@ -4,6 +4,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
+using EsCode.Infrastructure.Guards;
 
 namespace EsCode.Infrastructure.Tools;
 
@@ -11,15 +12,17 @@ public sealed class EditFileTool : IToolHandler
 {
     private readonly IWorkspaceService _workspaceService;
     private readonly IDiffReviewService _diffReviewService;
+    private readonly FileWriteGuard _guard;
 
-    public EditFileTool(IWorkspaceService workspaceService, IDiffReviewService diffReviewService)
+    public EditFileTool(IWorkspaceService workspaceService, IDiffReviewService diffReviewService, FileWriteGuard guard)
     {
         _workspaceService = workspaceService;
         _diffReviewService = diffReviewService;
+        _guard = guard;
     }
 
     public string Name => "edit_file";
-    public string Description => "Surgically replace one snippet (target/replacement) or multiple non-overlapping snippets (edits array) in an existing file.";
+    public string Description => "Surgically replace one snippet (target/replacement) or multiple non-overlapping snippets (edits array) in an existing file. Change only what the task needs: edits to project identity/version fields, removal of dependencies or scripts, CI workflows, lock files, .env files and large deletions need the user's approval first.";
     public ToolPermissionFlags RequiredPermissions => ToolPermissionFlags.WriteFiles;
     public object ParametersSchema => new
     {
@@ -99,12 +102,20 @@ public sealed class EditFileTool : IToolHandler
             working = nextWorking;
         }
 
+        if (await _guard.AuthorizeChangeAsync(context, location, current, working, ct) is { } declined)
+        {
+            return new ToolExecutionResult(false, false, declined);
+        }
+
+        bool agentCreation = _guard.IsAgentCreation(context, location);
         var diff = await _diffReviewService.ProposeFileChangeAsync(
             location,
             working,
             context.Settings.ApplyChangesImmediatelyWithCheckpoint,
             context.SessionId,
             ct);
+
+        _guard.RecordWrite(context, location, agentCreation, working);
 
         return new ToolExecutionResult(
             true,

@@ -113,6 +113,9 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, ListDirectoryTool>();
         services.AddSingleton<IToolHandler, ReadFileTool>();
         services.AddSingleton<IToolHandler, SearchCodeTool>();
+        services.AddSingleton<EsCode.Infrastructure.Guards.AgentFileLedger>();
+        services.AddSingleton<EsCode.Infrastructure.Guards.FileWriteGuard>();
+        services.AddSingleton<EsCode.Infrastructure.Guards.TerminalCommandGate>();
         services.AddSingleton<IToolHandler, WriteFileTool>();
         services.AddSingleton<IToolHandler, BatchWriteFilesTool>();
         services.AddSingleton<IToolHandler, EditFileTool>();

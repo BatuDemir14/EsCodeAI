@@ -40,7 +40,8 @@ public sealed class ApprovalResponder
 
     private void Answer(PendingTerminalApprovalDto request)
     {
-        if (_policy.IsAllowed(request.Command, out _))
+        // Guarded edits (issue #52) are a user's call about file content, not a command: the stand-in never approves them.
+        if (request.Kind != PendingTerminalApprovalDto.KindEdit && _policy.IsAllowed(request.Command, out _))
         {
             Interlocked.Increment(ref _approved);
             _approvals.ResolveApproval(request.ApprovalId, TerminalApprovalDecision.ApproveOnce);

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Guards;
 using EsCode.Domain.Entities;
 
 namespace EsCode.Application.Services;
@@ -16,41 +17,20 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         _terminalService = terminalService;
     }
 
+    /// <summary>
+    /// Issue #52: see <see cref="CommandGuard.RequiresApproval"/>. The terminal tool uses the same rule with the real
+    /// working directory; destructive and forbidden commands are handled before (always asked / refused).
+    /// </summary>
     public bool RequiresApproval(string commandLine, AppSettings settings)
     {
         var trimmed = (commandLine ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(trimmed)) return false;
-
-        // Read-only inspection commands never require interactive approval
-        if (_terminalService.IsReadOnlyCommand(trimmed))
-        {
-            return false;
-        }
-
-        // User-configured explicit command allowlist prefixes. A prefix vouches for one command only:
-        // "npm install; rm -rf x" must not ride through on an allowlisted "npm install".
-        if (settings.CommandAllowlist is { Count: > 0 } &&
-            ShellCommandSafety.IsSingleSimpleCommandForUserAllowlist(trimmed) &&
-            settings.CommandAllowlist.Any(prefix =>
-                !string.IsNullOrWhiteSpace(prefix) &&
-                trimmed.StartsWith(prefix.Trim(), StringComparison.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-
-        var policy = (settings.TerminalApprovalPolicy ?? "ask").Trim().ToLowerInvariant();
-        if (policy == "auto_all" || (!settings.RequireApprovalForMutatingCommands && policy != "ask" && policy != "auto_build"))
-        {
-            return false;
-        }
-
-        if (policy == "auto_build" && _terminalService.IsSafeBuildOrCheckCommand(trimmed))
-        {
-            return false;
-        }
-
-        return true;
+        // Without file-system access: path operands and package scripts cannot be proven harmless, so they ask.
+        return CommandGuard.RequiresApproval(CommandGuard.Assess(trimmed, paths: null, CurrentDialect), trimmed, settings);
     }
+
+    /// <summary>The shell agent commands run in (see the terminal service): PowerShell on Windows, sh elsewhere.</summary>
+    public static ShellDialect CurrentDialect => OperatingSystem.IsWindows() ? ShellDialect.PowerShell : ShellDialect.Posix;
 
     public IDisposable RegisterSessionListener(string sessionId, Action<PendingTerminalApprovalDto> onApprovalRequested)
     {
@@ -66,13 +46,33 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         CancellationToken ct = default) =>
         RequestApprovalAsync(sessionId, PendingTerminalApprovalDto.KindTerminal, commandLine, workingDirectory, reason, ct);
 
-    public async Task<TerminalApprovalDecision> RequestApprovalAsync(
+    public Task<TerminalApprovalDecision> RequestApprovalAsync(
         string? sessionId,
         string kind,
         string subject,
         string detail,
         string reason,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RequestAsync(sessionId, kind, subject, detail, reason, guard: null, ct);
+
+    public Task<TerminalApprovalDecision> RequestGuardedApprovalAsync(
+        string? sessionId,
+        string kind,
+        string subject,
+        string detail,
+        string reason,
+        ApprovalGuardInfo guard,
+        CancellationToken ct = default) =>
+        RequestAsync(sessionId, kind, subject, detail, reason, guard, ct);
+
+    private async Task<TerminalApprovalDecision> RequestAsync(
+        string? sessionId,
+        string kind,
+        string subject,
+        string detail,
+        string reason,
+        ApprovalGuardInfo? guard,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(sessionId) ||
             !_sessionListeners.TryGetValue(sessionId, out var listener))
@@ -88,7 +88,7 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         try
         {
             using var reg = ct.Register(() => tcs.TrySetCanceled(ct));
-            listener(new PendingTerminalApprovalDto(approvalId, subject, detail, reason, kind));
+            listener(new PendingTerminalApprovalDto(approvalId, subject, detail, reason, kind, guard));
             return await tcs.Task;
         }
         finally

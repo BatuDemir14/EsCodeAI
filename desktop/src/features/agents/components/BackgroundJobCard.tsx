@@ -18,7 +18,9 @@ export interface BackgroundJobCardProps {
 function toApproval(job: BackgroundJob): PendingTerminalApproval | null {
   const pending = job.pendingApproval;
   if (!pending) return null;
-  const kind = pending.kind === 'mcp' || pending.kind === 'web' ? pending.kind : 'terminal';
+  // edit/delete (issue #52) keep their kind so the one-time-only guarded card is shown.
+  const known = ['mcp', 'web', 'edit', 'delete'] as const;
+  const kind = known.find((k) => k === pending.kind) ?? 'terminal';
   return {
     approvalId: pending.approvalId,
     command: pending.command,

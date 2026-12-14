@@ -51,20 +51,20 @@ public sealed class MultiRootToolTests : IDisposable
     public async Task WriteFile_WritesIntoTheAddressedRoot_AndRecordsTheRootOnTheDiff()
     {
         var api = await CallAsync("write_file", """{"path":"api:src/New.cs","content":"class New {}"}""");
-        var mobil = await CallAsync("write_file", """{"path":"mobil:App.tsx","content":"export const App = 2;"}""");
+        var mobil = await CallAsync("write_file", """{"path":"mobil:Other.tsx","content":"export const App = 2;"}""");
 
         Assert.True(api.Success, api.ResultContent);
         Assert.True(mobil.Success, mobil.ResultContent);
         Assert.Equal("class New {}", File.ReadAllText(Path.Combine(_two.ApiPath, "src", "New.cs")));
-        Assert.Equal("export const App = 2;", File.ReadAllText(Path.Combine(_two.MobilPath, "App.tsx")));
-        Assert.False(File.Exists(Path.Combine(_two.ApiPath, "App.tsx")));
+        Assert.Equal("export const App = 2;", File.ReadAllText(Path.Combine(_two.MobilPath, "Other.tsx")));
+        Assert.False(File.Exists(Path.Combine(_two.ApiPath, "Other.tsx")));
         Assert.False(File.Exists(Path.Combine(_two.MobilPath, "src", "New.cs")));
 
         var diffs = await _host.Get<IDiffReviewService>().GetDiffsAsync(status: DiffReviewStatus.Pending);
         var apiDiff = Assert.Single(diffs, d => d.RelativePath == "src/New.cs");
-        var mobilDiff = Assert.Single(diffs, d => d.RelativePath == "App.tsx");
+        var mobilDiff = Assert.Single(diffs, d => d.RelativePath == "Other.tsx");
         Assert.Equal(("api", _two.ApiPath, true), (apiDiff.RootName, apiDiff.WorkspacePath, apiDiff.IsNewFile));
-        Assert.Equal(("mobil", _two.MobilPath, false), (mobilDiff.RootName, mobilDiff.WorkspacePath, mobilDiff.IsNewFile));
+        Assert.Equal(("mobil", _two.MobilPath, true), (mobilDiff.RootName, mobilDiff.WorkspacePath, mobilDiff.IsNewFile));
         Assert.Equal(_two.Workspace.Roots[1].Id, mobilDiff.RootId);
         Assert.Equal(_two.Workspace.Id, mobilDiff.WorkspaceId);
     }
@@ -87,7 +87,7 @@ public sealed class MultiRootToolTests : IDisposable
     public async Task RejectingADiff_RestoresTheFileInItsOwnRoot()
     {
         _two.Write(_two.ApiPath, "App.tsx", "api copy stays");
-        await CallAsync("write_file", """{"path":"mobil:App.tsx","content":"changed"}""");
+        await CallAsync("edit_file", """{"path":"mobil:App.tsx","target":"mobil-marker","replacement":"changed"}""");
         var diffs = _host.Get<IDiffReviewService>();
         var diff = Assert.Single(await diffs.GetDiffsAsync(_two.MobilPath, DiffReviewStatus.Pending));
 

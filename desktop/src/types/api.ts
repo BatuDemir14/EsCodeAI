@@ -332,7 +332,7 @@ export interface PendingTerminalApproval {
   command: string;
   workingDirectory: string;
   reason: string;
-  kind?: 'terminal' | 'mcp' | 'web';
+  kind?: 'terminal' | 'mcp' | 'web' | 'edit' | 'delete';
 }
 
 export type AgentErrorKind =

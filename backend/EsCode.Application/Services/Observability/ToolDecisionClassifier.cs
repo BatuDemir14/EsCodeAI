@@ -21,7 +21,14 @@ public static class ToolDecisionClassifier
         ("matches CommandDenylist", ToolDecisionSources.CommandDenylist),
         ("User declined terminal command", ToolDecisionSources.UserTerminal),
         ("User declined MCP tool", ToolDecisionSources.UserMcp),
-        ("web_fetch not approved", ToolDecisionSources.WebApproval)
+        ("web_fetch not approved", ToolDecisionSources.WebApproval),
+        ("already exists. write_file and batch_write_files only create NEW files", ToolDecisionSources.ExistingFile),
+        ("touches protected content", ToolDecisionSources.EditScope),
+        ("inside git internals", ToolDecisionSources.GitInternals),
+        ("would create or change a git repository layout", ToolDecisionSources.GitInternals),
+        ("User declined the destructive command", ToolDecisionSources.DestructiveCommand),
+        ("deletes, moves or overwrites data", ToolDecisionSources.DestructiveCommand),
+        ("Refused by the database safety rule", ToolDecisionSources.DatabaseForbidden)
     ];
 
     /// <summary>Null for an allowed call.</summary>

@@ -56,7 +56,7 @@ public sealed class CheckpointsApiTests : IClassFixture<EsCodeApiFactory>, IDisp
         var sessionId = "cp-" + Guid.NewGuid().ToString("N")[..8];
         File.WriteAllText(Path.Combine(_workspace, "a.txt"), "v1");
         _llm.EnqueueToolCalls(
-            ("write_file", "{\"path\":\"a.txt\",\"content\":\"by agent\"}"),
+            ("edit_file", "{\"path\":\"a.txt\",\"target\":\"v1\",\"replacement\":\"by agent\"}"),
             ("write_file", "{\"path\":\"created.txt\",\"content\":\"by agent\"}"));
         _llm.EnqueueText("Changed a.txt and created created.txt as you asked me to.");
 

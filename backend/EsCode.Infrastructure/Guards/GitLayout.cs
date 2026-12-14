@@ -8,7 +8,7 @@ namespace EsCode.Infrastructure.Guards;
 /// </summary>
 internal static class GitLayout
 {
-    private static readonly HashSet<string> TopFiles = new(StringComparer.OrdinalIgnoreCase) { "config", "packed-refs", "commondir", "gitdir", "index" };
+    private static readonly HashSet<string> TopFiles = new(StringComparer.OrdinalIgnoreCase) { "config", "config.worktree", "packed-refs", "commondir", "gitdir", "index" };
     private static readonly HashSet<string> TopFolders = new(StringComparer.OrdinalIgnoreCase) { "objects", "refs", "hooks", "info" };
 
     public static bool WouldFormGitDirectory(string fullPath)

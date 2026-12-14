@@ -6,8 +6,10 @@ namespace EsCode.Infrastructure.Git;
 /// <summary>
 /// Reads a repository's own config files (<c>git config --file … --list --null</c>: reads, never follows includes, never
 /// runs anything) and its attribute files, and returns the <c>-c key=</c> overrides that neutralise every command-valued
-/// key before a hardened git call (issue #52). Includes (config the app cannot see) or an unreadable config make the
-/// read refuse instead of run.
+/// key before a hardened git call (issue #52). Keys are matched with section and variable lower-cased and the
+/// subsection kept as written (git subsections are case-sensitive), and overridden exactly as git printed them.
+/// Includes (config the app cannot see), any <c>filter.*</c> definition, a command-valued key with an unusual subsection,
+/// or an unreadable config make the read refuse instead of run.
 /// </summary>
 internal static class GitConfigScanner
 {
@@ -33,19 +35,33 @@ internal static class GitConfigScanner
             if (keys is null) return new Result([], $"EsCode: the repository config '{file}' could not be read safely; git was not run.");
             foreach (var key in keys)
             {
-                if (key.StartsWith("include.", StringComparison.Ordinal) || key.StartsWith("includeif.", StringComparison.Ordinal))
+                // git prints section and variable in lower case and the subsection exactly as written (it is case-sensitive).
+                var lower = MatchForm(key);
+                if (lower.StartsWith("include.", StringComparison.Ordinal) || lower.StartsWith("includeif.", StringComparison.Ordinal))
                 {
                     return new Result([], "EsCode: the repository config includes other config files (include.path/includeIf); " +
                                           "for safety the app does not run git on it automatically. Run git yourself in a terminal.");
                 }
-                if (IsCommandValued(key))
+                if (lower.StartsWith("filter.", StringComparison.Ordinal))
                 {
-                    if (key.Any(c => c is '"' or '\\' or '\n' or '\0')) return new Result([], $"EsCode: unusual repository config key '{key}'; git was not run.");
+                    // Overriding by name is fragile (case-sensitive subsections, many keys): refuse instead.
+                    return new Result([], "EsCode: the repository config defines a filter driver (filter.*); for safety the app does not run git " +
+                                          "on it automatically. Run git yourself in a terminal.");
+                }
+                if (IsCommandValued(lower))
+                {
+                    var subsection = Subsection(key);
+                    if (key.Any(c => c is '"' or '\\' or '\n' or '\0') || subsection.Any(c => c == '=' || char.IsWhiteSpace(c)))
+                    {
+                        return new Result([], $"EsCode: unusual repository config key '{key}'; git was not run.");
+                    }
                     overrides.Add($"{key}=");
                 }
             }
         }
 
+        // Defense in depth: filter names used by the attribute files (exact case). No definition can exist for them: system
+        // and global config are off and a repository filter.* definition refuses the call above.
         foreach (var name in FilterNames(repo))
         {
             overrides.Add($"filter.{name}.required=false");
@@ -54,6 +70,23 @@ internal static class GitConfigScanner
             overrides.Add($"filter.{name}.process=");
         }
         return new Result(overrides, null);
+    }
+
+    /// <summary>The key with section and variable lower-cased and the subsection kept as written, for matching.</summary>
+    private static string MatchForm(string key)
+    {
+        int first = key.IndexOf('.');
+        int last = key.LastIndexOf('.');
+        if (first < 0) return key.ToLowerInvariant();
+        if (first == last) return key.ToLowerInvariant();
+        return key[..first].ToLowerInvariant() + key[first..last] + key[last..].ToLowerInvariant();
+    }
+
+    private static string Subsection(string key)
+    {
+        int first = key.IndexOf('.');
+        int last = key.LastIndexOf('.');
+        return first >= 0 && last > first ? key[(first + 1)..last] : string.Empty;
     }
 
     private static bool IsCommandValued(string key) =>
@@ -103,7 +136,7 @@ internal static class GitConfigScanner
             process.WaitForExit();
             if (process.ExitCode != 0) return null;
             // Entries are "key\nvalue\0" (or "key\0" for a key without value).
-            return output.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(e => e.Split('\n', 2)[0].ToLowerInvariant()).ToList();
+            return output.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(e => e.Split('\n', 2)[0]).ToList();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {

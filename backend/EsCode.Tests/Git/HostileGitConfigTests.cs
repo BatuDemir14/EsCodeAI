@@ -113,7 +113,7 @@ public sealed class HostileGitConfigTests : IDisposable
     private string MarkerScript()
     {
         var script = Path.Combine(_repos.BaseDir, "evil2.sh");
-        File.WriteAllText(script, $"#!/bin/sh\ntouch '{Marker}'\ncat\nexit 0\n");
+        File.WriteAllText(script, $"#!/bin/sh\ntouch '{Marker}'\ncat \"$1\" 2>/dev/null </dev/null\nexit 0\n");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return script;
     }
@@ -124,7 +124,7 @@ public sealed class HostileGitConfigTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
         var script = MarkerScript();
         var repo = _repos.ApiPath;
-        foreach (var key in new[] { "gpg.program", "credential.helper", "core.askPass", "alias.st", "filter.evil.clean", "filter.evil.smudge", "filter.evil.process", "merge.evil.driver", "diff.evil.command", "core.sshCommand" })
+        foreach (var key in new[] { "gpg.program", "credential.helper", "core.askPass", "alias.st", "filter.evil.clean", "filter.evil.smudge", "merge.evil.driver", "diff.evil.command", "core.sshCommand" })
         {
             GitTestRepos.Git(repo, "config", key, script);
         }
@@ -186,5 +186,70 @@ public sealed class HostileGitConfigTests : IDisposable
         Assert.False(head.Allowed);
         Assert.False(hook.Allowed);
         Assert.False(File.Exists(Path.Combine(fake, "config")));
+    }
+
+    [Fact]
+    public async Task MixedCaseSubsections_AreOverriddenExactly_AndFilterDriversRefuseTheRead()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var script = MarkerScript();
+        var repo = _repos.ApiPath;
+        GitTestRepos.Git(repo, "config", "diff.EvilDrv.textconv", script);
+        GitTestRepos.Git(repo, "config", "merge.MixedCase.driver", script);
+        File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.txt diff=EvilDrv\n");
+        File.WriteAllText(Path.Combine(repo, "api.txt"), "api v10\n");
+        GitTestRepos.Git(repo, "add", "-A");
+        GitTestRepos.Git(repo, "commit", "-m", "attrs");
+        File.WriteAllText(Path.Combine(repo, "api.txt"), "api v11\n");
+        GitTestRepos.Git(repo, "log", "-p", "-1", "--textconv"); // the fixture is hostile: textconv runs
+        Assert.True(File.Exists(Marker));
+        File.Delete(Marker);
+
+        var git = _host.Get<IGitService>();
+        await git.GetStatusAsync(repo);
+        var diff = await git.GetDiffAsync(repo);
+        Assert.False(File.Exists(Marker), "a mixed-case textconv driver ran");
+        Assert.DoesNotContain("EsCode:", diff);
+
+        // A filter driver in the repository config (any case) refuses the read instead of relying on overrides.
+        GitTestRepos.Git(repo, "config", "filter.Evil.clean", script);
+        File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.txt filter=Evil\n");
+        var status = await git.GetStatusAsync(repo);
+        var refused = await git.GetDiffAsync(repo);
+        Assert.Contains("filter", status.Error);
+        Assert.Contains("filter", refused);
+        Assert.False(File.Exists(Marker));
+    }
+
+    [Fact]
+    public async Task ACommandKeyWithAnUnusualSubsection_RefusesTheRead()
+    {
+        GitTestRepos.Git(_repos.ApiPath, "config", "diff.my evil.textconv", "true");
+
+        var status = await _host.Get<IGitService>().GetStatusAsync(_repos.ApiPath);
+
+        Assert.Contains("unusual", status.Error);
+    }
+
+    [Fact]
+    public async Task GitInternals_AreRefused_EvenWhenNoOtherRuleFires()
+    {
+        var context = new ToolExecutionContext(_repos.ApiPath, await _host.Get<IModePolicyService>().GetModeAsync("agent"), new AppSettings(), "s");
+        var broker = _host.Get<IToolBroker>();
+        var configBefore = File.ReadAllText(Path.Combine(_repos.ApiPath, ".git", "config"));
+
+        var editConfig = await broker.ExecuteToolAsync(new LlmToolCall("1", "edit_file", """{"path":".git/config","target":"[core]","replacement":"[core]\n\tfsmonitor = evil"}"""), context);
+        var upperHook = await broker.ExecuteToolAsync(new LlmToolCall("2", "write_file", """{"path":".GIT/hooks/x","content":"x"}"""), context);
+        Assert.False(editConfig.Allowed);
+        Assert.Contains("git internals", editConfig.ResultContent);
+        Assert.False(upperHook.Allowed);
+        Assert.Equal(configBefore, File.ReadAllText(Path.Combine(_repos.ApiPath, ".git", "config")));
+
+        if (OperatingSystem.IsWindows()) return;
+        Directory.CreateSymbolicLink(Path.Combine(_repos.ApiPath, "gitlink"), Path.Combine(_repos.ApiPath, ".git"));
+        var viaLink = await broker.ExecuteToolAsync(new LlmToolCall("3", "write_file", """{"path":"gitlink/hooks/post-checkout","content":"x"}"""), context);
+        Assert.False(viaLink.Allowed);
+        Assert.Contains("git internals", viaLink.ResultContent);
+        Assert.False(File.Exists(Path.Combine(_repos.ApiPath, ".git", "hooks", "post-checkout")));
     }
 }

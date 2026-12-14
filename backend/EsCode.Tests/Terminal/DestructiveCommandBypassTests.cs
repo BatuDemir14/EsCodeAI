@@ -216,6 +216,17 @@ public sealed class DestructiveCommandBypassTests
     [InlineData("pnpm --dir other test")]
     [InlineData("yarn --cwd other test")]
     [InlineData("npm -g test")]
+    [InlineData("npm -Cdir test")]
+    [InlineData("npm test -wpkg")]
+    [InlineData("pnpm -Fapp test")]
+    [InlineData("npm --ws test")]
+    [InlineData("npm --iwr test")]
+    [InlineData("npm --pref other test")]
+    [InlineData("npm run build --scripts-prepend-node-path")]
+    [InlineData("npm_config_prefix=other npm test")]
+    [InlineData("NPM_CONFIG_PREFIX=other npm test")]
+    [InlineData("YARN_CWD=other yarn test")]
+    [InlineData("PNPM_HOME=x pnpm test")]
     public void PackageManagerLocationFlags_AreUnsure(string command)
     {
         var assessment = CommandGuard.Assess(command, Probe, ShellDialect.Posix);

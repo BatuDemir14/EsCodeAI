@@ -40,11 +40,7 @@ public sealed class FileWriteGuard
         {
             return $"Refused: the path '{location.Address}' could not be resolved safely inside the workspace (symlink or unreadable path). The file was not written.";
         }
-        if (GitLayout.WouldFormGitDirectory(real))
-        {
-            return $"Refused: '{location.Address}' would create or change a git repository layout (HEAD/config/objects/refs); " +
-                   "the agent never writes git internals. The file was not written.";
-        }
+        if (GitInternalsRefusal(location, real) is { } gitRefusal) return gitRefusal;
         if (!RealPath.Exists(real) && !RealPath.Exists(location.FullPath)) return null;
         if (IsOwnNewFile(context, real)) return null;
 
@@ -68,16 +64,13 @@ public sealed class FileWriteGuard
         var relative = RealPath.RelativeToRoot(location.Root.Path, location.FullPath);
         // An unresolvable path is matched as such: GuardPath treats it as protected.
         var guardPath = relative ?? "../" + location.RelativePath;
+        // Always first: git internals are never written, whatever else the change looks like.
+        if (GitInternalsRefusal(location, real) is { } gitRefusal) return gitRefusal;
         if (original is not null && real is not null && IsOwnNewFile(context, real)) original = null;
 
         var unified = _diffs.GenerateUnifiedDiff(location.Address, original ?? string.Empty, proposed, out _, out int removed);
         var hits = EditScopeGuard.Evaluate(guardPath, original, proposed, removed, EditGuardThresholds.From(context.Settings));
         if (hits.Count == 0) return null;
-        if (GuardPath.Normalize(guardPath).Path.Split('/').Contains(".git") || (real is not null && GitLayout.WouldFormGitDirectory(real)))
-        {
-            return $"Refused: '{location.Address}' is inside the repository's .git folder (its config can make git run commands). " +
-                   "The agent never writes there; ask the user to make such a change. The file was not changed.";
-        }
 
         var changed = unified.Replace("\r\n", "\n").Split('\n')
             .Skip(2)
@@ -101,6 +94,35 @@ public sealed class FileWriteGuard
         return $"Refused: the change to '{location.Address}' touches protected content ({guard.RuleCodes}: " +
                $"{string.Join("; ", hits.SelectMany(h => h.Details).Take(5))}) and the user declined it (or no one could approve it). " +
                "The file was not changed. Do not retry this change; finish the task without touching protected content, or explain to the user why it is needed.";
+    }
+
+    /// <summary>
+    /// The refusal for a path inside git internals: a <c>.git</c> segment (any case), the real path inside the located
+    /// repository's git or common directory (symlinks resolved, compared case-insensitively), or a path that would form a
+    /// git directory layout (<see cref="GitLayout"/>). Null otherwise.
+    /// </summary>
+    private static string? GitInternalsRefusal(WorkspaceFileLocation location, string? real)
+    {
+        bool inside = location.RelativePath.Replace('\\', '/').Split('/').Any(s => s.Equals(".git", StringComparison.OrdinalIgnoreCase));
+        if (!inside && real is not null)
+        {
+            var repo = Git.GitRepositoryLocator.Find(location.Root.Path);
+            inside = repo is not null && (IsUnder(real, repo.GitDir) || IsUnder(real, repo.CommonDir));
+            inside |= GitLayout.WouldFormGitDirectory(real);
+        }
+        if (real is null && !inside) return null;
+        return inside
+            ? $"Refused: '{location.Address}' is inside git internals (a .git folder or a git directory layout; its config and hooks " +
+              "can make git run commands). The agent never writes there; ask the user to make such a change. The file was not changed."
+            : null;
+    }
+
+    private static bool IsUnder(string path, string folder)
+    {
+        var resolvedFolder = RealPath.Resolve(folder) ?? folder;
+        var relative = Path.GetRelativePath(resolvedFolder, path);
+        return relative == "." || (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative)) ||
+               path.StartsWith(resolvedFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

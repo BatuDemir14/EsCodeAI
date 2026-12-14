@@ -33,8 +33,8 @@ internal static class PackageScriptRules
     public static bool TryApply(string program, List<ShellWord> words, string raw, WalkState state)
     {
         if (!Managers.Contains(program)) return false;
-        // Flags that pick another folder, package or workspace (--prefix, -C, --cwd, -w/--workspace(s), --filter,
-        // -r/--recursive, --dir, -g/--global …) mean package.json here is not what runs: never inspected as known.
+        // Any flag beyond a tiny allowlist could pick another folder, package or workspace (--prefix, -C, --cwd, -w,
+        // --workspace(s), --filter, -r, --dir, -g, abbreviations …): package.json here may not be what runs. Unsure.
         var flags = words.Skip(1).Select(w => w.Text).Where(IsLocationFlag).ToList();
         if (flags.Count > 0)
         {
@@ -75,14 +75,19 @@ internal static class PackageScriptRules
         return true;
     }
 
-    private static readonly string[] LocationFlags =
-    [
-        "--prefix", "-C", "--cwd", "-w", "--workspace", "--workspaces", "--filter", "-F", "-r", "--recursive", "--dir",
-        "--global", "-g", "--if-present", "--include-workspace-root", "--location", "--top-level"
-    ];
+    /// <summary>The only flags a package-manager command may carry and still be inspected/known; everything else is unsure.</summary>
+    private static readonly HashSet<string> AllowedFlags = new(StringComparer.Ordinal)
+    {
+        "--no-audit", "--no-fund", "--silent", "--quiet", "--no-progress", "--ci", "-v", "--version", "-h", "--help"
+    };
 
+    /// <summary>
+    /// Deny by default: any flag not on <see cref="AllowedFlags"/> (location or package selection such as --prefix, -C,
+    /// -Cdir, --cwd, -w/-wpkg, --workspace(s), --ws, --filter/-Fpkg, -r, --dir, -g, --if-present, --iwr, any npm
+    /// abbreviation …) makes the command unsure.
+    /// </summary>
     private static bool IsLocationFlag(string word) =>
-        LocationFlags.Any(f => word == f || (f.StartsWith("--", StringComparison.Ordinal) && word.StartsWith(f + "=", StringComparison.Ordinal)));
+        word.StartsWith('-') && !AllowedFlags.Contains(word) && !word.StartsWith("--loglevel=", StringComparison.Ordinal);
 
     private static Dictionary<string, string>? ReadScripts(WalkState state)
     {

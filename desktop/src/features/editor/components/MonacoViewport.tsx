@@ -3,6 +3,8 @@ import Editor, { DiffEditor, type OnMount } from '@monaco-editor/react';
 import type { editor as MonacoEditor } from 'monaco-editor';
 import '../monacoSetup';
 import { useWorkspaceStore } from '../../explorer/store';
+import { inlineCompletionController, inlineCompletionEnvironment } from '../inlineCompletion/instance';
+import { ensureInlineCompletionsRegistered, noteModelEdit } from '../inlineCompletion/provider';
 import { detectLanguage } from '../language';
 import { useEditorStore } from '../store';
 import { pickDefinitionHit, samePath } from '../symbolSearch';
@@ -68,6 +70,16 @@ const MonacoViewport: React.FC<MonacoViewportProps> = ({
 
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
+    // Ghost-text completion: Tab accepts, Esc dismisses (and aborts the request), Ctrl/Cmd+→ accepts a word.
+    ensureInlineCompletionsRegistered(monaco, inlineCompletionController, inlineCompletionEnvironment);
+    editor.onDidChangeModelContent((e) => {
+      const model = editor.getModel();
+      if (model) noteModelEdit(model, e);
+    });
+    editor.onKeyDown((e) => {
+      if (e.keyCode === monaco.KeyCode.Escape) inlineCompletionController.dismiss();
+    });
+    editor.onDidBlurEditorText(() => inlineCompletionController.dismiss());
     editor.onDidChangeCursorSelection(() => {
       const sel = editor.getSelection();
       const model = editor.getModel();
@@ -160,7 +172,8 @@ const MonacoViewport: React.FC<MonacoViewportProps> = ({
         automaticLayout: true,
         scrollBeyondLastLine: false,
         smoothScrolling: true,
-        tabSize: 2
+        tabSize: 2,
+        inlineSuggest: { enabled: true, showToolbar: 'onHover' }
       }}
     />
   );

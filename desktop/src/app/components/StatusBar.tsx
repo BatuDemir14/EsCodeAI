@@ -1,6 +1,7 @@
 import React from 'react';
 import { Bot, Cpu, FileDiff, GitBranch } from 'lucide-react';
 import { useChatStore } from '../../features/chat/store';
+import { InlineCompletionStatus } from '../../features/editor/components/InlineCompletionStatus';
 import { useEditorStore } from '../../features/editor/store';
 import { isMultiRoot, tryLocate } from '../../features/explorer/roots';
 import { useWorkspaceRoots } from '../../features/explorer/store';
@@ -55,6 +56,7 @@ export const StatusBar: React.FC = () => {
           <Cpu size={12} color="var(--purple)" />
           Model: <strong>{selectedModelId}</strong>
         </span>
+        <InlineCompletionStatus />
         <span className="status-item">Tokens: {sessionTokenTotal}</span>
       </div>
     </footer>

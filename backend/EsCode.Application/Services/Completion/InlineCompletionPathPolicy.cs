@@ -23,7 +23,8 @@ public static class InlineCompletionPathPolicy
     {
         if (string.IsNullOrWhiteSpace(filePath)) return true;
 
-        var parts = filePath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        // ':' too: the editor names files of a multi-root workspace "root:path" (and Windows paths "C:\\...").
+        var parts = filePath.Split(['/', '\\', ':'], StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return true;
 
         for (int i = 0; i < parts.Length - 1; i++)

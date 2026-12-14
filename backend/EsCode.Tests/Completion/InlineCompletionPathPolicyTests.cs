@@ -16,6 +16,9 @@ public sealed class InlineCompletionPathPolicyTests
     [InlineData("aws/credentials")]
     [InlineData("node_modules/lib/index.js")]
     [InlineData("src\\bin\\Debug\\gen.cs")]
+    [InlineData("api:.env")]
+    [InlineData("mobile:certs/app.p12")]
+    [InlineData("api:node_modules/x.js")]
     [InlineData("")]
     [InlineData("   ")]
     public void SecretIgnoredOrEmptyPaths_AreBlocked(string path)
@@ -26,6 +29,7 @@ public sealed class InlineCompletionPathPolicyTests
     [InlineData("backend/Program.cs")]
     [InlineData("docs/environment.md")]
     [InlineData("keyboard.py")]
+    [InlineData("api:src/env.ts")]
     public void OrdinarySourceFiles_AreAllowed(string path)
         => Assert.False(InlineCompletionPathPolicy.IsBlocked(path));
 

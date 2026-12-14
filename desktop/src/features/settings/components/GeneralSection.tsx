@@ -1,4 +1,5 @@
 import React from 'react';
+import { InlineCompletionSettings } from '../../editor/components/InlineCompletionSettings';
 import type { SettingsSectionProps } from '../types';
 
 export const GeneralSection: React.FC<SettingsSectionProps> = ({ draft, updateSetting }) => (
@@ -50,5 +51,7 @@ export const GeneralSection: React.FC<SettingsSectionProps> = ({ draft, updateSe
         <option value="compact">Compact</option>
       </select>
     </div>
+
+    <InlineCompletionSettings draft={draft} updateSetting={updateSetting} />
   </div>
 );

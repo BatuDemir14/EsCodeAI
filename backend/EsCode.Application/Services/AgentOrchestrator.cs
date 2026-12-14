@@ -176,7 +176,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 EstimatedCostUsd: state.EstimatedCostUsd,
                 ContextUsedTokens: state.ContextUsedTokens,
                 ContextLimitTokens: state.AvailableInputBudget);
-            yield return new AgentStreamEvent("done", MessageId: assistantMsg.Id);
+            yield return new AgentStreamEvent("done", MessageId: assistantMsg.Id, StopReason: state.StopReason);
         }
         finally
         {

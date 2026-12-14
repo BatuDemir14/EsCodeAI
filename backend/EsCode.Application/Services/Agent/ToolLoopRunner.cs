@@ -8,7 +8,8 @@ namespace EsCode.Application.Services.Agent;
 
 /// <summary>
 /// Executes the tool calls of one model round: batches concurrency-safe calls, applies the plan write
-/// guard, captures proposed diffs, feeds results back into the conversation and consults the loop guard.
+/// guard, captures proposed diffs, feeds results back into the conversation, consults the loop guard and
+/// enforces the per-turn round and tool-call budgets (<see cref="TurnLimits"/>).
 /// </summary>
 public sealed class ToolLoopRunner : IToolLoopRunner
 {
@@ -29,6 +30,14 @@ public sealed class ToolLoopRunner : IToolLoopRunner
         List<LlmToolCall> toolCalls,
         int iteration)
     {
+        // Tool-call budget: only what is left of it runs; the turn is stopped below once it is used up.
+        int remainingToolCalls = Math.Max(1, state.Limits.MaxToolCalls - state.ModelToolCallCount);
+        if (toolCalls.Count > remainingToolCalls)
+        {
+            toolCalls = toolCalls.Take(remainingToolCalls).ToList();
+        }
+        state.ModelToolCallCount += toolCalls.Count;
+
         state.LlmMessages.Add(new LlmChatMessage("assistant", turnContent, ToolCalls: toolCalls));
 
         if (!state.UserMessagePersisted)
@@ -120,22 +129,32 @@ public sealed class ToolLoopRunner : IToolLoopRunner
         if (state.LoopGuard.IsStuck)
         {
             state.StoppedByLoopGuard = true;
+            state.StopReason = state.LoopGuard.StuckKind;
             yield return state.AppendDelta(
                 $"\n\n> 🛑 **{state.LoopGuard.StuckReason}** Yapılan değişiklikler korunarak işlem güvenli şekilde durduruldu.");
             yield break;
         }
 
-        // Dynamic Productive Continuation: NEVER cut off an actively progressing Agent/Plan run at 10-18 turns!
+        if (state.ModelToolCallCount >= state.Limits.MaxToolCalls)
+        {
+            state.BudgetExhausted = true;
+            state.StopReason = TurnStopReasons.ToolCallLimit;
+            state.MaxIterations = iteration + 1; // ends the round loop after this round
+            yield break;
+        }
+
+        // Dynamic Productive Continuation: never cut off an actively progressing build at 10-18 rounds.
         // Keep extending up to the hard ceiling as long as ToolLoopGuard confirms genuine forward progress.
         if (iteration == state.MaxIterations - 1)
         {
-            if (state.LoopGuard.HasRecentForwardProgress && state.MaxIterations < AgentTurnState.HardMaxToolIterationsCeiling)
+            if (state.LoopGuard.HasRecentForwardProgress && state.MaxIterations < state.HardMaxIterations)
             {
-                state.MaxIterations = Math.Min(AgentTurnState.HardMaxToolIterationsCeiling, state.MaxIterations + 25);
+                state.MaxIterations = Math.Min(state.HardMaxIterations, state.MaxIterations + 25);
             }
             else
             {
                 state.BudgetExhausted = true;
+                state.StopReason = TurnStopReasons.RoundLimit;
             }
         }
     }

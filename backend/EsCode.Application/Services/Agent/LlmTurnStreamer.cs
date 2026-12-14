@@ -248,6 +248,6 @@ public sealed class LlmTurnStreamer
             yield return evt;
         }
 
-        yield return state.AppendDelta("\n\n> ⚠️ **Maksimum güvenlik tur sınırına ulaşıldı:** Kalan adımlar için devam butonunu kullanabilirsiniz.");
+        yield return state.AppendDelta(TurnClosingText.BudgetNotice(state));
     }
 }

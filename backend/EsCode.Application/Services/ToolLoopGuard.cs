@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using EsCode.Application.Services.Agent;
 
 namespace EsCode.Application.Services;
 
@@ -15,12 +16,17 @@ public sealed class ToolLoopGuard
     private readonly Dictionary<string, int> _fileOscillationCount = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _perFileWriteCounts = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly TurnLimits _limits;
     private int _workspaceRevision;
     private int _consecutiveFailures;
     private int _iterationsSinceLastDistinctAction;
 
+    public ToolLoopGuard(TurnLimits? limits = null) => _limits = limits ?? TurnLimits.Default;
+
     public bool IsStuck { get; private set; }
     public string? StuckReason { get; private set; }
+    /// <summary>Machine-readable counterpart of <see cref="StuckReason"/>: one of <see cref="TurnStopReasons"/>.</summary>
+    public string? StuckKind { get; private set; }
     public bool HasRecentForwardProgress => !IsStuck && _iterationsSinceLastDistinctAction < 4;
     public int TotalDistinctActions { get; private set; }
 
@@ -54,7 +60,7 @@ public sealed class ToolLoopGuard
                 _workspaceRevision++;
             }
 
-            string normalizedArgs = NormalizeJsonWhitespace(item.ArgumentsJson);
+            string normalizedArgs = ToolCallSignature.NormalizeArguments(item.ArgumentsJson);
             string callSignature = $"{item.ToolName.ToLowerInvariant()}::{ComputeShortHash(normalizedArgs)}::{item.Success}::rev{_workspaceRevision}";
 
             _exactCallCounts.TryGetValue(callSignature, out int prevCount);
@@ -67,10 +73,11 @@ public sealed class ToolLoopGuard
                 TotalDistinctActions++;
             }
 
-            // Rule 1: Exact same tool + identical arguments repeated >= 3 times WITHOUT any intervening file edits
-            if (newCount >= 3)
+            // Rule 1: Exact same tool + identical arguments repeated >= 3 times WITHOUT any intervening file edits.
+            // The count is per turn, not per streak, so A/B/A/B/A alternation trips it as well.
+            if (newCount >= _limits.MaxRepeatedToolCalls)
             {
-                TriggerStuck($"Sonsuz döngü koruması: '{item.ToolName}' aracı aynı parametrelerle art arda {newCount} kez tekrarlandı.");
+                TriggerStuck(TurnStopReasons.RepeatedToolCall, $"Sonsuz döngü koruması: '{item.ToolName}' aracı aynı parametrelerle art arda {newCount} kez tekrarlandı.");
                 return;
             }
 
@@ -86,7 +93,7 @@ public sealed class ToolLoopGuard
 
                 if (sameFailCount >= 3)
                 {
-                    TriggerStuck($"Kısır döngü koruması: '{item.ToolName}' aracı 3 kez birebir aynı hatayı üretti ve ilerleme sağlanamadı.");
+                    TriggerStuck(TurnStopReasons.RepeatedFailure, $"Kısır döngü koruması: '{item.ToolName}' aracı 3 kez birebir aynı hatayı üretti ve ilerleme sağlanamadı.");
                     return;
                 }
             }
@@ -101,7 +108,7 @@ public sealed class ToolLoopGuard
                 _consecutiveFailures++;
                 if (_consecutiveFailures >= 4)
                 {
-                    TriggerStuck($"Kısır döngü koruması: Art arda {_consecutiveFailures} araç çağrısı başarısız oldu ('{item.ToolName}').");
+                    TriggerStuck(TurnStopReasons.ToolFailures, $"Kısır döngü koruması: Art arda {_consecutiveFailures} araç çağrısı başarısız oldu ('{item.ToolName}').");
                     return;
                 }
             }
@@ -133,7 +140,7 @@ public sealed class ToolLoopGuard
                         _fileOscillationCount[item.ModifiedPath] = osc;
                         if (osc >= 2)
                         {
-                            TriggerStuck($"Salınımlı döngü koruması: '{item.ModifiedPath}' dosyası daha önce denenen aynı içeriğe tekrar geri döndürüldü.");
+                            TriggerStuck(TurnStopReasons.FileOscillation, $"Salınımlı döngü koruması: '{item.ModifiedPath}' dosyası daha önce denenen aynı içeriğe tekrar geri döndürüldü.");
                             return;
                         }
                     }
@@ -145,7 +152,7 @@ public sealed class ToolLoopGuard
 
                 if (writes >= 8 && _perFileWriteCounts.Count == 1)
                 {
-                    TriggerStuck($"Tek dosya döngü koruması: '{item.ModifiedPath}' tek turda {writes} kez yeniden yazıldı.");
+                    TriggerStuck(TurnStopReasons.FileOscillation, $"Tek dosya döngü koruması: '{item.ModifiedPath}' tek turda {writes} kez yeniden yazıldı.");
                     return;
                 }
             }
@@ -158,9 +165,9 @@ public sealed class ToolLoopGuard
         else
         {
             _iterationsSinceLastDistinctAction++;
-            if (_iterationsSinceLastDistinctAction >= 5)
+            if (_iterationsSinceLastDistinctAction >= _limits.MaxNoProgressRounds)
             {
-                TriggerStuck("İlerleme durdu: Son 5 araç turunda yeni bir dosya veya farklı bir okuma/yazma ilerlemesi üretilemedi.");
+                TriggerStuck(TurnStopReasons.NoProgress, $"İlerleme durdu: Son {_limits.MaxNoProgressRounds} araç turunda yeni bir dosya veya farklı bir okuma/yazma ilerlemesi üretilemedi.");
             }
         }
     }
@@ -172,31 +179,11 @@ public sealed class ToolLoopGuard
         return cleaned.Trim();
     }
 
-    private void TriggerStuck(string reason)
+    private void TriggerStuck(string kind, string reason)
     {
         IsStuck = true;
+        StuckKind = kind;
         StuckReason = reason;
-    }
-
-    private static string NormalizeJsonWhitespace(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return "{}";
-        var sb = new StringBuilder(raw.Length);
-        bool inString = false;
-        for (int i = 0; i < raw.Length; i++)
-        {
-            char c = raw[i];
-            if (c == '"' && (i == 0 || raw[i - 1] != '\\'))
-            {
-                inString = !inString;
-                sb.Append(c);
-            }
-            else if (inString || !char.IsWhiteSpace(c))
-            {
-                sb.Append(c);
-            }
-        }
-        return sb.ToString();
     }
 
     private static string ComputeShortHash(string input)

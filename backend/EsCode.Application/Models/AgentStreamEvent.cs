@@ -25,4 +25,6 @@ public sealed record AgentStreamEvent(
     ChatCompactionResult? Compaction = null,
     // usage: input tokens of the latest model request and the input budget they are measured against.
     int? ContextUsedTokens = null,
-    int? ContextLimitTokens = null);
+    int? ContextLimitTokens = null,
+    // done: why the turn was stopped early (see TurnStopReasons); null when it ended on its own.
+    string? StopReason = null);

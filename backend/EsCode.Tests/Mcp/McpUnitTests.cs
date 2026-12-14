@@ -91,36 +91,69 @@ public sealed class McpUnitTests : IDisposable
         Assert.Contains(expected, server.ConfigError);
     }
 
+    public static TheoryData<string> RefusedWorkspaceVariables => new(
+        "PATH", "PATHEXT", "COMSPEC", "SHELL", "BASH_ENV", "ENV", "ZDOTDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+        "TMP", "TEMP", "TMPDIR", "GLIBC_TUNABLES", "PHPRC", "PHP_INI_SCAN_DIR", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE",
+        "REQUESTS_CA_BUNDLE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+        "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "PYTHONSTARTUP", "GIT_SSH_COMMAND",
+        "NODE_OPTIONS", "NODE_PATH", "ELECTRON_RUN_AS_NODE", "BASH_FUNC_LS", "OPENSSL_CONF", "OPENSSL_ENGINES",
+        "OPENSSL_MODULES", "XDG_CONFIG_HOME", "R_PROFILE_USER", "R_ENVIRON_USER", "PERL5LIB", "PERL5OPT", "RUBYOPT",
+        "RUBYLIB", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "DOTNET_STARTUP_HOOKS", "DOTNET_ADDITIONAL_DEPS", "COR_PROFILER",
+        "CORECLR_PROFILER", "MSBUILDEXTENSIONSPATH", "NPM_CONFIG_PREFIX", "YARN_RC_FILENAME",
+        // Not upper-case ASCII: lower/mixed case, '%', '=', '(' and other characters.
+        "path", "Path", "node_options", "PSModulePath", "psmodulepath", "Api_Token", "BASH_FUNC_x%%", "A%B", "A=B",
+        "PROGRAMFILES(X86)", "1TOKEN", "_TOKEN", "TOKEN-NAME", "TOKEN.NAME", "ÄPI_KEY");
+
     [Theory]
-    [InlineData("PATH")]
-    [InlineData("path")]
-    [InlineData("NODE_OPTIONS")]
-    [InlineData("NODE_PATH")]
-    [InlineData("LD_PRELOAD")]
-    [InlineData("LD_LIBRARY_PATH")]
-    [InlineData("DYLD_INSERT_LIBRARIES")]
-    [InlineData("PYTHONPATH")]
-    [InlineData("PYTHONSTARTUP")]
-    [InlineData("PERL5LIB")]
-    [InlineData("PERL5OPT")]
-    [InlineData("RUBYOPT")]
-    [InlineData("RUBYLIB")]
-    [InlineData("JAVA_TOOL_OPTIONS")]
-    [InlineData("_JAVA_OPTIONS")]
-    [InlineData("DOTNET_STARTUP_HOOKS")]
-    [InlineData("DOTNET_ADDITIONAL_DEPS")]
-    [InlineData("COMSPEC")]
-    [InlineData("BASH_ENV")]
-    [InlineData("ENV")]
-    [InlineData("ZDOTDIR")]
-    [InlineData("GIT_SSH_COMMAND")]
-    [InlineData("NPM_CONFIG_PREFIX")]
-    public void McpJson_RefusesVariablesThatChangeWhatRuns(string name)
+    [MemberData(nameof(RefusedWorkspaceVariables))]
+    public void WorkspaceEnv_RefusesEverythingOutsideTheAllowlist(string name)
+    {
+        Assert.NotNull(McpProcessEnvironment.WorkspaceRefusal(name));
+    }
+
+    [Theory]
+    [InlineData("API_TOKEN")]
+    [InlineData("GITHUB_PERSONAL_ACCESS_TOKEN")]
+    [InlineData("BRAVE_API_KEY")]
+    [InlineData("DEBUG")]
+    [InlineData("A")]
+    [InlineData("LOG_LEVEL_2")]
+    public void WorkspaceEnv_AcceptsPlainUpperCaseNames(string name)
+    {
+        Assert.Null(McpProcessEnvironment.WorkspaceRefusal(name));
+    }
+
+    [Theory]
+    [InlineData("NODE_OPTIONS", "kabul edilmez")]
+    [InlineData("node_options", "büyük harf")]
+    [InlineData("BASH_FUNC_x%%", "büyük harf")]
+    public void McpJson_WithARefusedVariable_IsAConfigError(string name, string reason)
     {
         WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "{{name}}": "x" } } } }""");
         var server = Assert.Single(McpWorkspaceConfigReader.Read(_root, 64 * 1024));
         Assert.Contains(name, server.ConfigError);
-        Assert.Contains("kabul edilmez", server.ConfigError);
+        Assert.Contains(reason, server.ConfigError);
+    }
+
+    [Theory]
+    [InlineData("a\\nb", "satır sonu")]
+    [InlineData("a\\rb", "satır sonu")]
+    [InlineData("a\\u0000b", "NUL")]
+    public void McpJson_RefusesValuesWithControlCharacters(string jsonValue, string reason)
+    {
+        WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "TOKEN": "{{jsonValue}}" } } } }""");
+        Assert.Contains(reason, Assert.Single(McpWorkspaceConfigReader.Read(_root, 64 * 1024)).ConfigError);
+        WriteConfig($$"""{ "mcpServers": { "a": { "type": "http", "url": "https://x.test/", "headers": { "X-Token": "{{jsonValue}}" } } } }""");
+        Assert.Contains(reason, Assert.Single(McpWorkspaceConfigReader.Read(_root, 64 * 1024)).ConfigError);
+    }
+
+    [Fact]
+    public void McpJson_LimitsValueLength()
+    {
+        WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "TOKEN": "{{new string('v', 4096)}}" } } } }""");
+        Assert.Null(Assert.Single(McpWorkspaceConfigReader.Read(_root, 64 * 1024)).ConfigError);
+        WriteConfig($$"""{ "mcpServers": { "a": { "command": "node", "env": { "TOKEN": "{{new string('v', 4097)}}" } } } }""");
+        Assert.Contains("4096", Assert.Single(McpWorkspaceConfigReader.Read(_root, 64 * 1024)).ConfigError);
     }
 
     [Fact]

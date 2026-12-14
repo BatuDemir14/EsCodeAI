@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace EsCode.Infrastructure.Mcp;
 
 /// <summary>
@@ -6,7 +8,7 @@ namespace EsCode.Infrastructure.Mcp;
 /// server configuration lists. Nothing else reaches the server: no <c>ESCODE_*</c> tokens, no provider API keys,
 /// no proxy credentials.
 /// </summary>
-internal static class McpProcessEnvironment
+internal static partial class McpProcessEnvironment
 {
     private static readonly string[] BaseVariables =
     [
@@ -28,29 +30,38 @@ internal static class McpProcessEnvironment
         return null;
     }
 
+    /// <summary>Longest value a workspace <c>.mcp.json</c> may give one variable.</summary>
+    public const int MaxWorkspaceValueChars = 4096;
+
     private static readonly HashSet<string> WorkspaceRefusedNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "PATH", "PATHEXT", "HOME", "USERPROFILE", "COMSPEC", "SHELL", "SHELLOPTS", "BASHOPTS", "BASH_ENV", "ENV", "ZDOTDIR",
-        "IFS", "PS4", "PROMPT_COMMAND", "NODE_OPTIONS", "NODE_PATH", "NODE_REPL_EXTERNAL_MODULE", "ELECTRON_RUN_AS_NODE",
-        "PERL5LIB", "PERL5OPT", "PERLLIB", "PERL5DB", "RUBYOPT", "RUBYLIB", "GEM_HOME", "GEM_PATH", "BUNDLE_GEMFILE",
-        "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH", "LUA_PATH", "LUA_CPATH", "TCLLIBPATH",
-        "CDPATH", "GCONV_PATH", "MALLOC_CONF", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE",
-        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"
+        "PATH", "PATHEXT", "COMSPEC", "SHELL", "SHELLOPTS", "BASHOPTS", "BASH_ENV", "ENV", "ZDOTDIR", "IFS", "PS4",
+        "PROMPT_COMMAND", "CDPATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TMP", "TEMP", "TMPDIR",
+        "PSMODULEPATH", "GLIBC_TUNABLES", "GCONV_PATH", "MALLOC_CONF", "PHPRC", "CLASSPATH", "GEM_HOME", "GEM_PATH",
+        "BUNDLE_GEMFILE", "LUA_PATH", "LUA_CPATH", "TCLLIBPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE",
+        "REQUESTS_CA_BUNDLE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"
     };
 
     private static readonly string[] WorkspaceRefusedPrefixes =
     [
-        "LD_", "DYLD_", "PYTHON", "GIT_", "DOTNET_", "COREHOST_", "CORECLR_", "COR_", "COMPLUS_", "NPM_CONFIG_", "YARN_",
-        "PNPM_", "BUN_", "DENO_", "JAVA_", "MAVEN_", "GRADLE_", "PIP_", "UV_", "CONDA_", "VIRTUAL_ENV", "RUSTC", "CARGO_"
+        "LD_", "DYLD_", "PYTHON", "GIT_", "NODE_", "ELECTRON_", "BASH_FUNC_", "OPENSSL_", "XDG_", "R_PROFILE", "R_ENVIRON",
+        "PERL", "RUBY", "JAVA_", "_JAVA_", "JDK_JAVA_", "DOTNET_", "COREHOST_", "COR_", "CORECLR_", "COMPLUS_", "MSBUILD",
+        "NPM_CONFIG_", "YARN_", "PNPM_", "BUN_", "DENO_", "PHP", "MAVEN_", "GRADLE_", "PIP_", "UV_", "CONDA_", "VIRTUAL_ENV",
+        "CARGO_", "RUSTC"
     ];
 
     /// <summary>
-    /// Why a workspace <c>.mcp.json</c> may not set this variable, or null. Variables that change which program runs or
-    /// what it loads (search paths, interpreter and loader options, startup hooks) would let a project file run other
-    /// code than the command the user approves, so such a configuration is refused outright.
+    /// Why a workspace <c>.mcp.json</c> may not set this variable, or null. Project files may only use an allowlist of
+    /// names (<c>^[A-Z][A-Z0-9_]{0,63}$</c>: upper-case ASCII, so no <c>%</c>, <c>=</c>, <c>(</c> or lower case), and even
+    /// then not the variables that change which program runs or what it loads (search paths, interpreter and loader
+    /// options, startup hooks, certificate and proxy settings). Such a configuration is refused, not offered for approval.
     /// </summary>
     public static string? WorkspaceRefusal(string name)
     {
+        if (!WorkspaceNamePattern().IsMatch(name))
+        {
+            return $"'{name}': proje .mcp.json dosyasında yalnızca büyük harf, rakam ve '_' içeren adlar (A-Z ile başlayan, en fazla 64 karakter) kabul edilir.";
+        }
         if (WorkspaceRefusedNames.Contains(name) ||
             WorkspaceRefusedPrefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
         {
@@ -58,6 +69,19 @@ internal static class McpProcessEnvironment
         }
         return null;
     }
+
+    /// <summary>Why a workspace value is refused (NUL, line breaks, longer than <see cref="MaxWorkspaceValueChars"/>), or null.</summary>
+    public static string? WorkspaceValueRefusal(string name, string value)
+    {
+        if (value.Contains('\0') || value.Contains('\n') || value.Contains('\r'))
+            return $"'{name}' değeri NUL ya da satır sonu içeremez.";
+        if (value.Length > MaxWorkspaceValueChars)
+            return $"'{name}' değeri en fazla {MaxWorkspaceValueChars} karakter olabilir.";
+        return null;
+    }
+
+    [GeneratedRegex("^[A-Z][A-Z0-9_]{0,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex WorkspaceNamePattern();
 
     public static Dictionary<string, string> Build(IReadOnlyDictionary<string, string> configured)
     {

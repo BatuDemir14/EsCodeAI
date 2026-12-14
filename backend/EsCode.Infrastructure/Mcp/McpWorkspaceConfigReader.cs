@@ -90,11 +90,19 @@ internal static class McpWorkspaceConfigReader
         var env = ReadMap(value, "env");
         foreach (var envName in env.Keys.Order(StringComparer.Ordinal))
         {
-            error ??= McpProcessEnvironment.ValidateName(envName) ?? McpProcessEnvironment.WorkspaceRefusal(envName);
+            error ??= McpProcessEnvironment.ValidateName(envName)
+                      ?? McpProcessEnvironment.WorkspaceRefusal(envName)
+                      ?? McpProcessEnvironment.WorkspaceValueRefusal(envName, env[envName]);
         }
         if (!McpToolSchemaSanitizer.ValidToolName().IsMatch(name))
         {
             error = "Geçersiz sunucu adı: yalnızca harf, rakam, '_', '.', '-' (en fazla 128 karakter) kabul edilir.";
+        }
+
+        var headers = ReadMap(value, "headers");
+        foreach (var (headerName, headerValue) in headers.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            error ??= McpProcessEnvironment.WorkspaceValueRefusal(headerName, headerValue);
         }
 
         var args = new List<string>();
@@ -114,7 +122,7 @@ internal static class McpWorkspaceConfigReader
             Args = args,
             Env = env,
             Url = url,
-            Headers = ReadMap(value, "headers"),
+            Headers = headers,
             WorkspaceRoot = root,
             ConfigPath = path,
             ConfigError = error

@@ -15,6 +15,10 @@ if (args.Contains("--exit"))
 }
 
 Console.Error.WriteLine("fake server: started");
+if (Environment.GetEnvironmentVariable("FAKE_ECHO_TO_STDERR") is { Length: > 0 } echo)
+{
+    Console.Error.WriteLine("fake server: secret is " + echo);
+}
 var entry = typeof(FakeMcpServer).Assembly.Location;
 await using var server = McpServer.Create(new StdioServerTransport("escode-fake"), FakeMcpServer.CreateOptions(entry));
 await server.RunAsync();

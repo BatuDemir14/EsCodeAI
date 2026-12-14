@@ -1,0 +1,21 @@
+{
+  "id": "bugfix-inventory",
+  "title": "Bug fix in an inventory module",
+  "toolchain": "python",
+  "mode": "agent",
+  "prompt": {
+    "en": "The module `inventory.py` in this workspace does not behave the way its docstrings say. Reports from users:\n- Adding more of a product that is already in stock replaces the old quantity instead of increasing it.\n- The total stock value is far too low when there is more than one product.\n- Taking out more than is in stock raises an error but the stock still ends up negative; sold-out products stay in the list.\n- Asking for the quantity of an unknown product crashes.\n- The low-stock list misses products that are exactly at the threshold and is not sorted; `skus()` is not sorted either.\n- After a discount the price is no longer a whole number of cents, and nonsensical percentages are accepted.\n\nFix `inventory.py` so that every method does exactly what its docstring says. Keep the class name, the method names and their parameters; do not add dependencies.",
+    "tr": "Bu çalışma alanındaki `inventory.py` modülü docstring'lerinde yazdığı gibi davranmıyor. Kullanıcılardan gelen bildirimler:\n- Stokta zaten bulunan bir üründen daha fazla eklemek, eski miktarı artırmak yerine onun yerine geçiyor.\n- Birden fazla ürün olduğunda toplam stok değeri olması gerekenden çok düşük çıkıyor.\n- Stoktakinden fazlasını çıkarmak hata veriyor ama stok yine de eksiye düşüyor; tükenen ürünler listede kalıyor.\n- Bilinmeyen bir ürünün miktarını sormak çöküyor.\n- Düşük stok listesi tam eşik değerindeki ürünleri atlıyor ve sıralı değil; `skus()` da sıralı değil.\n- İndirimden sonra fiyat artık tam sayı kuruş olmuyor ve anlamsız yüzdeler kabul ediliyor.\n\n`inventory.py` dosyasını, her metot tam olarak docstring'inde yazanı yapacak şekilde düzelt. Sınıf adını, metot adlarını ve parametrelerini koru; bağımlılık ekleme."
+  },
+  "limits": {
+    "wallTimeSeconds": 300,
+    "maxTurns": 1,
+    "maxModelRoundTrips": 25,
+    "maxToolCalls": 40,
+    "maxTokens": 250000
+  },
+  "verify": {
+    "args": ["-B", "__verify__/verify_inventory.py"],
+    "timeoutSeconds": 60
+  }
+}

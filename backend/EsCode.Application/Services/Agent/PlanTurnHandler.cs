@@ -122,7 +122,6 @@ APPROVED PLAN TO IMPLEMENT ({state.ApprovedPlanPath}):
         }
 
         var generatedPlanPath = $"plans/plan-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..8]}.md";
-        state.GeneratedPlanPath = generatedPlanPath;
         var cleanedPlanBody = PlanExecutionService.CleanHallucinatedPlanLines(state.FullAssistantText.ToString());
 
         var planMarkdown = $"# Implementation Plan: {AgentText.BuildTitle(state.UserPromptText)}\n\n" +
@@ -133,7 +132,25 @@ APPROVED PLAN TO IMPLEMENT ({state.ApprovedPlanPath}):
                            cleanedPlanBody +
                            "\n\n## Execution tracking\n\n- [ ] Complete the approved tasks\n- [ ] Run the listed verification steps\n- [ ] Review the final changes\n";
 
-        await _workspaceService.WriteFileDirectAsync(state.Workspace, generatedPlanPath, planMarkdown, state.LinkedCt);
+        string? saveError = null;
+        try
+        {
+            await _workspaceService.WriteFileDirectAsync(state.Workspace, generatedPlanPath, planMarkdown, state.LinkedCt);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            saveError = ex.Message;
+        }
+
+        if (saveError is not null)
+        {
+            // The plan is still in the answer, and "Build Plan" can run it from there.
+            yield return state.AppendDelta(
+                $"\n\n> ⚠️ **Plan dosyası kaydedilemedi:** `plans/` klasörüne yazılamadı ({AgentText.TruncateShort(saveError, 160)}). Plan metni yukarıdadır.");
+            yield break;
+        }
+
+        state.GeneratedPlanPath = generatedPlanPath;
         var savePlanRecord = new ToolExecutionRecord
         {
             CallId = "save-plan-" + Guid.NewGuid().ToString("N")[..12],
@@ -183,7 +200,19 @@ APPROVED PLAN TO IMPLEMENT ({state.ApprovedPlanPath}):
         }
 
         var completedPlan = PlanExecutionService.SetPlanComplete(state.ApprovedPlanContent);
-        await _workspaceService.WriteFileDirectAsync(state.Workspace, state.ApprovedPlanPath, completedPlan, state.LinkedCt);
+        try
+        {
+            await _workspaceService.WriteFileDirectAsync(state.Workspace, state.ApprovedPlanPath, completedPlan, state.LinkedCt);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The code is written; a plan file that cannot be updated must not fail the finished turn.
+            completedPlan = null;
+        }
+        if (completedPlan is null)
+        {
+            yield break;
+        }
         var completionRecord = new ToolExecutionRecord
         {
             CallId = "complete-plan-" + Guid.NewGuid().ToString("N")[..12],

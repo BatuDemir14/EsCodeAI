@@ -18,6 +18,7 @@ const { mainWindowWebPreferences, isPermissionAllowed, isNavigationAllowed } = r
 const { userDataOverride } = require('./appPaths.cjs');
 const { createPtyManager, loadNodePty } = require('./ptyManager.cjs');
 const { registerPtyIpc } = require('./ptyIpc.cjs');
+const { runPtySelfTest } = require('./ptySelfTest.cjs');
 const { fetchWorkspaceRoots, resolveAllowedCwd } = require('./workspaceRoots.cjs');
 const { setUpUpdates } = require('./updater/setUpUpdates.cjs');
 
@@ -263,7 +264,9 @@ ipcMain.handle('backend:getUrl', () => backendUrl);
 ipcMain.handle('backend:getApiToken', async (event) => {
   if (!isTrustedSender(event)) throw new Error('API token is not available to this page.');
   if (backendUrl && backendUrl !== verifiedBackendUrl) await probeBackend();
-  return backendUrl && backendUrl === verifiedBackendUrl ? apiToken : '';
+  const served = Boolean(backendUrl && backendUrl === verifiedBackendUrl);
+  if (served && !launchInfo.tokenServed) writeLaunchInfo({ tokenServed: true });
+  return served ? apiToken : '';
 });
 
 /** Delivers an event to the app's own page only. */
@@ -361,6 +364,10 @@ app.whenReady().then(async () => {
   const health = await probeBackend();
   writeLaunchInfo({ authorized: health.authorized === true });
   createMainWindow();
+  // Packaged smoke test only (scripts/smoke-packaged.mjs --check-pty): one terminal session in the data folder.
+  if (process.env.ESCODE_LAUNCH_INFO_FILE && process.env.ESCODE_SMOKE_PTY === '1') {
+    runPtySelfTest(ptyManager, { cwd: app.getPath('userData') }).then((pty) => writeLaunchInfo({ pty }));
+  }
 
   updates = setUpUpdates({
     ipcMain,

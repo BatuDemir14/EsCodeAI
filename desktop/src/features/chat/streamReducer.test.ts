@@ -114,6 +114,19 @@ describe('reduceStreamEvent', () => {
     expect(run([{ type: 'done' }]).streamDone).toBe(true);
   });
 
+  it('done: keeps the reason the backend stopped the turn early, and the next turn clears it', () => {
+    expect(run([{ type: 'done' }]).stopReason).toBeNull();
+    expect(run([{ type: 'done', stopReason: null }]).stopReason).toBeNull();
+
+    const stopped = run([
+      { type: 'delta', text: 'partial' },
+      { type: 'done', stopReason: 'repeated_tool_call' }
+    ]);
+    expect(stopped).toMatchObject({ streamDone: true, stopReason: 'repeated_tool_call' });
+
+    expect(beginStream(stopped, 's1').stopReason).toBeNull();
+  });
+
   it('ignores events whose payload is missing', () => {
     const s = run([
       { type: 'tool_start' },

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import type { SettingsSectionProps } from '../types';
 import { CompactionSettings } from './CompactionSettings';
+import { LoopLimitSettings } from './LoopLimitSettings';
 
 export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, updateSetting }) => {
   const [allowlistPrefixInput, setAllowlistPrefixInput] = useState('');
@@ -105,7 +106,8 @@ export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, u
         <div>
           <strong>Max Tool Iterations per Turn</strong>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Initial tool-call budget (dynamically extended up to 120 while productive).
+            Initial model round budget of a turn. Extended while the agent is still writing files, up to the round limit
+            below; read-only modes (Plan, Ask) stop at this budget and answer with what they found.
           </div>
         </div>
         <input
@@ -136,6 +138,8 @@ export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, u
           onChange={(e) => updateSetting('defaultMaxTokens', Number(e.target.value))}
         />
       </div>
+
+      <LoopLimitSettings draft={draft} updateSetting={updateSetting} />
 
       <CompactionSettings draft={draft} updateSetting={updateSetting} />
     </div>

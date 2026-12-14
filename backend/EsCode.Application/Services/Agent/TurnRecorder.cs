@@ -114,7 +114,13 @@ public sealed class TurnRecorder
     /// </summary>
     public async Task RecoverInterruptedTurnAsync(AgentTurnState? state)
     {
-        if (state is null || !state.UserMessagePersisted || state.AssistantMessagePersisted)
+        if (state is null)
+        {
+            return;
+        }
+
+        CloseDanglingJob(state);
+        if (!state.UserMessagePersisted || state.AssistantMessagePersisted)
         {
             return;
         }
@@ -129,6 +135,36 @@ public sealed class TurnRecorder
             await _chatRepository.AppendMessageAsync(
                 BuildAssistantMessage(state, recoveryText, includeReasoning: true),
                 CancellationToken.None);
+        }
+        catch
+        {
+            // Never mask original exception inside finally
+        }
+    }
+
+    /// <summary>
+    /// A turn that left its loop without recording an outcome (an exception, or a client that went away)
+    /// must not leave its job "Running" forever.
+    /// </summary>
+    private void CloseDanglingJob(AgentTurnState state)
+    {
+        try
+        {
+            if (state.MainJob is not { Status: AgentTaskStatus.Running or AgentTaskStatus.Pending } job)
+            {
+                return;
+            }
+
+            bool cancelled = state.WasCancelled || state.LinkedCt.IsCancellationRequested;
+            _multiAgentManager.UpdateJob(job.Id, j =>
+            {
+                j.Status = cancelled ? AgentTaskStatus.Cancelled : AgentTaskStatus.Failed;
+                j.CompletedAtUtc = DateTime.UtcNow;
+                if (!cancelled)
+                {
+                    j.ResultSummary = "İşlem beklenmedik şekilde kesildi.";
+                }
+            });
         }
         catch
         {

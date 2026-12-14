@@ -27,4 +27,6 @@ public sealed record AgentStreamEvent(
     int? ContextUsedTokens = null,
     int? ContextLimitTokens = null,
     // checkpoint: the snapshot taken before this turn's user message (MessageId) was processed.
-    Checkpoint? Checkpoint = null);
+    Checkpoint? Checkpoint = null,
+    // done: why the turn was stopped early (see TurnStopReasons); null when it ended on its own.
+    string? StopReason = null);

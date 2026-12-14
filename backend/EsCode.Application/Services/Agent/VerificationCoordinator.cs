@@ -75,7 +75,7 @@ public sealed class VerificationCoordinator : IVerificationCoordinator
 
         state.LastVerificationFailed = true;
         if (state.VerificationFixCycles < AgentTurnState.MaxVerificationFixCycles &&
-            iteration + 1 < AgentTurnState.HardMaxToolIterationsCeiling)
+            iteration + 1 < state.HardMaxIterations)
         {
             state.VerificationFixCycles++;
             state.ExtendIterationsIfAtLimit(iteration, 8);

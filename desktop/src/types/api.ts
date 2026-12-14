@@ -75,7 +75,18 @@ export interface AppSettings {
   requireApprovalForMutatingCommands: boolean;
   commandAllowlist: string[];
   applyChangesImmediatelyWithCheckpoint: boolean;
+  /** Initial model round budget of a turn (effective 18-40); read-only modes never extend it. */
   maxToolIterations: number;
+  /** Hard cap on model round-trips in one turn (1-500, default 120). */
+  maxModelRoundsPerTurn: number;
+  /** Hard cap on tool calls in one turn (1-5000, default 300). */
+  maxToolCallsPerTurn: number;
+  /** Same tool call (name + normalised arguments) seen this many times stops the turn (2-20, default 3). */
+  maxRepeatedToolCalls: number;
+  /** Tool rounds in a row without anything new that stop the turn (2-50, default 5). */
+  maxNoProgressRounds: number;
+  /** Denied tool calls in one turn that stop it (1-100, default 8). */
+  maxDeniedToolCalls: number;
   maxParallelSubAgents: number;
   agentTimeoutSeconds: number;
   defaultTemperature: number;
@@ -367,7 +378,22 @@ export interface AgentStreamEvent {
   compaction?: ChatCompactionResult;
   contextUsedTokens?: number | null;
   contextLimitTokens?: number | null;
+  /** `done`: why the backend stopped the turn early; absent or null when the model finished on its own. */
+  stopReason?: TurnStopReason | null;
 }
+
+/** Reasons the backend reports in `done.stopReason` (see TurnStopReasons in the backend). */
+export type TurnStopReason =
+  | 'round_limit'
+  | 'tool_call_limit'
+  | 'repeated_tool_call'
+  | 'repeated_failure'
+  | 'tool_failures'
+  | 'denied_tools'
+  | 'file_oscillation'
+  | 'no_progress'
+  | 'plan_not_executed'
+  | 'empty_response';
 
 /** A shell session started by the Electron main process. `id` is an opaque random handle. */
 export interface PtySessionInfo {

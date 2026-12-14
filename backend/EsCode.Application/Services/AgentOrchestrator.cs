@@ -185,6 +185,16 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             {
                 yield return evt;
             }
+            if (state.WasCancelled)
+            {
+                await _turnRecorder.RecordCancelledAsync(state);
+                yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
+                yield break;
+            }
+            if (TurnClosingText.ExplainEmptyAnswer(state) is { } emptyAnswerNotice)
+            {
+                yield return emptyAnswerNotice;
+            }
             await foreach (var evt in _planTurnHandler.SaveGeneratedPlanAsync(state))
             {
                 yield return evt;
@@ -207,7 +217,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 EstimatedCostUsd: state.EstimatedCostUsd,
                 ContextUsedTokens: state.ContextUsedTokens,
                 ContextLimitTokens: state.AvailableInputBudget);
-            yield return new AgentStreamEvent("done", MessageId: assistantMsg.Id);
+            yield return new AgentStreamEvent("done", MessageId: assistantMsg.Id, StopReason: state.StopReason);
         }
         finally
         {

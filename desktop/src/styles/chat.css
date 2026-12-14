@@ -285,6 +285,33 @@
   background: rgba(255, 255, 255, 0.06);
 }
 
+/* Turn stopped early by the backend (loop protection or a spent budget) */
+.turn-stop-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(234, 179, 8, 0.35);
+  border-radius: 13px;
+  background: rgba(234, 179, 8, 0.08);
+  font-size: 12.5px;
+  color: var(--text-primary, #f4f4f5);
+}
+.turn-stop-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.45;
+}
+.turn-stop-head svg {
+  flex-shrink: 0;
+  color: #eab308;
+}
+.turn-stop-hint {
+  color: var(--text-secondary, #aeaeb2);
+  line-height: 1.45;
+}
+
 /* Failed turn: short message, collapsed raw detail, retry button */
 .stream-error-card {
   display: flex;

@@ -228,9 +228,9 @@ public sealed class TurnInitializer
         state.LlmClient = _llmClientFactory.CreateClient(state.Provider.Kind);
 
         int configuredMaxIterations = Math.Clamp(state.Settings.MaxToolIterations, 4, 40);
-        state.MaxIterations = state.IsApprovedPlanExecution
+        state.MaxIterations = Math.Min(state.HardMaxIterations, state.IsApprovedPlanExecution
             ? Math.Max(configuredMaxIterations, 40)
-            : Math.Max(configuredMaxIterations, 18);
+            : Math.Max(configuredMaxIterations, 18));
         state.ApprovedPlanCreated = state.IsApprovedPlanExecution && state.ApprovedPlanPath is not null;
     }
 }

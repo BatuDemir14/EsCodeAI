@@ -62,6 +62,20 @@ public sealed class AppSettings
 
     /// <summary>Model that writes summaries; null or empty uses the session's model.</summary>
     public string? CompactionModelId { get; set; }
+    /// <summary>
+    /// Inline (ghost text) completion in the editor. Off by default: when on, the text around the cursor of the
+    /// file being edited is sent to the completion model on every typing pause.
+    /// </summary>
+    public bool InlineCompletionEnabled { get; set; }
+
+    /// <summary>Provider of the completion model; null or empty uses the default chat provider.</summary>
+    public string? InlineCompletionProviderId { get; set; }
+
+    /// <summary>Completion model (a small, fast one is recommended); null or empty uses the default chat model.</summary>
+    public string? InlineCompletionModelId { get; set; }
+
+    /// <summary>Typing pause before a completion is requested, in milliseconds (100-2000, default 300).</summary>
+    public int InlineCompletionDebounceMs { get; set; } = 300;
     public List<string> CommandDenylist { get; set; } = new()
     {
         "format ", "shutdown", "del /s /q c:\\", "rm -rf /", "diskpart"

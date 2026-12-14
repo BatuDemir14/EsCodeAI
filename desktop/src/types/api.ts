@@ -1,4 +1,5 @@
 import type { TodoItem } from './todos';
+import type { InlineCompletionSettingsFields } from './completion';
 
 export interface LlmModelInfo {
   id: string;
@@ -59,7 +60,7 @@ export interface Workspace {
   updatedAtUtc: string;
 }
 
-export interface AppSettings {
+export interface AppSettings extends InlineCompletionSettingsFields {
   activeWorkspacePath: string;
   activeWorkspaceId?: string | null;
   defaultProviderId: string;

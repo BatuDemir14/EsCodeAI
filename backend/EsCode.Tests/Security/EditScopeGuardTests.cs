@@ -5,7 +5,7 @@ namespace EsCode.Tests.Security;
 /// <summary>Every protected-content rule of the edit scope guard (issue #52).</summary>
 public sealed class EditScopeGuardTests
 {
-    private static IReadOnlyList<string> Rules(string path, string? original, string proposed, int? removed = null, EditGuardThresholds? thresholds = null)
+    internal static IReadOnlyList<string> Rules(string path, string? original, string proposed, int? removed = null, EditGuardThresholds? thresholds = null)
     {
         int removedLines = removed ?? CountRemoved(original ?? string.Empty, proposed);
         return EditScopeGuard.Evaluate(path, original, proposed, removedLines, thresholds ?? EditGuardThresholds.Default)
@@ -112,7 +112,7 @@ public sealed class EditScopeGuardTests
         Assert.Equal([EditScopeGuard.RemovalRule], Rules("Shop.csproj", Csproj, Csproj.Replace("<PackageReference Include=\"Serilog\" Version=\"3.0.0\" />", "")));
         Assert.Empty(Rules("Shop.csproj", Csproj, Csproj.Replace("net10.0", "net9.0")));
         Assert.Equal([EditScopeGuard.UnparsableRule], Rules("Shop.csproj", Csproj, Csproj.Replace("</Project>", "")));
-        Assert.Equal([EditScopeGuard.IdentityRule], Rules("Directory.Build.props", Csproj, Csproj.Replace("1.0.0", "1.0.1")));
+        Assert.Equal([ProtectedPaths.BuildConfigRule, EditScopeGuard.IdentityRule], Rules("Directory.Build.props", Csproj, Csproj.Replace("1.0.0", "1.0.1")));
     }
 
     private const string PyProject = """

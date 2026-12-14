@@ -3,13 +3,16 @@ namespace EsCode.Application.Services.Guards;
 /// <summary>
 /// Files whose every change is asked about (issue #52), whatever the change: CI workflows
 /// (<c>.github/workflows/**</c>), lock files and environment files (<c>.env*</c>). Matching is by file name and
-/// path segments, case-insensitive (so <c>.GitHub/Workflows</c> on a case-insensitive file system is covered too).
+/// path segments in their <see cref="GuardPath"/> form (case, trailing dots/spaces, look-alike letters folded), plus
+/// shared MSBuild configuration (<c>Directory.Build.*</c>, <c>Directory.Packages.props</c>, any <c>.props</c>/<c>.targets</c>).
 /// </summary>
 public static class ProtectedPaths
 {
     public const string WorkflowRule = "ci-workflow";
     public const string LockFileRule = "lock-file";
     public const string EnvFileRule = "env-file";
+    public const string BuildConfigRule = "build-config";
+    public const string PathUnsureRule = "path-unsure";
 
     private static readonly HashSet<string> LockFileNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -19,25 +22,29 @@ public static class ProtectedPaths
         "gradle.lockfile", "Package.resolved", "deno.lock", "conda-lock.yml"
     };
 
-    /// <summary>The rule a path falls under, or null. <paramref name="relativePath"/> uses either slash.</summary>
+    /// <summary>
+    /// The rule a path falls under, or null. <paramref name="relativePath"/> uses either slash; it is matched in its
+    /// <see cref="GuardPath"/> form, and a path that cannot be normalised safely is <see cref="PathUnsureRule"/>.
+    /// </summary>
     public static string? RuleFor(string relativePath)
     {
-        var normalized = relativePath.Replace('\\', '/').Trim('/');
-        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length == 0) return null;
+        var path = GuardPath.Normalize(relativePath);
+        if (path.Unsure) return PathUnsureRule;
+        var segments = path.Path.Split('/');
         var name = segments[^1];
 
         for (int i = 0; i + 2 < segments.Length; i++)
         {
-            if (segments[i].Equals(".github", StringComparison.OrdinalIgnoreCase) &&
-                segments[i + 1].Equals("workflows", StringComparison.OrdinalIgnoreCase))
-            {
-                return WorkflowRule;
-            }
+            if (segments[i] == ".github" && segments[i + 1] == "workflows") return WorkflowRule;
         }
 
-        if (LockFileNames.Contains(name) || name.EndsWith(".lockfile", StringComparison.OrdinalIgnoreCase)) return LockFileRule;
-        if (name.StartsWith(".env", StringComparison.OrdinalIgnoreCase)) return EnvFileRule;
+        if (LockFileNames.Contains(name) || name.EndsWith(".lockfile", StringComparison.Ordinal)) return LockFileRule;
+        if (name.StartsWith(".env", StringComparison.Ordinal)) return EnvFileRule;
+        if (name.StartsWith("directory.build.", StringComparison.Ordinal) || name == "directory.packages.props" ||
+            name.EndsWith(".props", StringComparison.Ordinal) || name.EndsWith(".targets", StringComparison.Ordinal))
+        {
+            return BuildConfigRule;
+        }
         return null;
     }
 
@@ -46,6 +53,8 @@ public static class ProtectedPaths
         WorkflowRule => "CI iş akışı dosyası (.github/workflows) değişiyor",
         LockFileRule => "Kilit dosyası (lock file) değişiyor",
         EnvFileRule => "Ortam değişkeni dosyası (.env) değişiyor",
+        BuildConfigRule => "Ortak MSBuild yapılandırması (Directory.Build.*, Directory.Packages.props, .props/.targets) değişiyor",
+        PathUnsureRule => "Dosya yolu güvenle çözümlenemedi (kısa ad, kök dışı ya da okunamayan yol); korumalı sayıldı",
         _ => rule
     };
 }

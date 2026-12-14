@@ -11,8 +11,7 @@ internal static class ManifestRules
     /// <summary>The reader for a manifest file name, or null when the file is not a manifest.</summary>
     public static Func<string, ManifestSnapshot?>? ReaderFor(string relativePath)
     {
-        var name = relativePath.Replace('\\', '/').Split('/')[^1];
-        var lower = name.ToLowerInvariant();
+        var lower = GuardPath.Normalize(relativePath).FileName;
         return lower switch
         {
             "package.json" => JsonManifestReader.ReadPackageJson,
@@ -56,6 +55,7 @@ internal static class ManifestRules
         }
 
         var removed = before.Entries.Where(e => !after.Entries.Contains(e))
+            .Concat(after.Entries.Where(e => e.Contains(" Remove=", StringComparison.Ordinal) && !before.Entries.Contains(e)))
             .OrderBy(e => e, StringComparer.Ordinal)
             .Select(e => $"{name} {e} siliniyor")
             .ToList();

@@ -117,6 +117,19 @@ public sealed class CheckpointTurnTests : IDisposable
     }
 
     [Fact]
+    public async Task StoppedBeforeTheSnapshot_TheTurnEndsCancelled_WithoutAnException()
+    {
+        _host.Write("a.txt", "v0");
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var result = await _host.Checkpoints.CaptureForTurnAsync("s-cancel", "m1", Workspace.SingleRoot(_host.Workspace), cts.Token);
+
+        Assert.Null(result.Checkpoint);
+        Assert.Null(result.Notice);
+    }
+
+    [Fact]
     public async Task SnapshotFailure_DoesNotFailTheTurn()
     {
         // A store root that cannot be created (a file is in the way) makes every Git call fail.

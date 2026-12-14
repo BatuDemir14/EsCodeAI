@@ -112,7 +112,9 @@ public sealed class CheckpointService : ICheckpointService
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            throw;
+            // The user stopped the turn while the snapshot ran: no checkpoint, and the turn ends as cancelled
+            // through its normal path instead of with an exception.
+            return new CheckpointCaptureResult();
         }
         catch (Exception ex)
         {

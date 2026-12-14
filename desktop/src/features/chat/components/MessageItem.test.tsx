@@ -51,3 +51,20 @@ describe('MessageItem with a code_graph result', () => {
     expect(screen.queryByRole('region', { name: /Kod grafiği/ })).not.toBeInTheDocument();
   });
 });
+
+describe('MessageItem trace and context buttons', () => {
+  it('opens the turn inspector on the chosen tab, only once the turn has ended', async () => {
+    const { tracesApi } = await import('../../../services/tracesApi');
+    const { makeTrace } = await import('../../../test/traceFixtures');
+    vi.spyOn(tracesApi, 'getMessageTrace').mockResolvedValue(makeTrace());
+    const { rerender } = render(<MessageItem msg={assistantMessage()} isStreaming={true} />);
+    expect(screen.queryByRole('button', { name: 'Tur izi' })).not.toBeInTheDocument();
+
+    rerender(<MessageItem msg={assistantMessage()} isStreaming={false} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Bağlam' }));
+
+    expect(await screen.findByTestId('context-totals')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Bağlam' })).toHaveAttribute('aria-selected', 'true');
+    expect(tracesApi.getMessageTrace).toHaveBeenCalledWith('m-1');
+  });
+});

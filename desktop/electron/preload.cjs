@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld('escodeDesktop', {
     onData: (listener) => subscribe('pty:data', listener),
     onExit: (listener) => subscribe('pty:exit', listener)
   },
+  // Session export (issue #59): the main process shows the save dialog and writes the picked .json or .md file.
+  exportFiles: {
+    save: (request) => ipcRenderer.invoke('export:saveSession', request)
+  },
   // Application updates. The page can read the status, toggle the setting and ask to install a downloaded update;
   // where updates come from is fixed in the main process.
   updates: {

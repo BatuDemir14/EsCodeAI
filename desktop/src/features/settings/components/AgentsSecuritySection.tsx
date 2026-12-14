@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import type { SettingsSectionProps } from '../types';
 import { CompactionSettings } from './CompactionSettings';
+import { TraceSettings } from './TraceSettings';
 import { LoopLimitSettings } from './LoopLimitSettings';
 import { WebFetchDomainSettings } from './WebFetchDomainSettings';
 
@@ -145,6 +146,8 @@ export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, u
       <CompactionSettings draft={draft} updateSetting={updateSetting} />
 
       <WebFetchDomainSettings draft={draft} updateSetting={updateSetting} />
+
+      <TraceSettings draft={draft} updateSetting={updateSetting} />
     </div>
   );
 };

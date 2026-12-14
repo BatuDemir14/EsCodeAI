@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, FileCode2, History, Play, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Activity, Check, Copy, FileCode2, History, Layers, Play, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { formatRelativeTime } from '../../../shared/helpers/time';
 import type { ChatMessage } from '../../../types/api';
 import { ToolResultCards } from '../../codeGraph/components/ToolResultCards';
@@ -7,6 +7,7 @@ import { useEditorStore } from '../../editor/store';
 import { useCheckpointStore } from '../checkpointStore';
 import { approvedPlanPathOf, lastUserMessage } from '../messages';
 import { useChatStore } from '../store';
+import { type InspectorTab, TurnInspectorDialog } from '../traces/TurnInspectorDialog';
 import { DiffCard } from './DiffCard';
 import { MessageContentRenderer } from './MessageContent';
 import { WorkTraceCollapsible } from './WorkTrace';
@@ -48,6 +49,7 @@ const UserMessage: React.FC<{ msg: ChatMessage; isStreaming: boolean }> = ({ msg
 const AssistantMessage: React.FC<{ msg: ChatMessage; isStreaming: boolean }> = ({ msg, isStreaming }) => {
   const pendingDiffs = useEditorStore((s) => s.pendingDiffs);
   const [copied, setCopied] = useState(false);
+  const [inspector, setInspector] = useState<InspectorTab | null>(null);
   const editor = useEditorStore.getState();
   const store = useChatStore.getState();
   const chat = {
@@ -180,8 +182,31 @@ const AssistantMessage: React.FC<{ msg: ChatMessage; isStreaming: boolean }> = (
         <button className="turn-footer-icon" title="Geliştirilmeli" aria-label="Geliştirilmeli">
           <ThumbsDown size={13} />
         </button>
+        {!isStreaming && (
+          <>
+            <button
+              className="turn-footer-icon"
+              title="Tur izi: model ve araç çağrıları, süreler, tokenlar, kararlar"
+              aria-label="Tur izi"
+              onClick={() => setInspector('trace')}
+            >
+              <Activity size={13} />
+            </button>
+            <button
+              className="turn-footer-icon"
+              title="Bağlam: bu turda modele gidenlerin dağılımı"
+              aria-label="Bağlam"
+              onClick={() => setInspector('context')}
+            >
+              <Layers size={13} />
+            </button>
+          </>
+        )}
         <span style={{ marginLeft: 2 }}>{formatRelativeTime(msg.createdAtUtc)}</span>
       </div>
+      {inspector && (
+        <TurnInspectorDialog messageId={msg.id} initialTab={inspector} onClose={() => setInspector(null)} />
+      )}
     </div>
   );
 };

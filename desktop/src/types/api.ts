@@ -3,6 +3,7 @@ import type { InlineCompletionSettingsFields } from './completion';
 import type { HookRunInfo } from './hooks';
 import type { WebFetchSettingsFields } from './webSearch';
 import type { UpdatesBridge } from './desktopUpdates';
+import type { ExportBridge, TraceSettingsFields } from './traces';
 
 export interface LlmModelInfo {
   id: string;
@@ -63,7 +64,7 @@ export interface Workspace {
   updatedAtUtc: string;
 }
 
-export interface AppSettings extends InlineCompletionSettingsFields, WebFetchSettingsFields {
+export interface AppSettings extends InlineCompletionSettingsFields, WebFetchSettingsFields, TraceSettingsFields {
   activeWorkspacePath: string;
   activeWorkspaceId?: string | null;
   defaultProviderId: string;
@@ -445,6 +446,8 @@ declare global {
       pty?: PtyBridge;
       /** Application updates (packaged builds); absent in a plain browser. */
       updates?: UpdatesBridge;
+      /** Saving a session export (save dialog in the main process); absent in a plain browser. */
+      exportFiles?: ExportBridge;
     };
   }
 }

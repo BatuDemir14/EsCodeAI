@@ -89,7 +89,7 @@ public sealed class AppSettings
 
     /// <summary>
     /// Off by default. When on, the full text of every model request (prompt, history, tool results) is stored with the
-    /// turn trace for debugging. It stays on this computer and is redacted in exports.
+    /// turn trace for debugging. It stays on this computer and is never part of a session export.
     /// </summary>
     public bool TraceStoreFullRequests { get; set; }
     public List<string> CommandDenylist { get; set; } = new()

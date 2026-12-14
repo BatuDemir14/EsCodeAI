@@ -364,9 +364,13 @@ app.whenReady().then(async () => {
   const health = await probeBackend();
   writeLaunchInfo({ authorized: health.authorized === true });
   createMainWindow();
-  // Packaged smoke test only (scripts/smoke-packaged.mjs --check-pty): one terminal session in the data folder.
+  // Packaged smoke test only (scripts/smoke-packaged.mjs --check-pty): one terminal session in the data folder, on
+  // its own manager (the window's sessions are closed when its page loads).
   if (process.env.ESCODE_LAUNCH_INFO_FILE && process.env.ESCODE_SMOKE_PTY === '1') {
-    runPtySelfTest(ptyManager, { cwd: app.getPath('userData') }).then((pty) => writeLaunchInfo({ pty }));
+    const manager = nodePty.pty ? createPtyManager({ pty: nodePty.pty }) : null;
+    runPtySelfTest(manager, { cwd: app.getPath('userData') }).then((pty) =>
+      writeLaunchInfo({ pty: manager ? pty : { ...pty, error: `${pty.error}: ${nodePty.error}` } })
+    );
   }
 
   updates = setUpUpdates({

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
 import type { ProviderViewDto } from '../../../types/api';
 import { useSettingsStore } from '../store';
+import { ModelPriceEditor } from './ModelPriceEditor';
 
 export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider: p }) => {
   const store = useSettingsStore.getState();
@@ -188,6 +189,8 @@ export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider
           }}
         />
       </div>
+
+      <ModelPriceEditor provider={p} />
     </div>
   );
 };

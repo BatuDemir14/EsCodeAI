@@ -8,6 +8,11 @@ export interface LlmModelInfo {
   supportsTools: boolean;
   supportsStreaming: boolean;
   supportsVision: boolean;
+  /** USD per million tokens; null / missing = price unknown. */
+  inputPricePerMTok?: number | null;
+  outputPricePerMTok?: number | null;
+  cachedInputPricePerMTok?: number | null;
+  cacheWriteInputPricePerMTok?: number | null;
 }
 
 export interface ProviderViewDto {
@@ -169,6 +174,12 @@ export interface ChatMessage {
   contextReferences: string[];
   promptTokens: number;
   completionTokens: number;
+  /** Part of `promptTokens` that was read from the provider's prompt cache. */
+  cacheReadTokens?: number;
+  /** Part of `promptTokens` that was written to the provider's prompt cache. */
+  cacheCreationTokens?: number;
+  /** Estimate from list prices; null / missing when the model has no known price. */
+  estimatedCostUsd?: number | null;
   durationSeconds?: number;
   createdAtUtc: string;
   createdDiffs?: PendingDiffChange[];
@@ -288,6 +299,7 @@ export interface AgentStreamEvent {
     | 'usage'
     | 'retrying'
     | 'notice'
+    | 'thinking_unsupported'
     | 'error'
     | 'done';
   text?: string;
@@ -297,6 +309,9 @@ export interface AgentStreamEvent {
   subAgent?: AgentJob;
   promptTokens?: number;
   completionTokens?: number;
+  cacheReadTokens?: number | null;
+  cacheCreationTokens?: number | null;
+  estimatedCostUsd?: number | null;
   messageId?: string;
   error?: AgentErrorInfo;
   retry?: AgentRetryInfo;
@@ -312,4 +327,19 @@ declare global {
       getApiToken?: () => Promise<string>;
     };
   }
+}
+
+/** One project rule file (AGENTS.md, CLAUDE.md, .cursorrules, .escode/rules/*.md) found in a workspace root. */
+export interface ProjectRuleFile {
+  rootLabel: string;
+  relativePath: string;
+  tokens: number;
+  truncated: boolean;
+  omitted: boolean;
+}
+
+export interface ProjectRulesInfo {
+  files: ProjectRuleFile[];
+  truncated: boolean;
+  maxTotalTokens: number;
 }

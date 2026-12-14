@@ -155,7 +155,10 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 "usage",
                 PromptTokens: state.TotalPromptTokens,
                 CompletionTokens: state.TotalCompletionTokens,
-                MessageId: assistantMsg.Id);
+                MessageId: assistantMsg.Id,
+                CacheReadTokens: state.TotalCacheReadTokens,
+                CacheCreationTokens: state.TotalCacheCreationTokens,
+                EstimatedCostUsd: state.EstimatedCostUsd);
             yield return new AgentStreamEvent("done", MessageId: assistantMsg.Id);
         }
         finally

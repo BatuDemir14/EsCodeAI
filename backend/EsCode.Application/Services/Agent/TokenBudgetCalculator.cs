@@ -1,4 +1,6 @@
+using EsCode.Application.Models;
 using EsCode.Domain.Entities;
+using EsCode.Domain.Enums;
 
 namespace EsCode.Application.Services.Agent;
 
@@ -29,6 +31,16 @@ public static class TokenBudgetCalculator
         }
 
         return (availableInput, maxOut);
+    }
+
+    /// <summary>
+    /// Thinking tokens are output the model produces on top of the visible answer, so a turn that asks for
+    /// thinking gives up that much input budget (never more than half of it).
+    /// </summary>
+    public static int ReserveForThinking(int availableInputTokens, ThinkingLevel level)
+    {
+        int reserve = ThinkingLevels.BudgetTokens(level);
+        return reserve <= 0 ? availableInputTokens : Math.Max(availableInputTokens / 2, availableInputTokens - reserve);
     }
 
     public static (int AvailableInputTokens, int MaxOutputTokens) Resolve(

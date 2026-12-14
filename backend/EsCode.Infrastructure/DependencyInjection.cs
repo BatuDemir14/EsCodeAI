@@ -1,6 +1,7 @@
 using EsCode.Application.Interfaces;
 using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
+using EsCode.Application.Services.Rules;
 using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
 using EsCode.Infrastructure.Llm;
@@ -79,6 +80,7 @@ public static class DependencyInjection
         services.AddSingleton<IProviderModelResolver, ProviderModelResolver>();
         services.AddSingleton<IToolCallParser, ToolCallParser>();
         services.AddSingleton<IConversationHistoryBuilder, ConversationHistoryBuilder>();
+        services.AddSingleton<IProjectRulesLoader, ProjectRulesLoader>();
         services.AddSingleton<IContextAssembler, ContextAssembler>();
         services.AddSingleton<IToolLoopRunner, ToolLoopRunner>();
         services.AddSingleton<IVerificationCoordinator, VerificationCoordinator>();

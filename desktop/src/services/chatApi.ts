@@ -17,6 +17,8 @@ export interface ChatTurnPayload {
   attachedFiles?: string[];
   planToExecute?: string | null;
   approvedPlanPath?: string | null;
+  /** 'off' | 'low' | 'medium' | 'high'; omitted = off. */
+  thinkingLevel?: string;
 }
 
 export const chatApi = {

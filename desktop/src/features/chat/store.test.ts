@@ -180,4 +180,65 @@ describe('chatStore', () => {
     expect(stream).not.toHaveBeenCalled();
     expect(useToastStore.getState().message).toContain('plans/');
   });
+
+  describe('thinking level', () => {
+    it('sends the selected level with the turn and remembers it', async () => {
+      const stream = vi.spyOn(apiClient, 'streamChatTurn').mockResolvedValue(undefined);
+
+      await useChatStore.getState().executeTurn('ilk', []);
+      useChatStore.getState().setThinkingLevel('high');
+      await useChatStore.getState().executeTurn('ikinci', []);
+
+      expect(stream.mock.calls[0][0]).toMatchObject({ thinkingLevel: 'off' });
+      expect(stream.mock.calls[1][0]).toMatchObject({ thinkingLevel: 'high' });
+      expect(JSON.parse(localStorage.getItem('escode.thinkingLevel.v1') ?? 'null')).toBe('high');
+    });
+
+    it('thinking_unsupported: the model is remembered and later turns stop sending the parameter', async () => {
+      const notice = 'Bu model thinking parametresini desteklemiyor.';
+      useSettingsStore.setState({ selectedProviderId: 'local', selectedModelId: 'gemma' });
+      useChatStore.setState({ thinkingLevel: 'medium' });
+      const stream = vi
+        .spyOn(apiClient, 'streamChatTurn')
+        .mockImplementationOnce(async (_payload, onEvent: OnEvent) => {
+          onEvent({ type: 'thinking_unsupported', text: notice });
+          onEvent({ type: 'thinking_unsupported', text: notice });
+        })
+        .mockResolvedValue(undefined);
+
+      await useChatStore.getState().executeTurn('bir', []);
+
+      expect(stream.mock.calls[0][0]).toMatchObject({ thinkingLevel: 'medium' });
+      expect(useChatStore.getState().thinkingUnsupportedModels).toEqual(['local::gemma']);
+      expect(useToastStore.getState().message).toBe(notice);
+
+      await useChatStore.getState().executeTurn('iki', []);
+      expect(stream.mock.calls[1][0]).toMatchObject({ thinkingLevel: 'off' });
+
+      // Another model still gets the selected level.
+      useSettingsStore.setState({ selectedModelId: 'qwen' });
+      await useChatStore.getState().executeTurn('üç', []);
+      expect(stream.mock.calls[2][0]).toMatchObject({ thinkingLevel: 'medium' });
+    });
+  });
+
+  it('usage of the turn is kept until the saved session is reloaded', async () => {
+    const saved = makeSession({ id: 'srv-1' });
+    let during: ReturnType<typeof useChatStore.getState> | undefined;
+    const getSession = vi.spyOn(apiClient, 'getChatSession').mockImplementation(async () => {
+      during = useChatStore.getState();
+      return saved;
+    });
+    vi.spyOn(apiClient, 'getChatSessions').mockResolvedValue([saved]);
+    vi.spyOn(apiClient, 'streamChatTurn').mockImplementation(async (_payload, onEvent: OnEvent) => {
+      onEvent({ type: 'session', text: 'srv-1' });
+      onEvent({ type: 'usage', promptTokens: 10, completionTokens: 5, cacheReadTokens: 4, estimatedCostUsd: 0.01 });
+    });
+
+    await useChatStore.getState().executeTurn('merhaba', []);
+
+    expect(getSession).toHaveBeenCalledOnce();
+    expect(during?.turnUsage).toMatchObject({ promptTokens: 10, cacheReadTokens: 4, estimatedCostUsd: 0.01 });
+    expect(useChatStore.getState().turnUsage).toBeNull();
+  });
 });

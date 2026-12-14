@@ -29,6 +29,9 @@ function setup(overrides: Partial<ChatComposerProps> = {}) {
         modes={[makeMode('agent', 'Agent'), makeMode('plan', 'Plan')]}
         selectedModeId="agent"
         onSelectMode={() => undefined}
+        thinkingLevel="off"
+        onSelectThinking={() => undefined}
+        thinkingUnsupported={false}
         onOpenModelStudio={() => undefined}
         isStreaming={false}
         onStop={onStop}

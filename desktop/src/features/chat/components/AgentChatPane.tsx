@@ -5,6 +5,7 @@ import { useEditorStore } from '../../editor/store';
 import { useSettingsStore } from '../../settings/store';
 import { mergePromptInsert } from '../composerText';
 import { useChatStore } from '../store';
+import { thinkingModelKey } from '../thinking';
 import { ChangesDockTray } from './ChangesDockTray';
 import { ChatComposer } from './ChatComposer';
 import { ChatHistoryDrawer } from './ChatHistoryDrawer';
@@ -21,6 +22,10 @@ export const AgentChatPane: React.FC = () => {
   const modes = useSettingsStore((s) => s.modes);
   const selectedProviderId = useSettingsStore((s) => s.selectedProviderId);
   const selectedModelId = useSettingsStore((s) => s.selectedModelId);
+  const thinkingLevel = useChatStore((s) => s.thinkingLevel);
+  const thinkingUnsupported = useChatStore((s) =>
+    s.thinkingUnsupportedModels.includes(thinkingModelKey(selectedProviderId, selectedModelId))
+  );
   const activeFilePath = useEditorStore((s) => s.activeFilePath);
   const skills = useAgentsStore((s) => s.skills);
 
@@ -66,6 +71,9 @@ export const AgentChatPane: React.FC = () => {
         modes={modes}
         selectedModeId={selectedModeId}
         onSelectMode={(modeId) => useChatStore.getState().setSelectedModeId(modeId)}
+        thinkingLevel={thinkingLevel}
+        onSelectThinking={(level) => useChatStore.getState().setThinkingLevel(level)}
+        thinkingUnsupported={thinkingUnsupported}
         onOpenModelStudio={() => useLayoutStore.getState().openSettings('models')}
         isStreaming={isStreaming}
         onStop={() => useChatStore.getState().stopStream()}

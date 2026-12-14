@@ -16,6 +16,15 @@ public sealed class ChatMessage
     public List<string> ContextReferences { get; set; } = new();
     public int PromptTokens { get; set; }
     public int CompletionTokens { get; set; }
+
+    /// <summary>Part of <see cref="PromptTokens"/> that the provider served from its prompt cache.</summary>
+    public int CacheReadTokens { get; set; }
+
+    /// <summary>Part of <see cref="PromptTokens"/> that the provider wrote to its prompt cache.</summary>
+    public int CacheCreationTokens { get; set; }
+
+    /// <summary>Estimated cost of the turn in USD; null when the model has no known price.</summary>
+    public decimal? EstimatedCostUsd { get; set; }
     public int DurationSeconds { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }

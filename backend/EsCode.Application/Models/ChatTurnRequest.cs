@@ -17,4 +17,6 @@ public sealed record ChatTurnRequest(
     List<string>? AttachedFiles = null,
     string? PlanToExecute = null,
     string? ApprovedPlanPath = null,
+    // "off" | "low" | "medium" | "high"; anything else (or null) means off.
+    string? ThinkingLevel = null,
     string? WorkspaceId = null);

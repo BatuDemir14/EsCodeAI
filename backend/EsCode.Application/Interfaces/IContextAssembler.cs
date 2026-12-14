@@ -1,3 +1,4 @@
+using EsCode.Application.Models;
 using EsCode.Application.Services.Agent;
 using EsCode.Domain.Entities;
 
@@ -12,8 +13,14 @@ public interface IContextAssembler
     /// </summary>
     Task<List<string>> BuildWorkspaceContextAsync(AgentTurnState state, CancellationToken ct = default);
 
-    /// <summary>Mode instructions + workspace header + enabled rules + skills invoked by slash command.</summary>
+    /// <summary>Mode instructions + workspace header + enabled rules + project rule files + skills invoked by slash command.</summary>
     Task<string> BuildSystemPromptAsync(ModeProfile mode, string workspace, string userPrompt, CancellationToken ct = default);
+
+    /// <summary>
+    /// The same prompt split into the part that never changes within a session (cacheable prefix, including
+    /// the project rule files) and the part that depends on the current user prompt.
+    /// </summary>
+    Task<SystemPromptParts> BuildSystemPromptPartsAsync(ModeProfile mode, string workspace, string userPrompt, CancellationToken ct = default);
 
     /// <summary>Plan-mode discovery block: workspace inventory and a few reference files.</summary>
     Task<string> BuildPlanningDiscoveryContextAsync(string workspace, string userPrompt, int maxTokens, CancellationToken ct = default);

@@ -1,5 +1,6 @@
 import type { TodoItem } from './todos';
 import type { InlineCompletionSettingsFields } from './completion';
+import type { WebFetchSettingsFields } from './webSearch';
 
 export interface LlmModelInfo {
   id: string;
@@ -60,7 +61,7 @@ export interface Workspace {
   updatedAtUtc: string;
 }
 
-export interface AppSettings extends InlineCompletionSettingsFields {
+export interface AppSettings extends InlineCompletionSettingsFields, WebFetchSettingsFields {
   activeWorkspacePath: string;
   activeWorkspaceId?: string | null;
   defaultProviderId: string;
@@ -319,11 +320,14 @@ export interface TerminalCommandResult {
 
 export interface PendingTerminalApproval {
   approvalId: string;
-  /** terminal: a command line; mcp: an MCP tool call (command = tool and arguments, workingDirectory = server). */
+  /**
+   * terminal: a command line; mcp: an MCP tool call (command = tool and arguments, workingDirectory = server);
+   * web: a web_fetch (command = the full URL with its query string, workingDirectory = the domain).
+   */
   command: string;
   workingDirectory: string;
   reason: string;
-  kind?: 'terminal' | 'mcp';
+  kind?: 'terminal' | 'mcp' | 'web';
 }
 
 export type AgentErrorKind =

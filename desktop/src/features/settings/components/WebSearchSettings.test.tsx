@@ -22,7 +22,7 @@ describe('WebSearchSettings', () => {
 
     await waitFor(() => expect(screen.getByLabelText('Web arama sağlayıcısı')).toHaveValue('none'));
     expect(screen.getByText('Kapalı', { selector: 'strong' })).toBeInTheDocument();
-    expect(screen.getByText(/Arama sorgusu seçilen sağlayıcıya gönderilir/)).toBeInTheDocument();
+    expect(screen.getByText(/sağlayıcıya her aramada onay sorulmadan gönderilir/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Web arama API anahtarı')).not.toBeInTheDocument();
   });
 

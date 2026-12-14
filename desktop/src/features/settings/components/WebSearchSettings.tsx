@@ -62,10 +62,10 @@ export const WebSearchSettings: React.FC = () => {
           <strong>Web Araması (web_search)</strong>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             Açıkken ajan güncel kütüphane sürümleri ve API&apos;ler için web&apos;de arama yapabilir. Arama sorgusu
-            seçilen sağlayıcıya gönderilir ve kod parçaları veya proje adları içerebilir. Sonuç sayfaları otomatik
-            açılmaz; ajan bir sayfayı okumak için <code>web_fetch</code> kullanır (yerel ve özel ağ adresleri
-            engellidir). Web içeriği güvenilmeyen veri olarak işaretlenir. Anahtar şifreli saklanır ve bir daha
-            gösterilmez.
+            seçilen sağlayıcıya her aramada onay sorulmadan gönderilir ve kod parçaları veya proje adları içerebilir;
+            sorgu iş akışında görünür. Sonuç sayfaları otomatik açılmaz; ajan bir sayfayı okumak için{' '}
+            <code>web_fetch</code> kullanır ve bunun için alan adı onayı ister (yerel ve özel ağ adresleri engellidir).
+            Web içeriği güvenilmeyen veri olarak işaretlenir. Anahtar şifreli saklanır ve bir daha gösterilmez.
           </div>
           <div style={{ fontSize: 12, marginTop: 6 }} aria-live="polite">
             Durum: <strong>{settings?.enabled ? `Açık · ${PROVIDER_LABELS[settings.provider]}` : 'Kapalı'}</strong>

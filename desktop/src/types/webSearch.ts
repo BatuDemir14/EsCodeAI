@@ -18,3 +18,9 @@ export interface SaveWebSearchSettingsRequest {
   provider: WebSearchProviderId;
   apiKey: string | null;
 }
+
+/** `web_fetch` domain approvals stored in the app settings. */
+export interface WebFetchSettingsFields {
+  /** Registrable domains (e.g. `example.co.uk`) the agent may read without asking ("always"). */
+  webFetchAllowedDomains?: string[];
+}

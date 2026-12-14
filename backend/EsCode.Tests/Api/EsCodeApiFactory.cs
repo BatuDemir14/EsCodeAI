@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
+using EsCode.Infrastructure.Checkpoints;
 using EsCode.Infrastructure.Persistence;
 using EsCode.Infrastructure.Security;
 using Microsoft.AspNetCore.Hosting;
@@ -22,6 +23,10 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
 
     private readonly string _keyDirectory =
         Path.Combine(Path.GetTempPath(), $"escode-api-test-keys-{Guid.NewGuid():N}");
+
+    /// <summary>Checkpoint snapshots of this host; never the user's application data.</summary>
+    public string CheckpointDirectory { get; } =
+        Path.Combine(Path.GetTempPath(), $"escode-api-test-checkpoints-{Guid.NewGuid():N}");
 
     /// <summary>Application data directory of this host (code indexes live below it). Never the user's real one.</summary>
     public string DataDirectory { get; } =
@@ -53,6 +58,8 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
             services.AddSingleton(_ => SqliteConnectionFactory.CreateInitialized(_databasePath));
             services.RemoveAll<ISecretProtector>();
             services.AddSingleton<ISecretProtector>(_ => LocalSecretProtector.CreateDefault(_keyDirectory));
+            services.RemoveAll<CheckpointStoreOptions>();
+            services.AddSingleton(new CheckpointStoreOptions { RootDirectory = CheckpointDirectory });
             services.RemoveAll<ApiSessionToken>();
             services.AddSingleton(new ApiSessionToken(TestToken));
         });
@@ -76,5 +83,6 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+        Checkpoints.CheckpointTestSupport.DeleteDirectory(CheckpointDirectory);
     }
 }

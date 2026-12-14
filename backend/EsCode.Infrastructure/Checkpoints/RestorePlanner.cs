@@ -95,8 +95,8 @@ public static class RestorePlanner
             if (IsLink(current) || File.Exists(current))
             {
                 // A file or link sits where a folder is needed; fine only if the restore removes it first.
-                if (deleteSet.Contains(prefix)) break;
-                return CheckpointSkippedFile.Blocked;
+                // Once it is gone the path below it is free, whatever a link shows there now.
+                return deleteSet.Contains(prefix) ? null : CheckpointSkippedFile.Blocked;
             }
             if (!Directory.Exists(current)) break;
         }

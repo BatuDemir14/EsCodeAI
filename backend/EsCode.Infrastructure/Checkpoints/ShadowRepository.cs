@@ -76,12 +76,20 @@ public sealed partial class ShadowRepository
         var keep = new List<string>();
         var drop = new List<string>();
         int fileCount = 0;
+        var beyondLink = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach (var path in listed.Distinct(StringComparer.Ordinal))
         {
             // A trailing slash is a nested repository: never snapshotted.
             if (path.EndsWith('/')) continue;
 
             if (ignoredTracked.Contains(path) || !CheckpointPathRules.IsSafeRelativePath(path) || CheckpointPathRules.IsProtected(path))
+            {
+                drop.Add(path);
+                continue;
+            }
+
+            // Below a folder that is now a symbolic link: the file itself is gone, whatever the link shows there.
+            if (IsBeyondLink(path, beyondLink))
             {
                 drop.Add(path);
                 continue;
@@ -124,6 +132,20 @@ public sealed partial class ShadowRepository
         var commit = (await _git.RunAsync(ObjectsTarget, ["commit-tree", tree, "-m", "EsCode checkpoint"], null, ct)).EnsureSuccess().Text;
         if (!IsObjectName(commit)) throw new ShadowGitException("git commit-tree returned no commit.");
         return new ShadowSnapshot(commit, fileCount);
+    }
+
+    /// <summary>True when a parent folder of the path is a symbolic link; answers are cached per folder.</summary>
+    private bool IsBeyondLink(string path, Dictionary<string, bool> cache)
+    {
+        int slash = path.LastIndexOf('/');
+        if (slash < 0) return false;
+        var directory = path[..slash];
+        if (cache.TryGetValue(directory, out var known)) return known;
+
+        bool result = IsBeyondLink(directory, cache)
+            || RestorePlanner.IsLink(Path.Combine(RootPath, directory.Replace('/', Path.DirectorySeparatorChar)));
+        cache[directory] = result;
+        return result;
     }
 
     /// <summary>What turns the tree of <paramref name="fromCommit"/> into the tree of <paramref name="toCommit"/>.</summary>

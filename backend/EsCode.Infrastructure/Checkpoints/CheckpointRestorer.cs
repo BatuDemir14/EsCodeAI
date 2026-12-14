@@ -9,7 +9,7 @@ namespace EsCode.Infrastructure.Checkpoints;
 /// <summary>Previews and performs a restore to a checkpoint, across every root of its workspace.</summary>
 public sealed class CheckpointRestorer
 {
-    public const string BusyMessage = "Bu sohbette veya klasörlerinde bir ajan turu çalışıyor; bitince tekrar deneyin.";
+    public const string BusyMessage = "Bu sohbette veya klasörlerinde bir ajan turu ya da başka bir geri yükleme çalışıyor; bitince tekrar deneyin.";
     public const string NotFoundMessage = "Geri dönüş noktası bulunamadı ya da bu sohbete/çalışma alanına ait değil.";
     public const string DataMissingMessage = "Bu geri dönüş noktasının verisi artık yok.";
 
@@ -22,7 +22,7 @@ public sealed class CheckpointRestorer
     private readonly IPendingDiffCanceller _diffCanceller;
     private readonly ISessionTurnTracker _turnTracker;
     private readonly IAuditRepository _auditRepository;
-    private int _restoreRunning;
+    private readonly CheckpointCleaner _cleaner;
 
     public CheckpointRestorer(
         CheckpointStoreOptions options,
@@ -33,8 +33,10 @@ public sealed class CheckpointRestorer
         IWorkspaceRepository workspaceRepository,
         IPendingDiffCanceller diffCanceller,
         ISessionTurnTracker turnTracker,
-        IAuditRepository auditRepository)
+        IAuditRepository auditRepository,
+        CheckpointCleaner cleaner)
     {
+        _cleaner = cleaner;
         _options = options;
         _git = git;
         _repositories = repositories;
@@ -81,7 +83,10 @@ public sealed class CheckpointRestorer
         var (target, status, message) = await ResolveAsync(sessionId, checkpointId, ct);
         if (target is null) return new CheckpointRestoreResult(status, message);
 
-        if (_turnTracker.IsRunning(sessionId, target.Checkpoint.Roots.Select(r => r.RootPath)) || Interlocked.CompareExchange(ref _restoreRunning, 1, 0) != 0)
+        // One atomic step: refused if a turn or another restore owns the session or any of the folders,
+        // otherwise registered so that no turn can start on them until the restore is over.
+        using var claim = _turnTracker.TryBeginRestore(sessionId, target.Roots.Select(r => r.Repository.RootPath));
+        if (claim is null)
         {
             return new CheckpointRestoreResult(CheckpointOutcome.Busy, BusyMessage);
         }
@@ -149,47 +154,6 @@ public sealed class CheckpointRestorer
         finally
         {
             DeleteDirectory(staging);
-            Interlocked.Exchange(ref _restoreRunning, 0);
-        }
-    }
-
-    /// <summary>Deletes checkpoint records and the refs that keep their snapshots alive.</summary>
-    public async Task RemoveAsync(IReadOnlyCollection<Checkpoint> checkpoints, bool collectGarbage, CancellationToken ct)
-    {
-        if (checkpoints.Count == 0) return;
-        _store.Delete(checkpoints.Select(c => c.Id));
-
-        var touched = new Dictionary<string, ShadowRepository>(StringComparer.Ordinal);
-        foreach (var checkpoint in checkpoints)
-        {
-            foreach (var root in checkpoint.Roots)
-            {
-                if (_repositories.TryOpen(root.RootPath, out _) is not { } repository) continue;
-                try
-                {
-                    using var held = await _repositories.LockAsync([repository], ct);
-                    await repository.DeleteRefAsync(checkpoint.Id, ct);
-                    touched[repository.Key] = repository;
-                }
-                catch (ShadowGitException)
-                {
-                    // The record is gone; a leftover ref only costs disk space until the next collection.
-                }
-            }
-        }
-
-        if (!collectGarbage) return;
-        foreach (var repository in touched.Values)
-        {
-            try
-            {
-                using var held = await _repositories.LockAsync([repository], ct);
-                await repository.CollectGarbageAsync(ct);
-            }
-            catch (ShadowGitException)
-            {
-                // Retried on the next prune.
-            }
         }
     }
 
@@ -340,7 +304,7 @@ public sealed class CheckpointRestorer
         var orphaned = _store.ListForSession(target.Session.Id)
             .Where(c => c.Kind == Checkpoint.TurnKind && c.CreatedAtUtc >= target.Checkpoint.CreatedAtUtc)
             .ToList();
-        await RemoveAsync(orphaned, collectGarbage: false, CancellationToken.None);
+        await _cleaner.RemoveAsync(orphaned, collectGarbage: false, locksHeld: true, CancellationToken.None);
         return rewind;
     }
 

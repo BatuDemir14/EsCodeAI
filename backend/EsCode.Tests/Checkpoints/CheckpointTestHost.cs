@@ -27,8 +27,10 @@ public sealed class CheckpointTestHost : IDisposable
     public CheckpointTestHost(
         string gitExecutable = "git",
         long maxFileBytes = CheckpointStoreOptions.DefaultMaxFileBytes,
-        Action<string>? beforeApplyFile = null)
+        Action<string>? beforeApplyFile = null,
+        Func<ILlmClient, ILlmClient>? wrapLlm = null)
     {
+        ILlmClient llm = wrapLlm?.Invoke(Llm) ?? Llm;
         // Resolved so that paths compare equal to what Git and the store report (macOS: /var -> /private/var).
         var tempRoot = EsCode.Application.Services.Rules.WorkspacePathGuard.ResolveRealPath(Path.GetTempPath()) ?? Path.GetTempPath();
         TempDir = Path.Combine(tempRoot, "EsCodeCheckpoint_" + Guid.NewGuid().ToString("N")[..10]);
@@ -45,8 +47,8 @@ public sealed class CheckpointTestHost : IDisposable
             MaxFileBytes = maxFileBytes,
             BeforeApplyFile = beforeApplyFile
         });
-        services.AddSingleton<ILlmClient>(Llm);
-        services.AddSingleton<ILlmClientFactory>(new SingleClientFactory(Llm));
+        services.AddSingleton(llm);
+        services.AddSingleton<ILlmClientFactory>(new SingleClientFactory(llm));
         _provider = services.BuildServiceProvider();
     }
 
@@ -110,6 +112,18 @@ public sealed class CheckpointTestHost : IDisposable
         await Get<IChatRepository>().AppendMessageAsync(message);
         await Task.Delay(2);
         return message;
+    }
+
+    /// <summary>Runs a whole chat turn through the real orchestrator against a folder.</summary>
+    public async Task<List<AgentStreamEvent>> RunTurnAsync(string sessionId, string prompt, string? root = null)
+    {
+        var events = new List<AgentStreamEvent>();
+        await foreach (var evt in Get<IAgentOrchestrator>().RunChatTurnAsync(new ChatTurnRequest(
+            sessionId, prompt, "agent", "local-lmstudio", "mock-model", root ?? Workspace)))
+        {
+            events.Add(evt);
+        }
+        return events;
     }
 
     public string ShadowGitDir(string? root = null) =>

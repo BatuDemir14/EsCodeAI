@@ -14,6 +14,7 @@ public sealed class CheckpointService : ICheckpointService
     private readonly ShadowRepositoryFactory _repositories;
     private readonly CheckpointRepository _store;
     private readonly CheckpointRestorer _restorer;
+    private readonly CheckpointCleaner _cleaner;
     private readonly IChatRepository _chatRepository;
     private readonly IAuditRepository _auditRepository;
     private readonly object _sync = new();
@@ -27,8 +28,10 @@ public sealed class CheckpointService : ICheckpointService
         CheckpointRepository store,
         CheckpointRestorer restorer,
         IChatRepository chatRepository,
-        IAuditRepository auditRepository)
+        IAuditRepository auditRepository,
+        CheckpointCleaner cleaner)
     {
+        _cleaner = cleaner;
         _options = options;
         _git = git;
         _repositories = repositories;
@@ -133,12 +136,12 @@ public sealed class CheckpointService : ICheckpointService
         _restorer.RestoreAsync(sessionId, checkpointId, restoreChat, ct);
 
     public Task DeleteForSessionAsync(string sessionId, CancellationToken ct = default) =>
-        _restorer.RemoveAsync(_store.ListForSession(sessionId), collectGarbage: true, ct);
+        _cleaner.RemoveAsync(_store.ListForSession(sessionId), collectGarbage: true, locksHeld: false, ct);
 
     public async Task<int> PruneAsync(DateTime olderThanUtc, CancellationToken ct = default)
     {
         var expired = _store.ListOlderThan(olderThanUtc);
-        await _restorer.RemoveAsync(expired, collectGarbage: true, ct);
+        await _cleaner.RemoveAsync(expired, collectGarbage: true, locksHeld: false, ct);
         return expired.Count;
     }
 

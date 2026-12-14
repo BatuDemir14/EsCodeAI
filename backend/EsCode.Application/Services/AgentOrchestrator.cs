@@ -16,6 +16,9 @@ namespace EsCode.Application.Services;
 /// </summary>
 public sealed class AgentOrchestrator : IAgentOrchestrator
 {
+    public const string RestoreInProgressMessage =
+        "Bu çalışma alanında bir geri yükleme sürüyor; bittiğinde mesajı tekrar gönderin.";
+
     private readonly TurnInitializer _turnInitializer;
     private readonly MultitaskCoordinator _multitaskCoordinator;
     private readonly LlmTurnStreamer _llmTurnStreamer;
@@ -65,8 +68,17 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
         var state = await _turnInitializer.CreateStateAsync(request, ct);
-        // A restore to a checkpoint is refused for this session and its folders until the turn ends.
-        using var runningTurn = _turnTracker.Begin(state.Session.Id, state.OpenWorkspace.Roots.Select(r => r.Path));
+        // Registered until the turn ends: a checkpoint restore is refused on this session and its folders
+        // meanwhile, and the turn itself does not start while a restore is rewriting them.
+        using var runningTurn = _turnTracker.TryBeginTurn(state.Session.Id, state.OpenWorkspace.Roots.Select(r => r.Path));
+        if (runningTurn is null)
+        {
+            yield return new AgentStreamEvent(
+                "error",
+                Text: RestoreInProgressMessage,
+                Error: new AgentErrorInfo(nameof(LlmErrorKind.Unknown), RestoreInProgressMessage, string.Empty));
+            yield break;
+        }
         yield return new AgentStreamEvent("session", Text: state.Session.Id);
 
         await _turnInitializer.PrepareContextAndJobAsync(state, ct);

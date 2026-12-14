@@ -102,6 +102,7 @@ public static class DependencyInjection
         services.AddSingleton<ShadowGitRunner>();
         services.AddSingleton<ShadowRepositoryFactory>();
         services.AddSingleton<CheckpointRepository>();
+        services.AddSingleton<CheckpointCleaner>();
         services.AddSingleton<CheckpointRestorer>();
         services.AddSingleton<IPendingDiffCanceller, PendingDiffCanceller>();
         services.AddSingleton<ISessionTurnTracker, SessionTurnTracker>();

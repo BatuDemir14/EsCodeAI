@@ -73,8 +73,22 @@ public sealed class BackgroundJobTestHost : IDisposable
     public async Task<AgentJob> RunToEndAsync(string prompt, Workspace workspace)
     {
         var job = await StartAsync(prompt, workspace);
-        await Jobs.WaitForJobAsync(job.Id).WaitAsync(TimeSpan.FromMinutes(2));
+        await WaitOrExplainAsync(job, TimeSpan.FromMinutes(2));
         return job;
+    }
+
+    /// <summary>Waits for the job; on timeout fails with its status, pending question and last log lines.</summary>
+    public async Task WaitOrExplainAsync(AgentJob job, TimeSpan timeout)
+    {
+        try
+        {
+            await Jobs.WaitForJobAsync(job.Id).WaitAsync(timeout);
+        }
+        catch (TimeoutException)
+        {
+            var pending = job.PendingApproval is { } p ? $"; waiting on {p.Kind} '{p.Command}' ({p.Reason})" : string.Empty;
+            Assert.Fail($"Job did not end within {timeout}: status {job.Status}{pending}.\n" + string.Join("\n", job.Logs.TakeLast(15)));
+        }
     }
 
     public static string Git(string folder, params string[] arguments) => GitTestRepos.Git(folder, arguments);

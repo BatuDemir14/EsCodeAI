@@ -32,6 +32,11 @@ public sealed class WorktreeGitRunner
     /// <summary>Empty folder used as <c>core.hooksPath</c>; created on first use.</summary>
     public string EmptyHooksDirectory => Path.Combine(_paths.DataRoot, "git-support", "empty-hooks");
 
+    /// <summary>Folder for commit message files (<see cref="CommitMessageFile"/>).</summary>
+    public string MessagesDirectory => Path.Combine(_paths.DataRoot, "git-support", "messages");
+
+    public CommitMessageFile Message(string message) => new(MessagesDirectory, message);
+
     /// <summary>Empty file used as <c>core.attributesFile</c> (no global attributes can assign drivers to our commands).</summary>
     public string EmptyFile => Path.Combine(_paths.DataRoot, "git-support", "empty");
 
@@ -75,7 +80,7 @@ public sealed class WorktreeGitRunner
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
-            StandardErrorEncoding = Encoding.UTF8
+            StandardErrorEncoding = new UTF8Encoding(false)
         };
         foreach (var key in psi.Environment.Keys
                      .Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase) && !KeptGitVariables.Contains(k))
@@ -97,6 +102,8 @@ public sealed class WorktreeGitRunner
             "core.fsmonitor=false",
             "diff.external=",
             "core.quotePath=false",
+            "i18n.commitEncoding=UTF-8",
+            "i18n.logOutputEncoding=UTF-8",
             "commit.gpgsign=false",
             "tag.gpgsign=false",
             "gc.auto=0",

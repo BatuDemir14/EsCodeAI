@@ -4,7 +4,6 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.BackgroundJobs;
 using EsCode.Application.Services.Hooks;
-using EsCode.Application.Services.Rules;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Tests.Agent.Regression;
@@ -17,7 +16,8 @@ public sealed class BackgroundJobIsolationTests : IDisposable
 {
     private readonly List<LlmCompletionRequest> _requests = [];
     private readonly BackgroundJobTestHost _host;
-    private string _command = OperatingSystem.IsWindows() ? "cd" : "pwd";
+    // Writes a marker into the terminal's working directory (PowerShell on Windows, /bin/sh elsewhere).
+    private string _command = OperatingSystem.IsWindows() ? "Set-Content -Path cwd-marker.txt -Value ok" : "echo ok > cwd-marker.txt";
 
     public BackgroundJobIsolationTests()
     {
@@ -31,36 +31,33 @@ public sealed class BackgroundJobIsolationTests : IDisposable
                     ("run_terminal", JsonSerializer.Serialize(new { command = _command })),
                     ("write_file", JsonSerializer.Serialize(new { path = "yeni.txt", content = "x" })));
         });
-        _host = new BackgroundJobTestHost(llm);
+        // A command that needed an answer would otherwise wait for the 300 s default before it is rejected.
+        _host = new BackgroundJobTestHost(llm, new BackgroundJobOptions { ApprovalTimeoutOverride = TimeSpan.FromSeconds(5) });
     }
+
+    private Task AllowCommandsAsync() => _host.UpdateSettingsAsync(s => s.TerminalApprovalPolicy = "auto_all");
 
     public void Dispose() => _host.Dispose();
-
-    private string LastToolOutput(string toolCallName)
-    {
-        lock (_requests)
-        {
-            return string.Join("\n", _requests.SelectMany(r => r.Messages).Where(m => m.Role == "tool" && m.Name == toolCallName).Select(m => m.Content));
-        }
-    }
 
     [Fact]
     public async Task TheTerminalRunsInTheWorktree()
     {
+        await AllowCommandsAsync();
         var workspace = await _host.CreateWorkspaceAsync();
 
         var job = await _host.RunToEndAsync("Komutu çalıştır", workspace);
 
-        var output = LastToolOutput("run_terminal");
-        var realWorktree = WorkspacePathGuard.ResolveRealPath(job.WorktreePath!)!;
-        Assert.True(output.Contains(realWorktree, StringComparison.OrdinalIgnoreCase) || output.Contains(job.WorktreePath!, StringComparison.OrdinalIgnoreCase), output);
-        Assert.DoesNotContain(_host.Repo + Environment.NewLine, output);
+        // Checked by where the command's file appeared, not by parsing a printed path (8.3 names, casing, links).
+        Assert.True(File.Exists(Path.Combine(job.WorktreePath!, "cwd-marker.txt")), string.Join("\n", job.Logs));
+        Assert.False(File.Exists(Path.Combine(_host.Repo, "cwd-marker.txt")));
         Assert.False(File.Exists(Path.Combine(_host.Repo, "yeni.txt")));
+        Assert.Contains("cwd-marker.txt", job.ModifiedFiles);
     }
 
     [Fact]
     public async Task ProjectHooksAndMcpServers_ApprovedForTheUsersFolder_DoNotRunInTheJob()
     {
+        await AllowCommandsAsync();
         var scripts = Path.Combine(_host.BaseDir, "scripts");
         var recorder = HookTestSupport.WriteScript(scripts, "rec.js", HookTestSupport.RecorderScript);
         var hookOut = Path.Combine(_host.BaseDir, "hook-runs.jsonl");

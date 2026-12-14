@@ -61,9 +61,10 @@ public sealed class GitJobMerger
         // The tree Git will produce, computed without touching anything; the result is checked against it.
         var expectedTree = await _git.RunAsync(cwd, ["merge-tree", "--write-tree", "--no-messages", head, commit], ct);
 
+        using var messageFile = _git.Message(message);
         var merge = squash
             ? await _git.RunAsync(cwd, ["merge", "--squash", "--no-verify", commit], ct)
-            : await _git.RunAsync(cwd, ["merge", "--no-ff", "--no-verify", "--no-edit", "-m", message, commit], ct);
+            : await _git.RunAsync(cwd, ["merge", "--no-ff", "--no-verify", "--no-edit", "-F", messageFile.Path, commit], ct);
         if (!merge.Succeeded) return await AbortAsync(cwd, squash, merge, ct);
 
         if (squash)
@@ -80,7 +81,7 @@ public sealed class GitJobMerger
                 await RestoreAsync(cwd, head);
                 return JobMergeResult.Refused("Birleştirme sonucu incelenen commit ile uyuşmadı; geri alındı.");
             }
-            var committed = await _git.RunAsync(cwd, ["commit", "--no-verify", "-q", "-m", message], ct);
+            var committed = await _git.RunAsync(cwd, ["commit", "--no-verify", "-q", "-F", messageFile.Path], ct);
             if (!committed.Succeeded)
             {
                 await RestoreAsync(cwd, head);

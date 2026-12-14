@@ -158,7 +158,8 @@ public sealed class GitWorktreeService : IWorktreeService
         if (staged.ExitCode == 1)
         {
             var identity = await IdentityArgumentsAsync(cwd, env, ct);
-            var commit = await _git.RunAsync(cwd, ["commit", "--no-verify", "-q", "-m", message], null, env, [.. neutralize, .. identity], ct);
+            using var messageFile = _git.Message(message);
+            var commit = await _git.RunAsync(cwd, ["commit", "--no-verify", "-q", "-F", messageFile.Path], null, env, [.. neutralize, .. identity], ct);
             if (!commit.Succeeded) throw new InvalidOperationException("Değişiklikler commit edilemedi: " + commit.StandardError.Trim());
         }
 

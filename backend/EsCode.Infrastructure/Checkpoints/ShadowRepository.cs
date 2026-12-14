@@ -68,9 +68,9 @@ public sealed partial class ShadowRepository
     {
         await EnsureInitializedAsync(ct);
 
-        var listed = (await _git.RunAsync(WorkTreeTarget, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], null, ct))
+        var listed = (await _git.RunAsync(WorkTreeTarget, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], null, _options.SnapshotGitTimeout, ct))
             .EnsureSuccess().Entries;
-        var ignoredTracked = (await _git.RunAsync(WorkTreeTarget, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"], null, ct))
+        var ignoredTracked = (await _git.RunAsync(WorkTreeTarget, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"], null, _options.SnapshotGitTimeout, ct))
             .EnsureSuccess().Entries.ToHashSet(StringComparer.Ordinal);
 
         var keep = new List<string>();
@@ -119,12 +119,12 @@ public sealed partial class ShadowRepository
 
         if (keep.Count > 0)
         {
-            (await _git.RunAsync(WorkTreeTarget, ["update-index", "-z", "--add", "--remove", "--replace", "--stdin"], NulList(keep), ct))
+            (await _git.RunAsync(WorkTreeTarget, ["update-index", "-z", "--add", "--remove", "--replace", "--stdin"], NulList(keep), _options.SnapshotGitTimeout, ct))
                 .EnsureSuccess();
         }
         if (drop.Count > 0)
         {
-            (await _git.RunAsync(WorkTreeTarget, ["update-index", "-z", "--force-remove", "--stdin"], NulList(drop), ct))
+            (await _git.RunAsync(WorkTreeTarget, ["update-index", "-z", "--force-remove", "--stdin"], NulList(drop), _options.SnapshotGitTimeout, ct))
                 .EnsureSuccess();
         }
 

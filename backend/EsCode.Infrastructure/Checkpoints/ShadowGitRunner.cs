@@ -60,11 +60,20 @@ public sealed class ShadowGitRunner
         return reason;
     }
 
-    public async Task<ShadowGitResult> RunAsync(
+    public Task<ShadowGitResult> RunAsync(
         ShadowGitTarget target,
         IReadOnlyList<string> arguments,
         byte[]? standardInput = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RunAsync(target, arguments, standardInput, null, ct);
+
+    /// <summary>Same as the other overload, with a time limit other than <see cref="CheckpointStoreOptions.GitTimeout"/>.</summary>
+    public async Task<ShadowGitResult> RunAsync(
+        ShadowGitTarget target,
+        IReadOnlyList<string> arguments,
+        byte[]? standardInput,
+        TimeSpan? timeoutOverride,
+        CancellationToken ct)
     {
         EnsureSupportFiles();
 
@@ -97,7 +106,8 @@ public sealed class ShadowGitRunner
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(_options.GitTimeout);
+        var limit = timeoutOverride ?? _options.GitTimeout;
+        timeout.CancelAfter(limit);
         try
         {
             using var stdout = new MemoryStream();
@@ -113,7 +123,7 @@ public sealed class ShadowGitRunner
         {
             Kill(process);
             ct.ThrowIfCancellationRequested();
-            throw new ShadowGitException($"git {command} timed out after {_options.GitTimeout.TotalSeconds:0}s.");
+            throw new ShadowGitException($"git {command} timed out after {limit.TotalSeconds:0}s.");
         }
         catch (IOException ex)
         {
@@ -178,6 +188,10 @@ public sealed class ShadowGitRunner
             "core.precomposeUnicode=false",
             "core.quotePath=false",
             "core.longpaths=true",
+            // Git for Windows normally enables its file-system cache in the system config, which is ignored here;
+            // without it, listing and hashing thousands of files is many times slower. Other platforms ignore the key.
+            "core.fscache=true",
+            "core.preloadIndex=true",
             $"core.attributesFile={_emptyFile}",
             $"core.excludesFile={_emptyFile}",
             "commit.gpgsign=false",

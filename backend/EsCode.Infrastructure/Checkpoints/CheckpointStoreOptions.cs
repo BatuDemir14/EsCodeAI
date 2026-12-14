@@ -23,6 +23,12 @@ public sealed class CheckpointStoreOptions
     /// <summary>Upper bound for a single Git invocation; a snapshot that exceeds it is abandoned.</summary>
     public TimeSpan GitTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// Limit for the commands that list and hash the whole work tree while a snapshot is taken. The first snapshot of a
+    /// large folder hashes every file and can take far longer than other commands, notably on Windows.
+    /// </summary>
+    public TimeSpan SnapshotGitTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
     /// <summary>Checkpoints older than this are pruned.</summary>
     public TimeSpan Retention { get; init; } = TimeSpan.FromDays(30);
 

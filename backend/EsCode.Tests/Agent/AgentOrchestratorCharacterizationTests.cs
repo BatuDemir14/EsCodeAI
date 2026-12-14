@@ -32,7 +32,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
         var actual = await RunAsync("single", llm, "Create settings.json", "agent");
 
         AssertSequence(
-            "session subagent:Running tool_start:write_file tool_result:write_file:ok diff_created " +
+            "session subagent:Running checkpoint tool_start:write_file tool_result:write_file:ok diff_created " +
             "delta tool_start:verify_changes tool_result:verify_changes:ok delta subagent:Completed usage done " +
             "| msgs=user,assistant | job=Completed | llmCalls=2",
             actual);
@@ -53,7 +53,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
             seed: ws => File.WriteAllText(Path.Combine(ws, "notes.txt"), "first note"));
 
         AssertSequence(
-            "session subagent:Running tool_start:list_directory tool_start:read_file " +
+            "session subagent:Running checkpoint tool_start:list_directory tool_start:read_file " +
             "tool_result:list_directory:ok tool_result:read_file:ok " +
             "tool_start:write_file tool_result:write_file:ok diff_created " +
             "delta tool_start:verify_changes tool_result:verify_changes:ok delta delta subagent:Completed usage done " +
@@ -70,7 +70,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
         var actual = await RunAsync("plan", llm, "Design a todo app", "plan");
 
         AssertSequence(
-            "session subagent:Running delta tool_start:save_plan tool_result:save_plan:ok delta subagent:Completed usage done " +
+            "session subagent:Running checkpoint delta tool_start:save_plan tool_result:save_plan:ok delta subagent:Completed usage done " +
             "| msgs=user,assistant | job=Completed | llmCalls=1",
             actual);
     }
@@ -87,7 +87,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
 
         // Issue #1: the raw <tool_call> block is no longer streamed, so the first call produces no delta.
         AssertSequence(
-            "session subagent:Running tool_start:read_file tool_result:read_file:ok delta subagent:Completed usage done " +
+            "session subagent:Running checkpoint tool_start:read_file tool_result:read_file:ok delta subagent:Completed usage done " +
             "| msgs=user,assistant | job=Completed | llmCalls=2",
             actual);
     }
@@ -103,7 +103,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
             seed: ws => File.WriteAllText(Path.Combine(ws, "notes.txt"), "first note"));
 
         AssertSequence(
-            "session subagent:Running tool_start:read_file tool_result:read_file:ok subagent:Failed error " +
+            "session subagent:Running checkpoint tool_start:read_file tool_result:read_file:ok subagent:Failed error " +
             "| msgs=user,assistant | job=Failed | llmCalls=2",
             actual);
     }
@@ -117,7 +117,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
         var actual = await RunAsync("streamerr0", llm, "Hello", "ask");
 
         AssertSequence(
-            "session subagent:Running subagent:Failed error | msgs= | job=Failed | llmCalls=1",
+            "session subagent:Running checkpoint subagent:Failed error | msgs= | job=Failed | llmCalls=1",
             actual);
     }
 
@@ -132,7 +132,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
             seed: ws => File.WriteAllText(Path.Combine(ws, "notes.txt"), "first note"));
 
         AssertSequence(
-            "session subagent:Running tool_start:read_file tool_result:read_file:ok subagent:Cancelled " +
+            "session subagent:Running checkpoint tool_start:read_file tool_result:read_file:ok subagent:Cancelled " +
             "| msgs=user,assistant | job=Cancelled | llmCalls=2",
             actual);
     }
@@ -149,7 +149,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
         var actual = await RunAsync("verifyfix", llm, "Create settings.json", "agent");
 
         AssertSequence(
-            "session subagent:Running tool_start:write_file tool_result:write_file:ok diff_created " +
+            "session subagent:Running checkpoint tool_start:write_file tool_result:write_file:ok diff_created " +
             "delta tool_start:verify_changes tool_result:verify_changes:fail " +
             "tool_start:write_file tool_result:write_file:ok diff_created " +
             "delta tool_start:verify_changes tool_result:verify_changes:ok delta subagent:Completed usage done " +
@@ -168,7 +168,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
         var actual = await RunAsync("codefence", llm, "Create data.json", "agent");
 
         AssertSequence(
-            "session subagent:Running delta tool_start:write_file tool_result:write_file:ok diff_created " +
+            "session subagent:Running checkpoint delta tool_start:write_file tool_result:write_file:ok diff_created " +
             "delta tool_start:verify_changes tool_result:verify_changes:ok delta delta subagent:Completed usage done " +
             "| msgs=user,assistant | job=Completed | llmCalls=4",
             actual);
@@ -183,7 +183,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
         var actual = await RunAsync("ask", llm, "What is EsCode?", "ask");
 
         AssertSequence(
-            "session subagent:Running delta subagent:Completed usage done | msgs=user,assistant | job=Completed | llmCalls=1",
+            "session subagent:Running checkpoint delta subagent:Completed usage done | msgs=user,assistant | job=Completed | llmCalls=1",
             actual);
     }
 
@@ -207,7 +207,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
             approvedPlanPath: "plans/plan-demo.md");
 
         AssertSequence(
-            "session subagent:Running tool_start:write_file tool_result:write_file:fail " +
+            "session subagent:Running checkpoint tool_start:write_file tool_result:write_file:fail " +
             "tool_start:write_file tool_result:write_file:ok diff_created delta " +
             "tool_start:write_file tool_result:write_file:ok diff_created delta " +
             "tool_start:verify_changes tool_result:verify_changes:ok delta " +
@@ -229,7 +229,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
             seed: ws => File.WriteAllText(Path.Combine(ws, "notes.txt"), "first note"));
 
         AssertSequence(
-            "session subagent:Running tool_start:read_file tool_result:read_file:ok tool_start:read_file tool_result:read_file:ok " +
+            "session subagent:Running checkpoint tool_start:read_file tool_result:read_file:ok tool_start:read_file tool_result:read_file:ok " +
             "tool_start:read_file tool_result:read_file:ok delta subagent:Paused usage done " +
             "| msgs=user,assistant | job=Paused | llmCalls=3",
             actual);
@@ -250,7 +250,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
             });
 
         AssertSequence(
-            "session subagent:Running subagent:Running subagent:Running subagent:Completed subagent:Completed " +
+            "session subagent:Running checkpoint subagent:Running subagent:Running subagent:Completed subagent:Completed " +
             "delta subagent:Completed usage done | msgs=user,assistant | job=Completed | llmCalls=3",
             actual);
     }

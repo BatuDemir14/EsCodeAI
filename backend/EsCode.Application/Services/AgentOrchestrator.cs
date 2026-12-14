@@ -27,6 +27,8 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
     private readonly TurnRecorder _turnRecorder;
     private readonly QuickActionService _quickActionService;
     private readonly TurnCompactionStep _turnCompactionStep;
+    private readonly ICheckpointService _checkpointService;
+    private readonly ISessionTurnTracker _turnTracker;
 
     public AgentOrchestrator(
         TurnInitializer turnInitializer,
@@ -39,8 +41,12 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         PlanTurnHandler planTurnHandler,
         TurnRecorder turnRecorder,
         QuickActionService quickActionService,
-        TurnCompactionStep turnCompactionStep)
+        TurnCompactionStep turnCompactionStep,
+        ICheckpointService checkpointService,
+        ISessionTurnTracker turnTracker)
     {
+        _checkpointService = checkpointService;
+        _turnTracker = turnTracker;
         _turnCompactionStep = turnCompactionStep;
         _turnInitializer = turnInitializer;
         _multitaskCoordinator = multitaskCoordinator;
@@ -59,10 +65,23 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
         var state = await _turnInitializer.CreateStateAsync(request, ct);
+        // A restore to a checkpoint is refused for this session and its folders until the turn ends.
+        using var runningTurn = _turnTracker.Begin(state.Session.Id, state.OpenWorkspace.Roots.Select(r => r.Path));
         yield return new AgentStreamEvent("session", Text: state.Session.Id);
 
         await _turnInitializer.PrepareContextAndJobAsync(state, ct);
         yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
+
+        // Snapshot the workspace before anything in this turn can change it; a failed snapshot never stops the turn.
+        var capture = await _checkpointService.CaptureForTurnAsync(state.Session.Id, state.UserMessage.Id, state.OpenWorkspace, ct);
+        if (capture.Checkpoint is not null)
+        {
+            yield return new AgentStreamEvent("checkpoint", MessageId: state.UserMessage.Id, Checkpoint: capture.Checkpoint);
+        }
+        else if (capture.Notice is not null)
+        {
+            yield return new AgentStreamEvent("notice", Text: capture.Notice);
+        }
 
         string multitaskSynthesisContext = string.Empty;
         if (state.Mode.ModeType == AgentModeType.Multitask &&

@@ -19,5 +19,15 @@ public interface IChatRepository
     /// </summary>
     Task ApplyCompactionAsync(ChatMessage summary, IReadOnlyCollection<ChatMessage> compactedMessages, CancellationToken ct = default);
 
+    /// <summary>
+    /// Rewinds a session in one transaction: deletes <paramref name="deletedMessageIds"/> and rewrites
+    /// <paramref name="updatedMessages"/> (kept messages whose compaction flag changed).
+    /// </summary>
+    Task ApplyRewindAsync(
+        string sessionId,
+        IReadOnlyCollection<string> deletedMessageIds,
+        IReadOnlyCollection<ChatMessage> updatedMessages,
+        CancellationToken ct = default);
+
     Task DeleteSessionAsync(string sessionId, CancellationToken ct = default);
 }

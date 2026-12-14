@@ -164,9 +164,35 @@ function Wait-Backend($process, [int]$seconds) {
     return $false
 }
 
-# 1. Auto-build .NET backend if not built yet (fresh clone)
-if (-not (Test-Path $backendExe)) {
-    Write-Host "[Setup 1/3] Building .NET 10 Backend (first run)..." -ForegroundColor Yellow
+# True when a file below $dir (recursively unless -Shallow) matching $patterns changed after $stamp. Build output,
+# dependencies, hidden folders and the test projects are not sources of the app.
+function Find-NewerFile([string]$dir, [string[]]$patterns, [datetime]$stamp, [switch]$Shallow) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+        if ($item.PSIsContainer) {
+            if ($Shallow -or $item.Name -match '^(bin|obj|node_modules|dist|release|build|\..*|EsCode\.Tests.*|EsCode\.Benchmarks)$') { continue }
+            if (Find-NewerFile $item.FullName $patterns $stamp) { return $true }
+        } elseif ($item.LastWriteTimeUtc -gt $stamp) {
+            foreach ($pattern in $patterns) { if ($item.Name -like $pattern) { return $true } }
+        }
+    }
+    return $false
+}
+
+# True when $target is missing or older than a source (e.g. after `git pull`).
+function Test-OutOfDate([string]$target, [string]$dir, [string[]]$patterns, [switch]$Shallow) {
+    if (-not (Test-Path -LiteralPath $target)) { return $true }
+    $stamp = (Get-Item -LiteralPath $target).LastWriteTimeUtc
+    return (Find-NewerFile $dir $patterns $stamp -Shallow:$Shallow)
+}
+
+# A backend that an older launcher left running would hold 5188 and lock EsCode.Api.exe against the build below.
+if (-not $SmokeTest -and (Test-Backend) -and -not (Test-BackendAcceptsToken)) {
+    Stop-OrphanedBackend | Out-Null
+}
+
+# 1. Build the .NET backend on first run and whenever its sources changed (e.g. after `git pull`)
+if (Test-OutOfDate $backendExe $backendDir @("*.cs", "*.csproj", "*.props", "*.targets", "appsettings*.json")) {
+    Write-Host "[Setup 1/3] Building .NET 10 Backend..." -ForegroundColor Yellow
     Push-Location $backendDir
     dotnet build $backendSln --nologo
     $buildExit = $LASTEXITCODE
@@ -230,9 +256,11 @@ if ($SmokeTest) {
     exit 0
 }
 
-# 2. Auto-install Desktop npm dependencies if missing (fresh clone)
-if (-not (Test-Path $desktopNodeModules)) {
-    Write-Host "[Setup 2/3] Installing Desktop dependencies (npm install - first run)..." -ForegroundColor Yellow
+# 2. Install the desktop dependencies on first run and whenever package-lock.json changed
+$installedLock = Join-Path $desktopNodeModules ".package-lock.json"
+$lockChanged = (Test-Path $installedLock) -and ((Get-Item (Join-Path $desktopDir "package-lock.json")).LastWriteTimeUtc -gt (Get-Item $installedLock).LastWriteTimeUtc)
+if (-not (Test-Path $desktopNodeModules) -or $lockChanged) {
+    Write-Host "[Setup 2/3] Installing Desktop dependencies (npm install)..." -ForegroundColor Yellow
     Push-Location $desktopDir
     npm install
     $installExit = $LASTEXITCODE
@@ -240,9 +268,11 @@ if (-not (Test-Path $desktopNodeModules)) {
     if ($installExit -ne 0) { Exit-WithError "npm install failed." }
 }
 
-# 3. Auto-build Desktop production bundle if missing (fresh clone)
-if (-not (Test-Path $desktopDistIndex)) {
-    Write-Host "[Setup 3/3] Building Desktop UI bundle (npm run build - first run)..." -ForegroundColor Yellow
+# 3. Build the desktop UI bundle on first run and whenever its sources changed
+$uiOutOfDate = (Test-OutOfDate $desktopDistIndex (Join-Path $desktopDir "src") @("*")) -or
+    (Test-OutOfDate $desktopDistIndex $desktopDir @("index.html", "package.json", "vite.config.ts", "tsconfig.json", "csp.mjs") -Shallow)
+if ($uiOutOfDate) {
+    Write-Host "[Setup 3/3] Building Desktop UI bundle (npm run build)..." -ForegroundColor Yellow
     Push-Location $desktopDir
     npm run build
     $uiExit = $LASTEXITCODE
@@ -251,9 +281,6 @@ if (-not (Test-Path $desktopDistIndex)) {
 }
 
 $backend = $null
-if ((Test-Backend) -and -not (Test-BackendAcceptsToken)) {
-    if (Stop-OrphanedBackend) { Start-Sleep -Milliseconds 400 }
-}
 if (-not (Test-Backend)) {
     Write-Host "[1/2] Starting EsCode.Api (.NET 10 SOLID Backend) on $apiUrl..." -ForegroundColor Cyan
     # ESCODE_PARENT_PID: the backend stops itself when this window is closed.

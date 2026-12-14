@@ -89,9 +89,21 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# 1. Build the .NET backend on first run
-if [ ! -f "$API_DLL" ]; then
-  echo "[Setup 1/3] Building .NET 10 backend (first run)..."
+# True when $1 is missing or a file below $2 (find expression in the rest) is newer, e.g. after `git pull`.
+# Build output, dependencies, hidden folders and the test projects are not sources of the app.
+out_of_date() {
+  local target="$1" dir="$2"
+  shift 2
+  [ -e "$target" ] || return 0
+  [ -n "$(find "$dir" \( -name bin -o -name obj -o -name node_modules -o -name dist -o -name release \
+    -o -name build -o -name '.?*' -o -name 'EsCode.Tests*' -o -name EsCode.Benchmarks \) -prune -o \
+    -type f \( "$@" \) -newer "$target" -print 2>/dev/null | head -n 1)" ]
+}
+
+# 1. Build the .NET backend on first run and whenever its sources changed
+if out_of_date "$API_DLL" "$BACKEND_DIR" -name '*.cs' -o -name '*.csproj' -o -name '*.props' -o -name '*.targets' \
+  -o -name 'appsettings*.json'; then
+  echo "[Setup 1/3] Building .NET 10 backend..."
   dotnet build "$BACKEND_DIR/EsCode.sln" --nologo || fail "Backend build failed."
 fi
 
@@ -171,14 +183,17 @@ smoke_test() {
 
 [ "$SMOKE_TEST" -eq 0 ] || smoke_test
 
-# 2. Install desktop dependencies on first run
-if [ ! -d "$DESKTOP_DIR/node_modules" ]; then
+# 2. Install desktop dependencies on first run and whenever package-lock.json changed
+if [ ! -d "$DESKTOP_DIR/node_modules" ] || [ "$DESKTOP_DIR/package-lock.json" -nt "$DESKTOP_DIR/node_modules/.package-lock.json" ]; then
   echo "[Setup 2/3] Installing desktop dependencies (npm install)..."
   (cd "$DESKTOP_DIR" && npm install) || fail "npm install failed."
 fi
 
-# 3. Build the desktop bundle on first run
-if [ ! -f "$DESKTOP_DIR/dist/index.html" ]; then
+# 3. Build the desktop bundle on first run and whenever its sources changed
+DIST_INDEX="$DESKTOP_DIR/dist/index.html"
+if out_of_date "$DIST_INDEX" "$DESKTOP_DIR/src" -name '*' ||
+  [ -n "$(find "$DESKTOP_DIR" -maxdepth 1 -type f \( -name index.html -o -name package.json -o -name vite.config.ts \
+    -o -name tsconfig.json -o -name csp.mjs \) -newer "$DIST_INDEX" -print 2>/dev/null)" ]; then
   echo "[Setup 3/3] Building desktop UI bundle (npm run build)..."
   (cd "$DESKTOP_DIR" && npm run build) || fail "Desktop build failed."
 fi

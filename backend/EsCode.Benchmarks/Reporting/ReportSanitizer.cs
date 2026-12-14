@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace EsCode.Benchmarks.Reporting;
 
 /// <summary>
@@ -5,7 +7,7 @@ namespace EsCode.Benchmarks.Reporting;
 /// replaced by <c>[REDACTED]</c> and machine paths (the run's temp directories, the home directory) by
 /// placeholders.
 /// </summary>
-public sealed class ReportSanitizer
+public sealed partial class ReportSanitizer
 {
     public const string RedactedMarker = "[REDACTED]";
 
@@ -48,6 +50,9 @@ public sealed class ReportSanitizer
             if (trimmed.Contains('\\'))
             {
                 _paths.Add((trimmed.Replace('\\', '/'), label));
+                // The same path inside JSON (or JSON inside JSON) has its backslashes escaped once or twice.
+                _paths.Add((trimmed.Replace("\\", "\\\\"), label));
+                _paths.Add((trimmed.Replace("\\", "\\\\\\\\"), label));
             }
             // macOS reports the same temp directory with and without the /private prefix.
             if (trimmed.StartsWith("/private/", StringComparison.Ordinal))
@@ -81,6 +86,15 @@ public sealed class ReportSanitizer
             }
         }
 
+        // Last line of defence: a path to a run directory written in a form not registered above (for example the
+        // long and the 8.3 short form of the Windows temp directory, or extra escaping) still names the user's
+        // profile. Everything up to and including the run directory becomes a placeholder.
+        text = RunDirectoryPath().Replace(text, RunDirectoryLabel);
         return text;
     }
+
+    public const string RunDirectoryLabel = "<run>";
+
+    [GeneratedRegex(@"(?:[A-Za-z]:|~)?(?:[\\/]+[^\\/\s""'`<>|*?]+)*?[\\/]+escode-bench-[0-9A-Za-z]+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex RunDirectoryPath();
 }

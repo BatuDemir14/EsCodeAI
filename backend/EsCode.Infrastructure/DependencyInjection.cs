@@ -2,6 +2,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
+using EsCode.Application.Services.Completion;
 using EsCode.Application.Services.Rules;
 using EsCode.Infrastructure.Checkpoints;
 using EsCode.Infrastructure.CodeIndex;
@@ -124,6 +125,12 @@ public static class DependencyInjection
         services.AddSingleton<IPendingDiffCanceller, PendingDiffCanceller>();
         services.AddSingleton<ISessionTurnTracker, SessionTurnTracker>();
         services.AddSingleton<ICheckpointService, CheckpointService>();
+
+        // Inline (ghost text) completion in the editor
+        services.AddSingleton(new InlineCompletionOptions());
+        services.AddSingleton(_ => new InlineCompletionBackoff(TimeProvider.System));
+        services.AddSingleton<InlineCompletionUsageTracker>();
+        services.AddSingleton<IInlineCompletionService, InlineCompletionService>();
 
         services.AddSingleton<IAgentOrchestrator, AgentOrchestrator>();
 

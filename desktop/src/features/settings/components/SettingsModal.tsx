@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Bot, Cpu, GitBranch, ShieldCheck, Sliders, X } from 'lucide-react';
 import type { AppSettings } from '../../../types/api';
 import { useSettingsStore } from '../store';
@@ -20,9 +20,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ initialCategory, s
   const [category, setCategory] = useState<SettingsCategory>(initialCategory);
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<AppSettings>(settings);
+  // Two updates in a row (e.g. provider then model) must build on each other, not on the render's draft.
+  const latestDraft = useRef<AppSettings>(settings);
 
   const updateSetting = async <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
-    const updated = { ...draft, [key]: value };
+    const updated = { ...latestDraft.current, [key]: value };
+    latestDraft.current = updated;
     setDraft(updated);
     await useSettingsStore.getState().saveSettings(updated);
   };

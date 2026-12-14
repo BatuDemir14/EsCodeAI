@@ -2,6 +2,7 @@ using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Agent;
+using EsCode.Application.Services.Diagnostics;
 using EsCode.Domain.Entities;
 using EsCode.Infrastructure.LanguageServers;
 using EsCode.Tests.Agent;
@@ -21,7 +22,13 @@ public sealed class DiagnosticsTurnTests : IDisposable
 
     private async Task<AgentTestHost> HostAsync(FuncLlm llm, params string[] flags)
     {
-        _host = new AgentTestHost(useScriptedVerifier: true, llmClient: llm, languageServers: FakeServer.Options(FakeServer.TypeScript(flags)));
+        // These tests check what the agent is told, not how fast: a cold .NET process start on a busy Windows runner
+        // took longer than the 3 s product default (DiagnosticsTimingTests covers the default bound).
+        _host = new AgentTestHost(
+            useScriptedVerifier: true,
+            llmClient: llm,
+            languageServers: FakeServer.Options(FakeServer.TypeScript(flags)),
+            diagnosticsFeedback: new DiagnosticsFeedbackOptions { MaxWait = TimeSpan.FromSeconds(30) });
         await _host.UpdateSettingsAsync(s => s.TerminalApprovalPolicy = "auto_build");
         return _host;
     }

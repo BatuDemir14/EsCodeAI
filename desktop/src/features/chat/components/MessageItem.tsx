@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Copy, FileCode2, Play, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { formatRelativeTime } from '../../../shared/helpers/time';
 import type { ChatMessage } from '../../../types/api';
+import { ToolResultCards } from '../../codeGraph/components/ToolResultCards';
 import { useEditorStore } from '../../editor/store';
 import { approvedPlanPathOf, lastUserMessage } from '../messages';
 import { useChatStore } from '../store';
@@ -48,6 +49,9 @@ const AssistantMessage: React.FC<{ msg: ChatMessage; isStreaming: boolean }> = (
         reasoning={msg.reasoningContent}
         tools={msg.toolCalls ?? []}
       />
+
+      {/* Results that are more than text: the code graph card */}
+      <ToolResultCards tools={msg.toolCalls ?? []} />
 
       {/* Clean Markdown Prose + Closed Code Blocks */}
       <MessageContentRenderer

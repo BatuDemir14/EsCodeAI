@@ -85,3 +85,21 @@ Read-only, same permission as the other `code_*` tools (`SearchCode`). Arguments
 `max_nodes`, `direction`. The model reads a layer-by-layer text inside a `<code_graph>` data block (names from
 project files are reduced to one line, capped, and cannot open or close the block). The same graph is attached to
 the tool call as `displayJson` for the chat card; it is stored with the message and never sent to the model.
+
+## Desktop: the "Kod Grafiği" view and the chat card
+
+Code lives in `desktop/src/features/codeGraph/`. No graph library is used: `layout.ts` is a small layered layout
+(one vertical band per layer in the display order, files stacked top to bottom, at most 14 per column) and the
+picture is plain SVG. The view, the drawing and the chat card are separate lazy chunks.
+
+- **View** (`CodeGraphView`): opened from the activity bar, from the "Kod indeksi" strip in the Explorer and from a
+  chat card. Search box, depth and direction, the drawing, the list, a legend of the edge kinds and the note that
+  layers are inferred. A workspace with several roots is queried as one graph (`workspaceId`), a single folder by
+  its path. The view asks for at most 150 files; expanding a node adds its direct neighbours (up to 40).
+- **Drawing** (`GraphCanvas`): click or Enter on a file opens it at its line; the `+` control or `E` expands its
+  neighbours; drag or the arrow keys pan; the wheel, `+`, `-` and the buttons zoom; `0` fits. Cross-root edges are
+  dashed. Hover or focus highlights a file's own edges.
+- **List** (`GraphLayerList`): the same graph as text, one collapsible group per layer, each file a button, with
+  "Kullandığı" / "Kullanan" lines. It is the non-visual alternative: nothing is only in the picture.
+- **Chat card** (`CodeGraphCard`): shown under an assistant message whose `code_graph` call carries `displayJson`
+  (also while the turn is still streaming): layer counts, a small drawing, the list, "Grafik görünümünde aç".

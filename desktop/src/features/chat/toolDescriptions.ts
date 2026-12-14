@@ -53,6 +53,8 @@ export function describeToolLive(tool: ToolExecutionRecord): { verb: string; tar
       return { verb: 'Outlining', target: target || 'file' };
     case 'code_dependents':
       return { verb: 'Finding dependents of', target: target || 'file' };
+    case 'code_graph':
+      return { verb: 'Graphing', target: codeIndexTarget(tool) || 'code' };
     case 'run_terminal':
       return { verb: 'Running', target: target.slice(0, 28) || 'terminal' };
     case 'verify_changes':

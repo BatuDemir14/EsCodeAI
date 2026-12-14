@@ -44,7 +44,8 @@ internal static class SafeGitInvocation
     public static (ProcessStartInfo? Info, string? Refusal) Create(string workingDir, string arguments, GitInvocationKind kind)
     {
         var repo = GitRepositoryLocator.Find(workingDir);
-        var configs = new List<string> { "core.fsmonitor=false", "core.untrackedCache=false", "diff.external=", "core.pager=cat", "safe.bareRepository=explicit" };
+        // core.quotePath=false: non-ASCII names (e.g. Turkish) come back as written, not octal-escaped.
+        var configs = new List<string> { "core.fsmonitor=false", "core.untrackedCache=false", "diff.external=", "core.pager=cat", "safe.bareRepository=explicit", "core.quotePath=false" };
         if (kind == GitInvocationKind.Hardened)
         {
             if (repo is null) return (null, "fatal: not a git repository (EsCode found no repository for this folder)");

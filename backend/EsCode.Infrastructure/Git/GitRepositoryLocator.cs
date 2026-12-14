@@ -32,6 +32,9 @@ internal static class GitRepositoryLocator
         return null;
     }
 
+    /// <summary>The location for an explicitly given git directory (a background job's <c>GIT_DIR</c>) and work tree.</summary>
+    public static GitRepositoryLocation FromGitDir(string gitDir, string workTree) => Located(Path.GetFullPath(gitDir), Path.GetFullPath(workTree));
+
     private static GitRepositoryLocation Located(string gitDir, string workTree)
     {
         var commonDir = gitDir;

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import type { AgentErrorInfo } from '../../../types/api';
+import { RefreshModelsButton } from './RefreshModelsButton';
 
 interface StreamErrorCardProps {
   error: AgentErrorInfo;
@@ -23,7 +24,8 @@ export const StreamErrorCard: React.FC<StreamErrorCardProps> = ({ error, onRetry
         <pre>{error.detail}</pre>
       </details>
     )}
-    <div>
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+      {error.kind === 'ModelUnavailable' && error.providerId && <RefreshModelsButton providerId={error.providerId} />}
       <button type="button" className="stream-error-retry" onClick={onRetry}>
         <RotateCcw size={12} aria-hidden="true" /> Tekrar dene
       </button>

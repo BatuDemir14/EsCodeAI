@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, Plus, Settings2, Square } from 'lucide-react';
+import { ArrowRight, GitBranch, Plus, Settings2, Square } from 'lucide-react';
 import type { ModeProfile, ProviderViewDto } from '../../../types/api';
 import { buildModelOptions, findModelOption } from '../modelOptions';
 import type { ThinkingLevel } from '../types';
@@ -25,6 +25,8 @@ export interface ComposerToolbarProps {
   onSend: () => void;
   onStop: () => void;
   onToggleMenu: () => void;
+  /** Opens the dialog that starts the draft as a background job in a worktree; absent when no workspace is stored. */
+  onRunInBackground?: () => void;
 }
 
 /** Bottom row of the composer: context menu button, model / thinking / mode pickers and send / stop. */
@@ -44,7 +46,8 @@ export const ComposerToolbar: React.FC<ComposerToolbarProps> = ({
   canSend,
   onSend,
   onStop,
-  onToggleMenu
+  onToggleMenu,
+  onRunInBackground
 }) => {
   const activeModelMeta = findModelOption(buildModelOptions(providers), selectedProviderId, selectedModelId);
 
@@ -107,6 +110,19 @@ export const ComposerToolbar: React.FC<ComposerToolbarProps> = ({
           <Settings2 size={13} />
         </button>
       </div>
+
+      {onRunInBackground && (
+        <button
+          className="icon-btn"
+          style={{ color: '#8e8e93', marginLeft: 'auto', marginRight: 6 }}
+          title="Arka planda çalıştır (ayrı çalışma kopyasında)"
+          aria-label="Arka planda çalıştır"
+          onClick={onRunInBackground}
+          disabled={!canSend}
+        >
+          <GitBranch size={14} />
+        </button>
+      )}
 
       {isStreaming ? (
         <button className="send-circle-btn stop" onClick={onStop} title="Durdur (Stop)" aria-label="Durdur (Stop)">

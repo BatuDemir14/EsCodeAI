@@ -2,6 +2,7 @@ using EsCode.Api.Contracts;
 using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Domain.Models;
@@ -68,7 +69,7 @@ public sealed class ProvidersController : ControllerBase
             var models = await client.DiscoverModelsAsync(provider, apiKey, ct);
             if (models.Count > 0)
             {
-                provider.Models = models;
+                provider.Models = DiscoveredModelMerger.Merge(provider.Models, models);
                 if (string.IsNullOrWhiteSpace(provider.DefaultModel) ||
                     models.All(m => !string.Equals(m.Id, provider.DefaultModel, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -107,5 +108,7 @@ public sealed class ProvidersController : ControllerBase
             p.IsLocal,
             p.IsEnabled,
             p.DefaultModel,
-            p.Models);
+            p.Models,
+            p.FallbackModel,
+            p.IsFreeTier);
 }

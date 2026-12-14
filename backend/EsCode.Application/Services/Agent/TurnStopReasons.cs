@@ -34,6 +34,9 @@ public static class TurnStopReasons
     /// <summary>An approved plan was narrated instead of executed.</summary>
     public const string PlanNotExecuted = "plan_not_executed";
 
+    /// <summary>A background job used up its token budget.</summary>
+    public const string TokenBudget = "token_budget";
+
     /// <summary>The model returned no text at all.</summary>
     public const string EmptyResponse = "empty_response";
 }

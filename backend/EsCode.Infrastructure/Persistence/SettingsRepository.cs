@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Services.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using Microsoft.Data.Sqlite;
@@ -67,6 +68,8 @@ public sealed class SettingsRepository : ISettingsService
         foreach (var provider in list)
         {
             MigrateLegacySecret(conn, provider);
+            // A model stored before the known-limits table existed still has the 32768 default.
+            KnownModelLimits.ApplyTo(provider);
         }
         return Task.FromResult(list);
     }
@@ -100,6 +103,7 @@ public sealed class SettingsRepository : ISettingsService
         {
             m.ProviderId = provider.Id;
         }
+        KnownModelLimits.ApplyTo(provider);
         provider.UpdatedAtUtc = DateTime.UtcNow;
 
         using var conn = _db.OpenConnection();

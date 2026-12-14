@@ -3,8 +3,10 @@ import type { InlineCompletionSettingsFields } from './completion';
 import type { HookRunInfo } from './hooks';
 import type { WebFetchSettingsFields } from './webSearch';
 import type { UpdatesBridge } from './desktopUpdates';
+import type { ExportBridge, TraceSettingsFields } from './traces';
+import type { ErrorModelRef, LlmTimeoutSettingsFields, ModelStatusFields, ProviderOptionFields } from './modelStudio';
 
-export interface LlmModelInfo {
+export interface LlmModelInfo extends ModelStatusFields {
   id: string;
   displayName: string;
   providerId: string;
@@ -21,7 +23,7 @@ export interface LlmModelInfo {
   cacheWriteInputPricePerMTok?: number | null;
 }
 
-export interface ProviderViewDto {
+export interface ProviderViewDto extends ProviderOptionFields {
   id: string;
   name: string;
   kind: number; // 0 = OpenAiCompatible, 1 = Anthropic
@@ -63,7 +65,8 @@ export interface Workspace {
   updatedAtUtc: string;
 }
 
-export interface AppSettings extends InlineCompletionSettingsFields, WebFetchSettingsFields {
+export interface AppSettings
+  extends InlineCompletionSettingsFields, WebFetchSettingsFields, LlmTimeoutSettingsFields, TraceSettingsFields {
   activeWorkspacePath: string;
   activeWorkspaceId?: string | null;
   defaultProviderId: string;
@@ -333,10 +336,18 @@ export interface PendingTerminalApproval {
 }
 
 export type AgentErrorKind =
-  'RateLimit' | 'Overloaded' | 'Auth' | 'ContextTooLarge' | 'BadRequest' | 'Network' | 'Unknown';
+  | 'RateLimit'
+  | 'Overloaded'
+  | 'Auth'
+  | 'ContextTooLarge'
+  | 'BadRequest'
+  | 'Network'
+  | 'ModelUnavailable'
+  | 'NoResponse'
+  | 'Unknown';
 
 /** Payload of the `error` event: `userMessage` is short and safe to show; `detail` is the raw provider text. */
-export interface AgentErrorInfo {
+export interface AgentErrorInfo extends ErrorModelRef {
   kind: AgentErrorKind;
   userMessage: string;
   detail: string;
@@ -445,6 +456,8 @@ declare global {
       pty?: PtyBridge;
       /** Application updates (packaged builds); absent in a plain browser. */
       updates?: UpdatesBridge;
+      /** Saving a session export (save dialog in the main process); absent in a plain browser. */
+      exportFiles?: ExportBridge;
     };
   }
 }

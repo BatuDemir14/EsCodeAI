@@ -132,9 +132,9 @@ public sealed class TurnRecorder
                 ? state.FullAssistantText.ToString().TrimEnd() + "\n\n*(İşlem beklenmedik şekilde kesildi; o ana kadar yapılan değişiklikler korundu.)*"
                 : "*(İşlem beklenmedik şekilde kesildi; o ana kadar yapılan araç işlemleri ve dosya değişiklikleri aşağıda korundu.)*";
 
-            await _chatRepository.AppendMessageAsync(
-                BuildAssistantMessage(state, recoveryText, includeReasoning: true),
-                CancellationToken.None);
+            var recovered = BuildAssistantMessage(state, recoveryText, includeReasoning: true);
+            await _chatRepository.AppendMessageAsync(recovered, CancellationToken.None);
+            state.Trace.AssistantMessageId = recovered.Id;
         }
         catch
         {
@@ -179,6 +179,7 @@ public sealed class TurnRecorder
             await _chatRepository.AppendMessageAsync(state.UserMessage, CancellationToken.None);
         }
         await _chatRepository.AppendMessageAsync(assistantMsg, CancellationToken.None);
+        state.Trace.AssistantMessageId = assistantMsg.Id;
         state.UserMessagePersisted = true;
         state.AssistantMessagePersisted = true;
     }

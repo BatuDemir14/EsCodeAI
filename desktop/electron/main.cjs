@@ -19,6 +19,7 @@ const { userDataOverride } = require('./appPaths.cjs');
 const { createPtyManager, loadNodePty } = require('./ptyManager.cjs');
 const { registerPtyIpc } = require('./ptyIpc.cjs');
 const { fetchWorkspaceRoots, resolveAllowedCwd } = require('./workspaceRoots.cjs');
+const { registerExportIpc } = require('./exportSave.cjs');
 const { setUpUpdates } = require('./updater/setUpUpdates.cjs');
 
 // ESCODE_DATA_DIR moves the backend's data; Electron's own profile and logs follow it (must happen before `ready`).
@@ -273,6 +274,19 @@ function sendToPage(channel, ...args) {
   if (!isTrustedUrl(contents.getURL())) return;
   contents.send(channel, ...args);
 }
+
+// Session export (issue #59): save dialog here, never a path chosen by the page; app data folders are refused.
+registerExportIpc({
+  ipcMain,
+  dialog,
+  getWindow: () => mainWindow,
+  isTrustedSender,
+  forbiddenDirs: () => [
+    app.getPath('userData'),
+    path.join(app.getPath('appData'), 'EsCode'),
+    process.env.ESCODE_DATA_DIR
+  ]
+});
 
 registerPtyIpc({
   ipcMain,

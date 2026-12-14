@@ -2,6 +2,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Hooks;
+using EsCode.Application.Services.Observability;
 using EsCode.Domain.Enums;
 
 namespace EsCode.Application.Services;
@@ -34,6 +35,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
     private readonly ICheckpointService _checkpointService;
     private readonly ISessionTurnTracker _turnTracker;
     private readonly HookTurnStep _hookTurnStep;
+    private readonly ITurnTraceSink _traceSink;
 
     public AgentOrchestrator(
         TurnInitializer turnInitializer,
@@ -49,8 +51,10 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         TurnCompactionStep turnCompactionStep,
         ICheckpointService checkpointService,
         ISessionTurnTracker turnTracker,
-        HookTurnStep hookTurnStep)
+        HookTurnStep hookTurnStep,
+        ITurnTraceSink traceSink)
     {
+        _traceSink = traceSink;
         _hookTurnStep = hookTurnStep;
         _checkpointService = checkpointService;
         _turnTracker = turnTracker;
@@ -67,11 +71,33 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         _quickActionService = quickActionService;
     }
 
+    /// <summary>Runs the turn and hands its trace (issue #59) to the background writer once it ends, however it ends.</summary>
     public async IAsyncEnumerable<AgentStreamEvent> RunChatTurnAsync(
         ChatTurnRequest request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
+        var traced = new TracedTurn();
+        try
+        {
+            await foreach (var evt in RunTurnAsync(request, traced, ct))
+            {
+                traced.State?.Trace.Observe(evt);
+                yield return evt;
+            }
+        }
+        finally
+        {
+            if (traced.State is not null) _traceSink.Submit(traced.State);
+        }
+    }
+
+    private async IAsyncEnumerable<AgentStreamEvent> RunTurnAsync(
+        ChatTurnRequest request,
+        TracedTurn traced,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
         var state = await _turnInitializer.CreateStateAsync(request, ct);
+        traced.State = state;
         // Registered until the turn ends: a checkpoint restore is refused on this session and its folders
         // meanwhile, and the turn itself does not start while a restore is rewriting them.
         using var runningTurn = _turnTracker.TryBeginTurn(state.Session.Id, state.OpenWorkspace.Roots.Select(r => r.Path));

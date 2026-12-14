@@ -252,4 +252,14 @@ public sealed class HostileGitConfigTests : IDisposable
         Assert.Contains("git internals", viaLink.ResultContent);
         Assert.False(File.Exists(Path.Combine(_repos.ApiPath, ".git", "hooks", "post-checkout")));
     }
+
+    [Fact]
+    public async Task NonAsciiFileNames_ComeBackAsWritten()
+    {
+        File.WriteAllText(Path.Combine(_repos.ApiPath, "çalışma.txt"), "x\n");
+
+        var status = await _host.Get<IGitService>().GetStatusAsync(_repos.ApiPath);
+
+        Assert.Contains(status.Changes, c => c.RelativePath == "çalışma.txt");
+    }
 }

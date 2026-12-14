@@ -3,10 +3,12 @@ using EsCode.Application.Models;
 using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
+using EsCode.Application.Services.BackgroundJobs;
 using EsCode.Application.Services.Commands;
 using EsCode.Application.Services.Completion;
 using EsCode.Application.Services.Diagnostics;
 using EsCode.Application.Services.Hooks;
+using EsCode.Application.Services.Observability;
 using EsCode.Application.Services.Rules;
 using EsCode.Infrastructure.Checkpoints;
 using EsCode.Infrastructure.CodeIndex;
@@ -16,6 +18,7 @@ using EsCode.Infrastructure.Hooks;
 using EsCode.Infrastructure.LanguageServers;
 using EsCode.Infrastructure.Llm;
 using EsCode.Infrastructure.Mcp;
+using EsCode.Infrastructure.Observability;
 using EsCode.Infrastructure.Persistence;
 using EsCode.Infrastructure.Security;
 using EsCode.Infrastructure.Terminal;
@@ -24,6 +27,7 @@ using EsCode.Infrastructure.Verification;
 using EsCode.Infrastructure.Web;
 using EsCode.Infrastructure.Web.Search;
 using EsCode.Infrastructure.Workspace;
+using EsCode.Infrastructure.Worktrees;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EsCode.Infrastructure;
@@ -184,7 +188,24 @@ public static class DependencyInjection
         services.AddSingleton<InlineCompletionUsageTracker>();
         services.AddSingleton<IInlineCompletionService, InlineCompletionService>();
 
+        // Observability (issue #59): turn traces written in the background, redacted session exports
+        services.AddSingleton<ITurnTraceRepository, TurnTraceRepository>();
+        services.AddSingleton<ITurnTraceSink, TurnTraceSink>();
+        services.AddSingleton<IKnownSecretSource, AppSecretSource>();
+        services.AddSingleton<ISessionExportService, SessionExportService>();
+
         services.AddSingleton<IAgentOrchestrator, AgentOrchestrator>();
+
+        // Background jobs in Git worktrees of their own (issue #18)
+        services.AddSingleton(new WorktreeOptions());
+        services.AddSingleton<WorktreeGitRunner>();
+        services.AddSingleton<IWorktreeService, GitWorktreeService>();
+        services.AddSingleton(new BackgroundJobOptions());
+        services.AddSingleton<BackgroundApprovalRelay>();
+        services.AddSingleton<BackgroundJobRunner>();
+        services.AddSingleton<BackgroundJobScheduler>();
+        services.AddSingleton<BackgroundJobCleaner>();
+        services.AddSingleton<IBackgroundJobService, BackgroundJobService>();
 
         return services;
     }

@@ -35,7 +35,11 @@ public sealed class AgentTurnState
     public required ModeProfile Mode { get; init; }
     public required LlmProviderConfig Provider { get; init; }
     public required string ApiKey { get; init; }
-    public required string ModelId { get; init; }
+    /// <summary>Model the turn calls; switches to the provider's fallback model when the first one is overloaded.</summary>
+    public required string ModelId { get; set; }
+
+    /// <summary>True once this turn moved to the provider's fallback model (only once per turn).</summary>
+    public bool UsedOverloadFallback { get; set; }
     public required int AvailableInputBudget { get; init; }
     public required int MaxOutputTokens { get; init; }
     public required ChatSession Session { get; init; }
@@ -136,6 +140,10 @@ public sealed class AgentTurnState
     public bool StopHooksRan { get; set; }
     /// <summary>Set when a UserPromptSubmit hook blocked the prompt: the message shown to the user.</summary>
     public string? PromptBlockedByHook { get; set; }
+
+    // ---- Observability (issue #59) ----
+    /// <summary>Trace of this turn (model calls, tool calls, events); written in the background when the turn ends.</summary>
+    public Observability.TurnTrace Trace { get; } = new();
 
     // ---- Persistence flags ----
     public bool UserMessagePersisted { get; set; }

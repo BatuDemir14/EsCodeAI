@@ -10,7 +10,8 @@ public sealed class PlatformShellTests
         var psi = PlatformShell.CreateStartInfo("echo hi", "C:\\ws", isWindows: true);
 
         Assert.Equal("powershell.exe", psi.FileName);
-        Assert.Equal(new[] { "-NoProfile", "-NonInteractive", "-Command", "echo hi" }, psi.ArgumentList);
+        Assert.Equal(new[] { "-NoProfile", "-NonInteractive", "-Command", PlatformShell.WindowsUtf8Prefix + "echo hi" }, psi.ArgumentList);
+        Assert.StartsWith("[Console]::OutputEncoding", psi.ArgumentList[3], StringComparison.Ordinal);
         Assert.Equal("C:\\ws", psi.WorkingDirectory);
         Assert.Equal("PowerShell", PlatformShell.DisplayNameFor(isWindows: true));
     }

@@ -57,6 +57,14 @@ public sealed class WebAddressGuard
         return (addresses[0], string.Empty);
     }
 
+    /// <summary>For a URL whose host is an IP literal: why it is refused, or null. Host names give null (no lookup).</summary>
+    public string? CheckLiteral(Uri uri)
+    {
+        if (!IPAddress.TryParse(uri.IdnHost.Trim('[', ']'), out var literal)) return null;
+        var reason = CheckAddress(literal);
+        return reason is null ? null : $"The address {literal} is blocked ({reason}); SSRF protection.";
+    }
+
     /// <summary>Why the address must not be contacted, or null when it may be.</summary>
     public string? CheckAddress(IPAddress address)
     {

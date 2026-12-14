@@ -89,6 +89,8 @@ public static class DependencyInjection
         services.AddSingleton(new WebFetchOptions());
         services.AddSingleton(sp => new WebAddressGuard(sp.GetRequiredService<IWebHostResolver>()));
         services.AddSingleton<WebPageFetcher>();
+        services.AddSingleton<WebDomainApprovalGate>();
+        services.AddSingleton<IWebDomainApprovals>(sp => sp.GetRequiredService<WebDomainApprovalGate>());
         // Web search (#20): off until the user picks a provider and saves its key.
         services.AddSingleton<IWebSearchSettingsStore, WebSearchSettingsRepository>();
         services.AddSingleton(_ => new WebSearchHttp());

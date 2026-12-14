@@ -10,11 +10,13 @@ namespace EsCode.Infrastructure.Tools;
 /// <summary>
 /// Read-only web page reader. All network safety lives in <see cref="WebPageFetcher"/> (URL rules, DNS check
 /// of every address, connection pinned to the checked address, manual redirects, size/type/time limits); the
-/// page text reaches the model framed as untrusted content (<see cref="UntrustedWebContent"/>).
+/// page text reaches the model framed as untrusted content (<see cref="UntrustedWebContent"/>). Each domain it
+/// contacts must be approved by the user first (<see cref="WebDomainApprovalGate"/>), in every mode.
 /// </summary>
 public sealed class WebFetchTool : IToolHandler
 {
     private readonly WebPageFetcher _fetcher;
+    private readonly WebDomainApprovalGate _approvals;
 
     public string Name => "web_fetch";
     public string Description =>
@@ -32,7 +34,11 @@ public sealed class WebFetchTool : IToolHandler
         required = new[] { "url" }
     };
 
-    public WebFetchTool(WebPageFetcher fetcher) => _fetcher = fetcher;
+    public WebFetchTool(WebPageFetcher fetcher, WebDomainApprovalGate approvals)
+    {
+        _fetcher = fetcher;
+        _approvals = approvals;
+    }
 
     public async Task<ToolExecutionResult> ExecuteAsync(string argumentsJson, ToolExecutionContext context, CancellationToken ct = default)
     {
@@ -49,7 +55,12 @@ public sealed class WebFetchTool : IToolHandler
             return new ToolExecutionResult(true, false, "Invalid arguments: expected {\"url\": \"https://...\"}.");
         }
 
-        var outcome = await _fetcher.FetchAsync(url, ct);
+        // Every domain (first URL and each redirect target) needs the user's approval before any network access.
+        var approvedInThisFetch = new HashSet<string>(StringComparer.Ordinal);
+        var outcome = await _fetcher.FetchAsync(
+            url,
+            (hop, isRedirect, token) => _approvals.AuthorizeAsync(hop, isRedirect, context.SessionId, context.ActiveMode.Id, approvedInThisFetch, token),
+            ct);
         var display = JsonSerializer.Serialize(new
         {
             kind = "web_fetch",
@@ -57,6 +68,10 @@ public sealed class WebFetchTool : IToolHandler
             status = outcome.StatusCode,
             chars = outcome.Text.Length
         });
+        if (outcome.NotApproved)
+        {
+            return new ToolExecutionResult(false, false, $"web_fetch not approved: {outcome.Error}", DisplayJson: display);
+        }
         if (!outcome.Success)
         {
             return new ToolExecutionResult(true, false, $"web_fetch refused or failed: {outcome.Error}", DisplayJson: display);

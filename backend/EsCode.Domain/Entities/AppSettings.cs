@@ -76,6 +76,11 @@ public sealed class AppSettings
 
     /// <summary>Typing pause before a completion is requested, in milliseconds (100-2000, default 300).</summary>
     public int InlineCompletionDebounceMs { get; set; } = 300;
+    /// <summary>
+    /// Domains (registrable domain, e.g. <c>example.co.uk</c>) the user allowed <c>web_fetch</c> to read without asking
+    /// ("always"). Every other domain is asked about first.
+    /// </summary>
+    public List<string> WebFetchAllowedDomains { get; set; } = new();
     public List<string> CommandDenylist { get; set; } = new()
     {
         "format ", "shutdown", "del /s /q c:\\", "rm -rf /", "diskpart"

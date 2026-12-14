@@ -8,8 +8,9 @@ public sealed record WebFetchOutcome(
     int StatusCode = 0,
     string ContentType = "",
     string Text = "",
-    int Redirects = 0)
+    int Redirects = 0,
+    bool NotApproved = false)
 {
-    public static WebFetchOutcome Fail(string error, Uri? at = null, int status = 0, int redirects = 0) =>
-        new(false, error, at, status, Redirects: redirects);
+    public static WebFetchOutcome Fail(string error, Uri? at = null, int status = 0, int redirects = 0, bool notApproved = false) =>
+        new(false, error, at, status, Redirects: redirects, NotApproved: notApproved);
 }

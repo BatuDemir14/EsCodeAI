@@ -27,16 +27,27 @@ public sealed class WebPageFetcher
         _options = options;
     }
 
-    public async Task<WebFetchOutcome> FetchAsync(string url, CancellationToken ct)
+    /// <summary>Fetches without asking anyone (callers that already decided the URL may be fetched).</summary>
+    public Task<WebFetchOutcome> FetchAsync(string url, CancellationToken ct) => FetchAsync(url, authorizeHop: null, ct);
+
+    /// <summary>
+    /// Fetches <paramref name="url"/>. <paramref name="authorizeHop"/> is asked before every hop (the first URL and
+    /// each redirect target) and before any network access for it, DNS included; it returns null to go on or the
+    /// reason the hop is refused. Time spent in it does not count against <see cref="WebFetchOptions.Timeout"/>.
+    /// </summary>
+    public async Task<WebFetchOutcome> FetchAsync(
+        string url,
+        Func<Uri, bool, CancellationToken, Task<string?>>? authorizeHop,
+        CancellationToken ct)
     {
         var uri = WebUrlPolicy.Validate(url, out var reason);
         if (uri is null) return WebFetchOutcome.Fail($"Blocked unsafe URL: {reason}");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(_options.Timeout);
+        var clock = new NetworkClock(timeout, _options.Timeout);
         try
         {
-            return await FetchHopsAsync(uri, timeout.Token);
+            return await FetchHopsAsync(uri, authorizeHop, clock, ct);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -52,10 +63,26 @@ public sealed class WebPageFetcher
         }
     }
 
-    private async Task<WebFetchOutcome> FetchHopsAsync(Uri uri, CancellationToken ct)
+    private async Task<WebFetchOutcome> FetchHopsAsync(
+        Uri uri,
+        Func<Uri, bool, CancellationToken, Task<string?>>? authorizeHop,
+        NetworkClock clock,
+        CancellationToken userCt)
     {
         for (int redirects = 0; ; redirects++)
         {
+            // Literal blocked addresses are refused without asking; nothing for this hop touches the network
+            // (not even DNS, which could carry data in the name) before the hop is authorised.
+            var literalReason = _guard.CheckLiteral(uri);
+            if (literalReason is not null) return WebFetchOutcome.Fail($"Blocked unsafe URL: {literalReason}", uri, redirects: redirects);
+            if (authorizeHop is not null)
+            {
+                clock.Pause();
+                var refusal = await authorizeHop(uri, redirects > 0, userCt);
+                if (refusal is not null) return WebFetchOutcome.Fail(refusal, uri, redirects: redirects, notApproved: true);
+            }
+            var ct = clock.Resume();
+
             var (address, blockReason) = await _guard.ResolveAsync(uri, ct);
             if (address is null) return WebFetchOutcome.Fail($"Blocked unsafe URL: {blockReason}", uri, redirects: redirects);
 

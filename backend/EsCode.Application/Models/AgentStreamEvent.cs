@@ -5,7 +5,7 @@ using EsCode.Domain.Models;
 namespace EsCode.Application.Models;
 
 public sealed record AgentStreamEvent(
-    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, retrying, notice, thinking_unsupported, compaction_start, compaction, compaction_failed, error, done
+    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, retrying, notice, thinking_unsupported, compaction_start, compaction, compaction_failed, checkpoint, error, done
     string? Text = null,
     ToolExecutionRecord? Tool = null,
     PendingDiffChange? Diff = null,
@@ -25,4 +25,6 @@ public sealed record AgentStreamEvent(
     ChatCompactionResult? Compaction = null,
     // usage: input tokens of the latest model request and the input budget they are measured against.
     int? ContextUsedTokens = null,
-    int? ContextLimitTokens = null);
+    int? ContextLimitTokens = null,
+    // checkpoint: the snapshot taken before this turn's user message (MessageId) was processed.
+    Checkpoint? Checkpoint = null);

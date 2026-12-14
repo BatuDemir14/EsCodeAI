@@ -1,16 +1,33 @@
 import React, { useState } from 'react';
-import { Check, Copy, FileCode2, Play, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Check, Copy, FileCode2, History, Play, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { formatRelativeTime } from '../../../shared/helpers/time';
 import type { ChatMessage } from '../../../types/api';
 import { useEditorStore } from '../../editor/store';
+import { useCheckpointStore } from '../checkpointStore';
 import { approvedPlanPathOf, lastUserMessage } from '../messages';
 import { useChatStore } from '../store';
 import { DiffCard } from './DiffCard';
 import { MessageContentRenderer } from './MessageContent';
 import { WorkTraceCollapsible } from './WorkTrace';
 
-const UserMessage: React.FC<{ msg: ChatMessage }> = ({ msg }) => (
-  <div className="user-bubble-row">
+/** "Rewind to here": offered on a user message that has a workspace checkpoint, never while a turn runs. */
+const RewindAction: React.FC<{ msg: ChatMessage }> = ({ msg }) => {
+  const checkpointId = useCheckpointStore((s) => (s.sessionId === msg.sessionId ? s.byMessageId[msg.id] : undefined));
+  if (!checkpointId) return null;
+  return (
+    <button
+      className="turn-footer-icon"
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, width: 'auto', padding: '2px 6px' }}
+      title="Dosyaları (ve isterseniz sohbeti) bu mesaj gönderilmeden önceki duruma döndür"
+      onClick={() => void useCheckpointStore.getState().openRestore(msg.sessionId, checkpointId)}
+    >
+      <History size={12} /> Buraya geri dön
+    </button>
+  );
+};
+
+const UserMessage: React.FC<{ msg: ChatMessage; isStreaming: boolean }> = ({ msg, isStreaming }) => (
+  <div className="user-bubble-row" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
     <div className="user-bubble">
       {msg.contextReferences && msg.contextReferences.length > 0 && (
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 4 }}>
@@ -23,6 +40,7 @@ const UserMessage: React.FC<{ msg: ChatMessage }> = ({ msg }) => (
       )}
       <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
     </div>
+    {!isStreaming && <RewindAction msg={msg} />}
   </div>
 );
 
@@ -171,5 +189,9 @@ interface MessageItemProps {
 
 /** One chat message. Memoised so streaming updates do not re-render the whole history. */
 export const MessageItem = React.memo<MessageItemProps>(function MessageItem({ msg, isStreaming }) {
-  return msg.role === 'user' ? <UserMessage msg={msg} /> : <AssistantMessage msg={msg} isStreaming={isStreaming} />;
+  return msg.role === 'user' ? (
+    <UserMessage msg={msg} isStreaming={isStreaming} />
+  ) : (
+    <AssistantMessage msg={msg} isStreaming={isStreaming} />
+  );
 });

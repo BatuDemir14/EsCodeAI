@@ -176,6 +176,40 @@ public sealed class ChatSessionRepository : IChatRepository
         return Task.CompletedTask;
     }
 
+    public Task ApplyRewindAsync(
+        string sessionId,
+        IReadOnlyCollection<string> deletedMessageIds,
+        IReadOnlyCollection<ChatMessage> updatedMessages,
+        CancellationToken ct = default)
+    {
+        using var conn = _db.OpenConnection();
+        using var tx = conn.BeginTransaction();
+
+        foreach (var id in deletedMessageIds)
+        {
+            using var delete = conn.CreateCommand();
+            delete.Transaction = tx;
+            delete.CommandText = "DELETE FROM chat_messages WHERE id = $id AND session_id = $sid;";
+            delete.Parameters.AddWithValue("$id", id);
+            delete.Parameters.AddWithValue("$sid", sessionId);
+            delete.ExecuteNonQuery();
+        }
+
+        foreach (var message in updatedMessages)
+        {
+            using var update = conn.CreateCommand();
+            update.Transaction = tx;
+            update.CommandText = "UPDATE chat_messages SET json_value = $json WHERE id = $id AND session_id = $sid;";
+            update.Parameters.AddWithValue("$id", message.Id);
+            update.Parameters.AddWithValue("$sid", sessionId);
+            update.Parameters.AddWithValue("$json", JsonSerializer.Serialize(message, SqliteJson.Options));
+            update.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return Task.CompletedTask;
+    }
+
     public Task DeleteSessionAsync(string sessionId, CancellationToken ct = default)
     {
         using var conn = _db.OpenConnection();

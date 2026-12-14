@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using Microsoft.Extensions.Logging;
@@ -13,8 +14,11 @@ namespace EsCode.Infrastructure.Llm;
 
 public sealed class OpenAiCompatibleLlmClient : ILlmClient
 {
-    /// <summary>Longest wait for a chat request to start answering before it fails with a Network error.</summary>
-    public static readonly TimeSpan DefaultFirstByteTimeout = TimeSpan.FromSeconds(60);
+    /// <summary>
+    /// Longest wait for a chat request to start answering before it fails with a Network error, unless the
+    /// request sets its own (<see cref="LlmCompletionRequest.FirstByteTimeout"/>, from the settings).
+    /// </summary>
+    public static readonly TimeSpan DefaultFirstByteTimeout = TimeSpan.FromSeconds(LlmTimeouts.DefaultFirstByteSeconds);
 
     private const int MaxLoggedBodyLength = 2000;
 
@@ -29,8 +33,8 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         TimeSpan? firstByteTimeout = null)
     {
         _httpClient = httpClient;
-        _sender = new LlmHttpSender(httpClient, retryPolicy, firstByteTimeout ?? DefaultFirstByteTimeout);
         _logger = logger ?? NullLogger<OpenAiCompatibleLlmClient>.Instance;
+        _sender = new LlmHttpSender(httpClient, retryPolicy, firstByteTimeout ?? DefaultFirstByteTimeout, _logger);
     }
 
     public LlmProviderKind SupportedKind => LlmProviderKind.OpenAiCompatible;
@@ -53,7 +57,9 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             var shape = attempt;
             var withReasoning = includeReasoning;
             await foreach (var step in _sender.SendAsync(
-                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect, withReasoning), ct))
+                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect, withReasoning),
+                new LlmCallContext(request.Provider.Id, dialect.NormalizeModelId(request.ModelId), request.FirstByteTimeout),
+                ct))
             {
                 if (step.Retry is not null)
                 {
@@ -182,8 +188,11 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         _logger.LogWarning("LLM fallback for model {Model} at {Endpoint}: {Reason}", modelId, endpoint, reason);
     }
 
-    private static string Truncate(string body) =>
-        body.Length <= MaxLoggedBodyLength ? body : body[..MaxLoggedBodyLength] + "...";
+    private static string Truncate(string body)
+    {
+        var redacted = LlmFailureLog.Redact(body);
+        return redacted.Length <= MaxLoggedBodyLength ? redacted : redacted[..MaxLoggedBodyLength] + "...";
+    }
 
     public async Task<List<LlmModelInfo>> DiscoverModelsAsync(
         LlmProviderConfig provider,
@@ -219,11 +228,12 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
                             Id = id,
                             DisplayName = id,
                             ProviderId = provider.Id,
-                            ContextWindow = 32768,
-                            MaxOutputTokens = 4096,
+                            ContextWindow = KnownModelLimits.DefaultContextWindow,
+                            MaxOutputTokens = KnownModelLimits.DefaultMaxOutputTokens,
                             SupportsTools = true,
                             SupportsStreaming = true
                         });
+                        KnownModelLimits.ApplyTo(list[^1]);
                     }
                 }
             }

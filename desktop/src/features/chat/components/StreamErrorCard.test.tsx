@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { useSettingsStore } from '../../settings/store';
+import { makeModel, makeProvider } from '../../../test/factories';
 import type { AgentErrorInfo } from '../../../types/api';
 import { retryStatusText } from './retryStatusText';
 import { StreamErrorCard } from './StreamErrorCard';
@@ -55,5 +57,34 @@ describe('retryStatusText', () => {
     expect(retryStatusText({ attempt: 4, maxAttempts: 4, delaySeconds: 12.4, kind: 'RateLimit' })).toBe(
       'İstek limiti doldu, 12 sn sonra yeniden denenecek (deneme 4/4)…'
     );
+  });
+
+  it('offers "Listeyi yenile" for a retired model and refreshes the provider list', async () => {
+    const discoverModels = vi
+      .fn()
+      .mockResolvedValue(
+        makeProvider({ id: 'gemini', models: [makeModel('gemini-3.5-flash-lite'), makeModel('gemini-flash-latest')] })
+      );
+    useSettingsStore.setState({ discoverModels });
+    const retired: AgentErrorInfo = {
+      kind: 'ModelUnavailable',
+      userMessage:
+        "Model artık kullanılamıyor: gemini-2.5-flash. Model Studio'da listeyi yenileyip başka bir model seçin.",
+      detail: 'LLM API Error (404): no longer available to new users',
+      providerId: 'gemini',
+      modelId: 'gemini-2.5-flash'
+    };
+    render(<StreamErrorCard error={retired} onRetry={() => undefined} />);
+
+    await userEvent.click(screen.getByRole('button', { name: /Listeyi yenile/ }));
+
+    expect(discoverModels).toHaveBeenCalledWith('gemini');
+    expect(await screen.findByRole('status')).toHaveTextContent('Liste yenilendi: 2 model.');
+  });
+
+  it('has no refresh button for other errors', () => {
+    render(<StreamErrorCard error={error} onRetry={() => undefined} />);
+
+    expect(screen.queryByRole('button', { name: /Listeyi yenile/ })).toBeNull();
   });
 });

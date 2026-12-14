@@ -1,14 +1,15 @@
 using EsCode.Api.Contracts;
 using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EsCode.Api.Controllers;
 
 /// <summary>
-/// The code graph index, one per workspace root. Builds are queued and run in the background; the status
-/// endpoint reports progress. Index files live in the application data directory, never in the project.
+/// The code graph index: one index per root folder, queried together as one graph per workspace. Builds are
+/// queued and run in the background; the status endpoint reports progress. Index files live in the application data directory, never in the project.
 /// </summary>
 [ApiController]
 [Route("api/index")]
@@ -63,6 +64,36 @@ public sealed class IndexController : ControllerBase
         }
 
         return Ok(roots.Select(Describe).ToList());
+    }
+
+    /// <summary>
+    /// The layered sub-graph around a concept or symbol (<paramref name="query"/>) or around one file
+    /// (<paramref name="nodeId"/>, <c>rootName:path</c>), over all indexed roots of the target taken as one
+    /// graph. Read-only; depth and node count are clamped (see <see cref="CodeGraphQuery"/>).
+    /// </summary>
+    [HttpGet("graph")]
+    public async Task<ActionResult<CodeGraphResult>> Graph(
+        [FromQuery] string? workspacePath,
+        [FromQuery] string? workspaceId,
+        [FromQuery] string? query,
+        [FromQuery] string? nodeId,
+        [FromQuery] int? depth,
+        [FromQuery] int? maxNodes,
+        [FromQuery] string? direction,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(query) && string.IsNullOrWhiteSpace(nodeId))
+        {
+            return BadRequest(new ApiError("query or nodeId is required."));
+        }
+
+        var roots = await ResolveAsync(workspacePath, workspaceId, rootId: null, ct);
+        return Ok(_index.QueryGraph(roots, new CodeGraphQuery(
+            query,
+            nodeId,
+            depth ?? CodeGraphQuery.DefaultDepth,
+            maxNodes ?? CodeGraphQuery.DefaultMaxNodes,
+            string.IsNullOrWhiteSpace(direction) ? CodeGraphQuery.DirectionBoth : direction)));
     }
 
     private IndexRootStatusDto Describe(WorkspaceRoot root)

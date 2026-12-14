@@ -9,6 +9,9 @@ namespace EsCode.Infrastructure.Tools;
 
 public sealed class DefaultDenyToolBroker : IToolBroker
 {
+    /// <summary>A structured result larger than this is dropped; the text result is kept.</summary>
+    private const int MaxDisplayJsonChars = 400_000;
+
     private readonly Dictionary<string, IToolHandler> _handlers;
     private readonly IModePolicyService _modePolicyService;
     private readonly IAuditRepository _auditRepository;
@@ -114,7 +117,8 @@ public sealed class DefaultDenyToolBroker : IToolBroker
                 Allowed = result.Allowed,
                 Success = result.Success,
                 DurationMs = sw.ElapsedMilliseconds,
-                ResultContent = payload
+                ResultContent = payload,
+                DisplayJson = result.DisplayJson is { Length: <= MaxDisplayJsonChars } display ? display : null
             };
         }
         catch (Exception ex)

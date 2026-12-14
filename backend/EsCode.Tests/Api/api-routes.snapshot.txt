@@ -43,6 +43,7 @@ POST /api/git/unstage
 GET /api/health
 DELETE /api/index
 POST /api/index/build
+GET /api/index/graph
 GET /api/index/status
 GET /api/models/providers
 POST /api/models/providers

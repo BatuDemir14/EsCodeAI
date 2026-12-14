@@ -23,11 +23,16 @@ public sealed class McpSecretsAndEnvironmentTests
         await using var h = new McpManagerHarness();
         var saved = await h.Store.SaveAsync(new McpServerConfig
         {
-            Name = "secret", Command = "x", Env = new() { ["API_KEY"] = Secret, ["EMPTY"] = "" }
+            Name = "secret",
+            Command = "x",
+            Env = new() { ["API_KEY"] = Secret, ["EMPTY"] = "" }
         });
         await h.Store.SaveAsync(new McpServerConfig
         {
-            Name = "remote", Transport = "http", Url = "https://mcp.example.test/", Headers = new() { ["Authorization"] = "Bearer " + Secret }
+            Name = "remote",
+            Transport = "http",
+            Url = "https://mcp.example.test/",
+            Headers = new() { ["Authorization"] = "Bearer " + Secret }
         });
 
         Assert.DoesNotContain(Secret, RawTable(h.Db, "mcp_servers"));
@@ -51,7 +56,9 @@ public sealed class McpSecretsAndEnvironmentTests
 
         var save = await client.PostAsJsonAsync("/api/customize/mcp", new McpServerConfig
         {
-            Name = "api-secret", Command = "definitely-not-a-command-escode", Env = new() { ["TOKEN"] = Secret }
+            Name = "api-secret",
+            Command = "definitely-not-a-command-escode",
+            Env = new() { ["TOKEN"] = Secret }
         });
         save.EnsureSuccessStatusCode();
         Assert.DoesNotContain(Secret, await save.Content.ReadAsStringAsync());

@@ -44,6 +44,17 @@ jobs:
       - name: Test
         run: dotnet test backend/EsCode.sln --nologo --no-build --filter "FullyQualifiedName!~LiveLmStudio"
 
+      # Scripted mode: prepared model scripts through the real agent loop, no provider and no key. It checks
+      # the benchmark runner (isolation, caps, approval policy, hidden verification), not a model.
+      # A task whose toolchain (node, python) is missing is reported as skipped.
+      - name: Agent benchmark (scripted)
+        run: dotnet run --project backend/EsCode.Benchmarks --no-build -- --mode scripted --out benchmark-results
+
+      - name: Agent benchmark report
+        if: always()
+        shell: bash
+        run: if [ -f benchmark-results/report.md ]; then cat benchmark-results/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
   desktop:
     name: Desktop
     runs-on: ubuntu-latest

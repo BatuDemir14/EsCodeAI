@@ -190,5 +190,6 @@ public sealed class DatabaseCommandClassifierTests
     }
 
     [Fact]
-    public void NonDatabaseWork_IsNotFlagged() => Assert.Empty(Classify("npm test && dotnet build").Hits);
+    public void NonDatabaseWork_IsNotFlaggedAsDatabaseWork() =>
+        Assert.DoesNotContain(Classify("npm test && dotnet build").Hits, h => h.Rule.StartsWith("sql-", StringComparison.Ordinal));
 }

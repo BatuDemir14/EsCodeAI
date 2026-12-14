@@ -757,13 +757,16 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
 
         // 1. Policy matrix verification: "ask" vs "auto_build" vs "auto_all" vs CommandAllowlist
         var askSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "ask" };
-        Assert.False(approvalSvc.RequiresApproval("git status", askSettings)); // Read-only never needs approval
+        Assert.False(approvalSvc.RequiresApproval("pwd", askSettings)); // Provably harmless never needs approval
+        Assert.True(approvalSvc.RequiresApproval("git status", askSettings)); // issue #52: .git/config can make git run commands
         Assert.True(approvalSvc.RequiresApproval("npm install", askSettings));
         Assert.True(approvalSvc.RequiresApproval("dotnet build", askSettings));
 
         var autoBuildSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "auto_build" };
         Assert.False(approvalSvc.RequiresApproval("dotnet build --nologo", autoBuildSettings));
-        Assert.False(approvalSvc.RequiresApproval("npm run build", autoBuildSettings));
+        // npm scripts are judged by their body; without a working directory to read package.json from, they ask.
+        Assert.True(approvalSvc.RequiresApproval("npm run build", autoBuildSettings));
+        Assert.False(approvalSvc.RequiresApproval("dotnet test", autoBuildSettings));
         Assert.True(approvalSvc.RequiresApproval("npm install", autoBuildSettings)); // Mutating install still asks!
 
         var allowlistSettings = new AppSettings
@@ -777,7 +780,7 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
         var autoAllSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "auto_all" };
         // Issue #52: auto_all no longer skips commands that are not provably safe; the exact entry points stay free.
         Assert.True(approvalSvc.RequiresApproval("npm install", autoAllSettings));
-        Assert.False(approvalSvc.RequiresApproval("npm test", autoAllSettings));
+        Assert.False(approvalSvc.RequiresApproval("dotnet test", autoAllSettings));
         Assert.True(approvalSvc.RequiresApproval("rm -rf src", autoAllSettings));
 
         // 2. Live interactive approval flow via RunTerminalTool: Reject blocks, ApproveAndAllowAlways runs & updates settings!

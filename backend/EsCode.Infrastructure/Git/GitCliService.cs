@@ -247,7 +247,7 @@ public sealed class GitCliService : IGitService
         var psi = new ProcessStartInfo
         {
             FileName = "git",
-            Arguments = arguments,
+            Arguments = SafeGitInvocation.Arguments(arguments),
             WorkingDirectory = workingDir,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -256,6 +256,8 @@ public sealed class GitCliService : IGitService
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
+
+        SafeGitInvocation.Apply(psi);
 
         using var proc = new Process { StartInfo = psi };
         proc.Start();

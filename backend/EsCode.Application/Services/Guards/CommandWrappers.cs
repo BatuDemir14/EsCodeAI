@@ -42,6 +42,11 @@ internal static class CommandWrappers
         inner = null;
         if (program == "command" && words.Count > 1 && words[1].Text is "-v" or "-V") return true;
 
+        if (program is "export" or "set" or "setx" or "declare" or "typeset" or "local" or "readonly" or "set-item" or "set-variable" or "sv")
+        {
+            state.Unsure($"'{program}' ortam/kabuk değişkeni ayarlıyor; sonraki komutların ne çalıştıracağını değiştirebilir", raw);
+            return true;
+        }
         if (program == "env")
         {
             return UnwrapEnv(words, raw, state, out inner);
@@ -93,6 +98,7 @@ internal static class CommandWrappers
             if (t == "--") { i++; break; }
             if (IsAssignment(words[i]))
             {
+                state.Unsure($"'{t.Split('=')[0]}' ortam değişkeni ayarlanıyor", raw);
                 i++;
                 continue;
             }

@@ -34,14 +34,15 @@ internal sealed class VerificationCommandRunner
         CancellationToken ct)
     {
         // Issue #52: a verification command never deletes or overwrites anything without the user; skip it instead.
-        if (Guards.TerminalCommandGate.Assess(command, workingDir).Level is Application.Services.Guards.CommandSafety.Destructive or Application.Services.Guards.CommandSafety.Forbidden)
+        var assessment = Guards.TerminalCommandGate.Assess(command, workingDir);
+        if (assessment.Level is Application.Services.Guards.CommandSafety.Destructive or Application.Services.Guards.CommandSafety.Forbidden)
         {
             deferredNotes.Add($"skipped '{command}' (guarded command)");
             return null;
         }
 
         var liveSettings = await _settingsService.GetSettingsAsync(ct);
-        if (_approvalService.RequiresApproval(command, liveSettings))
+        if (Application.Services.Guards.CommandGuard.RequiresApproval(assessment, command, liveSettings))
         {
             var decision = await _approvalService.RequestApprovalAsync(
                 sessionId,

@@ -68,6 +68,10 @@ public sealed class DestructiveCommandBypassTests
                 "git remote rm origin", "git -c core.pager=x log", "git -C .. status", "git status --porcelain=v2 x", "cat /etc/passwd",
                 "cat ../secret.txt", "cat ~/.ssh/id_rsa", "head -n 5 C:/Windows/win.ini", "grep -r foo /", "ls -la /", "ls ..",
                 "echo -e x", "echo x > notes.md", "echo $HOME", "cat *.md", "wc -l notes.md | tee out.txt",
+                // fourth review: git is never safe (repository config), recursion and paths outside, env, scripts
+                "git status", "git diff", "git log --oneline -5", "git show HEAD", "ls -R", "grep -rn foo src", "grep -R foo .",
+                "cat missing-link.txt", "ls outside", "export PAGER=evil", "set -o vi", "declare -x A=1", "FOO=1 ls",
+                "$env:NODE_OPTIONS='--require evil'; npm test", "[Environment]::SetEnvironmentVariable('A','1')",
             })
             {
                 data.Add(c, dialect);
@@ -144,16 +148,8 @@ public sealed class DestructiveCommandBypassTests
     [InlineData("tail -5 notes.md")]
     [InlineData("wc -l src/app.js notes.md")]
     [InlineData("grep rm src/app.js")]
-    [InlineData("grep -rn rm src")]
-    [InlineData("grep -ri --include=.js foo src")]
     [InlineData("echo rm src")]
     [InlineData("echo hello world")]
-    [InlineData("git status")]
-    [InlineData("git status --short")]
-    [InlineData("git diff")]
-    [InlineData("git diff --stat HEAD -- src/app.js")]
-    [InlineData("git log --oneline -5")]
-    [InlineData("git show HEAD")]
     public void StrictSafe_RunsWithoutAsking(string command)
     {
         foreach (var dialect in new[] { ShellDialect.Posix, ShellDialect.Unknown })
@@ -193,4 +189,29 @@ public sealed class DestructiveCommandBypassTests
     [InlineData("npm run remove-unused")]
     public void OrdinaryWork_NeedsTheNormalApproval_ButIsNotDestructive(string command) =>
         Assert.Equal(CommandSafety.NeedsApproval, CommandGuard.Assess(command, Probe, ShellDialect.Posix).Level);
+
+    [Fact]
+    public void Findings_AlwaysWinOverTheUserAllowlistAndThePolicy()
+    {
+        var settings = new EsCode.Domain.Entities.AppSettings { TerminalApprovalPolicy = "auto_all", CommandAllowlist = ["npm", "psql"] };
+
+        foreach (var command in new[] { "npm run clean", "FOO=1 npm install", "npm install x" })
+        {
+            var assessment = CommandGuard.Assess(command, Probe, ShellDialect.Posix);
+            bool expected = assessment.Hits.Count > 0;
+            Assert.Equal(expected, CommandGuard.RequiresApproval(assessment, command, settings));
+        }
+        Assert.True(CommandGuard.RequiresApproval(CommandGuard.Assess("npm run clean", Probe, ShellDialect.Posix), "npm run clean", settings));
+        Assert.Equal(CommandSafety.Forbidden, CommandGuard.Assess("psql -c 'DROP TABLE t'", Probe, ShellDialect.Posix).Level);
+    }
+
+    [Fact]
+    public void ATestScriptThatDeletes_MakesEvenNpmTestAsk()
+    {
+        var probe = Probe with { ReadText = p => p == "package.json" ? "{ \"scripts\": { \"test\": \"rm -rf x && node --test\" } }" : null };
+
+        var assessment = CommandGuard.Assess("npm test", probe, ShellDialect.Posix);
+
+        Assert.Equal(CommandSafety.Destructive, assessment.Level);
+    }
 }

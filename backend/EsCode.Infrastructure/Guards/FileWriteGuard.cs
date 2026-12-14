@@ -68,6 +68,11 @@ public sealed class FileWriteGuard
         var unified = _diffs.GenerateUnifiedDiff(location.Address, original ?? string.Empty, proposed, out _, out int removed);
         var hits = EditScopeGuard.Evaluate(guardPath, original, proposed, removed, EditGuardThresholds.From(context.Settings));
         if (hits.Count == 0) return null;
+        if (GuardPath.Normalize(guardPath).Path.Split('/').Contains(".git"))
+        {
+            return $"Refused: '{location.Address}' is inside the repository's .git folder (its config can make git run commands). " +
+                   "The agent never writes there; ask the user to make such a change. The file was not changed.";
+        }
 
         var changed = unified.Replace("\r\n", "\n").Split('\n')
             .Skip(2)

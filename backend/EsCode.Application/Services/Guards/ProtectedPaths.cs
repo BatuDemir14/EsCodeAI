@@ -13,6 +13,19 @@ public static class ProtectedPaths
     public const string EnvFileRule = "env-file";
     public const string BuildConfigRule = "build-config";
     public const string PathUnsureRule = "path-unsure";
+    public const string EntryConfigRule = "build-entry-config";
+    public const string GitInternalsRule = "git-internals";
+
+    /// <summary>Files that decide what the build/test entry points (npm test, dotnet test, pytest …) execute.</summary>
+    private static readonly HashSet<string> EntryConfigNames = new(StringComparer.Ordinal)
+    {
+        "makefile", "gnumakefile", "justfile", ".justfile", ".npmrc", ".yarnrc", ".yarnrc.yml", "pytest.ini", "conftest.py",
+        "setup.cfg", "tox.ini", "noxfile.py", ".mocharc.js", ".mocharc.cjs", ".mocharc.json", ".mocharc.yml", "babel.config.js",
+        "build.rs"
+    };
+
+    private static readonly string[] EntryConfigPrefixes =
+        ["taskfile", "jest.config.", "vitest.config.", "vite.config.", "build.gradle", "settings.gradle", "karma.conf.", "playwright.config.", "webpack.config."];
 
     private static readonly HashSet<string> LockFileNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -38,6 +51,11 @@ public static class ProtectedPaths
             if (segments[i] == ".github" && segments[i + 1] == "workflows") return WorkflowRule;
         }
 
+        if (segments.Contains(".git") || name is ".gitmodules" or ".gitattributes") return GitInternalsRule;
+        if (EntryConfigNames.Contains(name) || EntryConfigPrefixes.Any(p => name.StartsWith(p, StringComparison.Ordinal)) || segments.Contains(".cargo") || segments.Contains(".husky"))
+        {
+            return EntryConfigRule;
+        }
         if (LockFileNames.Contains(name) || name.EndsWith(".lockfile", StringComparison.Ordinal)) return LockFileRule;
         if (name.StartsWith(".env", StringComparison.Ordinal)) return EnvFileRule;
         if (name.StartsWith("directory.build.", StringComparison.Ordinal) || name.StartsWith("directory.solution.", StringComparison.Ordinal) || name == "directory.packages.props" ||
@@ -55,6 +73,8 @@ public static class ProtectedPaths
         EnvFileRule => "Ortam değişkeni dosyası (.env) değişiyor",
         BuildConfigRule => "Ortak MSBuild yapılandırması (Directory.Build.*, Directory.Packages.props, .props/.targets) değişiyor",
         PathUnsureRule => "Dosya yolu güvenle çözümlenemedi (kısa ad, kök dışı ya da okunamayan yol); korumalı sayıldı",
+        EntryConfigRule => "Derleme/test komutlarının ne çalıştıracağını belirleyen yapılandırma dosyası değişiyor",
+        GitInternalsRule => "Git deposunun iç dosyaları (.git) değişiyor",
         _ => rule
     };
 }

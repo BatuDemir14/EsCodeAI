@@ -3,8 +3,8 @@ using EsCode.Application.Models;
 namespace EsCode.Application.Services.Guards;
 
 /// <summary>
-/// Project manifests (issue #52): ANY change to an existing manifest is asked about, except one that
-/// <see cref="AdditiveManifestChange"/> PROVES purely additive (a new dependency/script in <c>package.json</c>, a bumped
+/// Project manifests (issue #52): creating one, and ANY change to an existing one, is asked about, except a change that
+/// <see cref="AdditiveManifestChange"/> PROVES purely additive (a new dependency in <c>package.json</c>, a bumped
 /// dependency version, a new plain <c>PackageReference</c> in a project file). Manifests: <c>package.json</c>,
 /// <c>composer.json</c>, <c>pyproject.toml</c>, <c>Cargo.toml</c>, <c>go.mod</c>, <c>setup.cfg</c>, <c>setup.py</c>, <c>Gemfile</c>,
 /// <c>Pipfile</c>, <c>requirements*.txt</c>, <c>pom.xml</c>, <c>build.gradle(.kts)</c>, <c>*.csproj</c>/<c>*.fsproj</c>/<c>*.vbproj</c>
@@ -26,10 +26,17 @@ internal static class ManifestRules
         fileName.EndsWith(".csproj", StringComparison.Ordinal) || fileName.EndsWith(".fsproj", StringComparison.Ordinal) ||
         fileName.EndsWith(".vbproj", StringComparison.Ordinal);
 
-    public static IEnumerable<GuardRuleHit> Compare(string relativePath, string original, string proposed)
+    /// <param name="original">Current content, or null when the manifest is being created (always asked: it defines what builds and tests run).</param>
+    public static IEnumerable<GuardRuleHit> Compare(string relativePath, string? original, string proposed)
     {
         var name = GuardPath.Normalize(relativePath).FileName;
         if (!IsManifest(name) || string.Equals(original, proposed, StringComparison.Ordinal)) yield break;
+        if (original is null && name == "package.json" && AdditiveManifestChange.IsInertNewPackageJson(proposed)) yield break;
+        if (original is null)
+        {
+            yield return new GuardRuleHit(ManifestRule, "Yeni proje yapılandırma/bağımlılık dosyası oluşturuluyor", [$"{name}: derleme ve test komutlarının ne çalıştıracağını belirler"]);
+            yield break;
+        }
 
         bool additive = name switch
         {

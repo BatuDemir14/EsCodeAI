@@ -9,8 +9,9 @@ namespace EsCode.Application.Services.Guards;
 /// Proves that a manifest change is purely additive in a narrow, allowed way (issue #52); any doubt answers false
 /// (the change is then asked about).
 /// <list type="bullet">
-/// <item><c>package.json</c> (real JSON parser, both sides): new keys under <c>dependencies</c>/<c>devDependencies</c>/<c>scripts</c>,
-/// or a changed version string of an existing dependency; after undoing exactly those, the documents must be equal.</item>
+/// <item><c>package.json</c> (real JSON parser, both sides): new keys under <c>dependencies</c>/<c>devDependencies</c>, or a
+/// changed version string of an existing dependency; after undoing exactly those, the documents must be equal. Any
+/// change to <c>scripts</c> is NOT additive (scripts are what <c>npm test</c> runs).</item>
 /// <item>MSBuild project files (real XML parser, both sides): new <c>&lt;PackageReference Include="…" Version="…" /&gt;</c> elements
 /// with exactly those two attributes, no children and no condition, in an unconditional top-level <c>ItemGroup</c>;
 /// after removing them, the documents must be equal.</item>
@@ -24,7 +25,8 @@ internal static class AdditiveManifestChange
     {
         if (Parse(original) is not JsonObject before || Parse(proposed) is not JsonObject after) return false;
 
-        foreach (var section in DependencySections.Append("scripts"))
+        // scripts are never additive: they decide what "npm test"/"npm run build" execute.
+        foreach (var section in DependencySections)
         {
             if (after[section] is null) continue;
             if (after[section] is not JsonObject added) return false;
@@ -38,7 +40,7 @@ internal static class AdditiveManifestChange
                     if (added[key] is not JsonValue v || !v.TryGetValue<string>(out _)) return false;
                     added.Remove(key);
                 }
-                else if (section != "scripts" && added[key] is JsonValue nv && nv.TryGetValue<string>(out _) &&
+                else if (added[key] is JsonValue nv && nv.TryGetValue<string>(out _) &&
                          existing[key] is JsonValue ov && ov.TryGetValue<string>(out var oldVersion))
                 {
                     added[key] = oldVersion; // a version bump is allowed
@@ -48,6 +50,10 @@ internal static class AdditiveManifestChange
         }
         return JsonNode.DeepEquals(before, after);
     }
+
+    /// <summary>A new <c>package.json</c> that defines nothing that runs: a JSON object without <c>scripts</c>.</summary>
+    public static bool IsInertNewPackageJson(string proposed) =>
+        Parse(proposed) is JsonObject root && !root.ContainsKey("scripts");
 
     public static bool IsAdditiveProjectFile(string original, string proposed)
     {

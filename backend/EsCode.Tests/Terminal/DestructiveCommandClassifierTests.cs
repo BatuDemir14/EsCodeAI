@@ -13,13 +13,15 @@ public sealed class DestructiveCommandClassifierTests
     private static readonly HashSet<string> Dirs = new(StringComparer.Ordinal) { "src", "dist", "." };
 
     internal const string PackageJson = """
-        { "scripts": { "remove-unused": "grep -rl unused src", "clean": "rm -rf dist", "prebuild-docs": "echo pre", "build-docs": "echo docs" } }
+        { "scripts": { "remove-unused": "grep -rl unused src", "clean": "rm -rf dist", "prebuild-docs": "echo pre", "build-docs": "echo docs",
+          "test": "node --test", "build": "echo build", "lint": "echo lint", "typecheck": "echo types" } }
         """;
 
     internal static readonly PathProbe Probe = new(
         p => Files.Contains(Normalize(p)) || Dirs.Contains(Normalize(p)),
         p => Dirs.Contains(Normalize(p)),
-        p => Normalize(p) == "package.json" ? PackageJson : null);
+        p => Normalize(p) == "package.json" ? PackageJson : null,
+        p => !p.Replace('\\', '/').Split('/').Contains("..") && !p.StartsWith('/') && (Files.Contains(Normalize(p)) || Dirs.Contains(Normalize(p))));
 
     internal static string Normalize(string p) => p.Replace('\\', '/').TrimStart('.', '/').TrimEnd('/') is { Length: > 0 } t ? t : ".";
 
@@ -39,6 +41,9 @@ public sealed class DestructiveCommandClassifierTests
     [InlineData("find . -name '*.tmp' -exec rm {} \\;", "terminal-delete", true)]
     [InlineData("find . -type f | xargs rm", "terminal-delete", true)]
     [InlineData("npx rimraf dist", "terminal-delete", false)]
+    [InlineData("npm run clean", "terminal-delete", true)]
+    [InlineData("npm uninstall lodash", "terminal-delete", false)]
+    [InlineData("python -c \"import shutil; shutil.rmtree('src')\"", "terminal-delete", false)]
     [InlineData("sed -i 's/a/b/' src/app.js", "terminal-overwrite", false)]
     [InlineData("dotnet clean", "terminal-delete", true)]
     // git
@@ -155,7 +160,6 @@ public sealed class DestructiveCommandClassifierTests
     [InlineData("find . -name '*.js'")]
     [InlineData("node --check src/app.js")]
     [InlineData("pytest -q")]
-    [InlineData("npm run remove-unused")]
     [InlineData("npm run build-docs > /dev/null")]
     [InlineData("Get-Content notes.md | Select-String foo")]
     [InlineData("curl -s http://localhost:3000/health")]

@@ -18,33 +18,15 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
     }
 
     /// <summary>
-    /// Issue #52: only commands <see cref="CommandGuard"/> proves harmless skip the prompt under every policy; exact
-    /// build/test entry points also skip it under <c>auto_build</c> and <c>auto_all</c>; a prefix the user allowlisted
-    /// still vouches for one simple command that is not destructive. Everything else asks, <c>auto_all</c> included.
-    /// Destructive and forbidden commands are handled before this by the terminal tool (always asked / refused).
+    /// Issue #52: see <see cref="CommandGuard.RequiresApproval"/>. The terminal tool uses the same rule with the real
+    /// working directory; destructive and forbidden commands are handled before (always asked / refused).
     /// </summary>
     public bool RequiresApproval(string commandLine, AppSettings settings)
     {
         var trimmed = (commandLine ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(trimmed)) return false;
-
-        var safety = CommandGuard.Assess(trimmed, paths: null, CurrentDialect).Level;
-        if (safety == CommandSafety.Safe) return false;
-        if (safety is CommandSafety.Destructive or CommandSafety.Forbidden) return true;
-
-        // User-configured explicit command allowlist prefixes. A prefix vouches for one command only:
-        // "npm install; rm -rf x" must not ride through on an allowlisted "npm install".
-        if (settings.CommandAllowlist is { Count: > 0 } &&
-            ShellCommandSafety.IsSingleSimpleCommandForUserAllowlist(trimmed) &&
-            settings.CommandAllowlist.Any(prefix =>
-                !string.IsNullOrWhiteSpace(prefix) &&
-                trimmed.StartsWith(prefix.Trim(), StringComparison.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-
-        var policy = (settings.TerminalApprovalPolicy ?? "ask").Trim().ToLowerInvariant();
-        return !(safety == CommandSafety.EntryPoint && policy is "auto_build" or "auto_all");
+        // Without file-system access: path operands and package scripts cannot be proven harmless, so they ask.
+        return CommandGuard.RequiresApproval(CommandGuard.Assess(trimmed, paths: null, CurrentDialect), trimmed, settings);
     }
 
     /// <summary>The shell agent commands run in (see the terminal service): PowerShell on Windows, sh elsewhere.</summary>

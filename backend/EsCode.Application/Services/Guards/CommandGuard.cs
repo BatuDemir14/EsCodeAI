@@ -24,9 +24,31 @@ public static class CommandGuard
         if (hits.Any(h => h.Rule == "sql-forbidden")) return new CommandAssessment(CommandSafety.Forbidden, hits, warning);
         if (hits.Any(h => DestructiveRules.Contains(h.Rule))) return new CommandAssessment(CommandSafety.Destructive, hits, warning);
 
-        var strict = StrictSafeCommands.Check(commandLine, dialect);
+        var strict = StrictSafeCommands.Check(commandLine, dialect, paths);
         if (hits.Count == 0 && strict == StrictSafeCommands.Kind.Safe) return new CommandAssessment(CommandSafety.Safe, hits, null);
         if (hits.Count == 0 && strict == StrictSafeCommands.Kind.EntryPoint) return new CommandAssessment(CommandSafety.EntryPoint, hits, null);
         return new CommandAssessment(CommandSafety.NeedsApproval, hits, warning);
+    }
+
+    /// <summary>
+    /// Whether the normal approval must be asked for an assessed command. Findings always win: a user allowlist prefix
+    /// or a policy can only relax a command the classifier reported nothing about.
+    /// </summary>
+    public static bool RequiresApproval(CommandAssessment assessment, string commandLine, Domain.Entities.AppSettings settings)
+    {
+        if (assessment.Level == CommandSafety.Safe) return false;
+        if (assessment.Hits.Count > 0 || assessment.Level is CommandSafety.Destructive or CommandSafety.Forbidden) return true;
+
+        // A prefix the user allowlisted vouches for one simple command only ("npm install; rm -rf x" does not ride along).
+        var trimmed = commandLine.Trim();
+        if (settings.CommandAllowlist is { Count: > 0 } &&
+            ShellCommandSafety.IsSingleSimpleCommandForUserAllowlist(trimmed) &&
+            settings.CommandAllowlist.Any(prefix => !string.IsNullOrWhiteSpace(prefix) && trimmed.StartsWith(prefix.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        var policy = (settings.TerminalApprovalPolicy ?? "ask").Trim().ToLowerInvariant();
+        return !(assessment.Level == CommandSafety.EntryPoint && policy is "auto_build" or "auto_all");
     }
 }

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Guards;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure.Guards;
@@ -95,7 +96,7 @@ public sealed class RunTerminalTool : IToolHandler
 
         // Interactive User Approval Gate (respects TerminalApprovalPolicy & CommandAllowlist in Settings!).
         // A destructive command was already approved once by the gate above; that approval never extends further.
-        if (!gate.Approved && _approvalService.RequiresApproval(cmd, latestSettings))
+        if (!gate.Approved && CommandGuard.RequiresApproval(gate.Assessment, cmd, latestSettings))
         {
             var info = gate.Assessment.Hits.Count > 0 ? new ApprovalGuardInfo(gate.Assessment.Hits, [], null, gate.Assessment.Warning) : null;
             var decision = info is null

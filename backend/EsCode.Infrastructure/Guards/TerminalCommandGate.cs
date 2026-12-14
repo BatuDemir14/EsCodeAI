@@ -92,7 +92,8 @@ public sealed class TerminalCommandGate
         return new PathProbe(
             p => SafeIo(() => RealPath.Exists(Full(p)), true),
             p => SafeIo(() => Directory.Exists(Full(p)), false),
-            p => SafeIo(() => ReadInside(workingDirectory, Full(p)), null));
+            p => SafeIo(() => ReadInside(workingDirectory, Full(p)), null),
+            p => SafeIo(() => RealPath.RelativeToRoot(workingDirectory, Full(p)) is not null && RealPath.Exists(Full(p)), false));
     }
 
     private static string? ReadInside(string workingDirectory, string full)

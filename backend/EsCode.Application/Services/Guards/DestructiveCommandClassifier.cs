@@ -59,6 +59,10 @@ public static class DestructiveCommandClassifier
         {
             state.Findings.Add(DestructiveFindings.Delete, Shorten(commandLine));
         }
+        if (lowered.Contains("setenvironmentvariable", StringComparison.Ordinal) || lowered.Contains("$env:", StringComparison.Ordinal))
+        {
+            state.Unsure("Ortam değişkeni ayarlanıyor; sonraki komutların ne çalıştıracağını değiştirebilir", commandLine);
+        }
 
         var parsed = ShellLexer.Parse(commandLine, state.Dialect);
         if (!parsed.Succeeded)
@@ -103,6 +107,11 @@ public static class DestructiveCommandClassifier
             int start = 0;
             while (start < words.Count && (LeadingKeywords.Contains(words[start].Text) || CommandWrappers.IsAssignment(words[start])))
             {
+                if (CommandWrappers.IsAssignment(words[start]))
+                {
+                    // An environment variable can change what the command runs (PAGER, LESSOPEN, NODE_OPTIONS, PSQLRC …).
+                    state.Unsure($"'{words[start].Text.Split('=')[0]}' ortam değişkeni ayarlanıyor; komutun ne çalıştıracağını değiştirebilir", raw);
+                }
                 start++;
             }
             if (start >= words.Count) return;
@@ -138,7 +147,9 @@ public static class DestructiveCommandClassifier
     {
         if (DestructiveProgramRules.TryApply(program, words, raw, state)) return;
         if (DatabaseRules.TryApply(program, words, raw, state)) return;
-        MigrationRules.TryApply(program, words, raw, state);
+        if (MigrationRules.TryApply(program, words, raw, state)) return;
+        if (InterpreterRules.TryApply(program, words, raw, state)) return;
+        PackageScriptRules.TryApply(program, words, raw, state);
     }
 
     internal static string ProgramName(ShellWord word)

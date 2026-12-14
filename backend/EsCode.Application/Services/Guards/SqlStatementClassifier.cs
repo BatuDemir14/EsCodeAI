@@ -51,13 +51,15 @@ internal static class SqlStatementClassifier
         "CONFLICT", "KEY", "PRIMARY", "REFERENCES", "UNIQUE", "CHECK", "CONSTRAINT", "OUTPUT", "MATCHED", "USING"
     };
 
+    /// <summary>Every combination of backslash escapes, <c>--</c> comments and <c>#</c> comments.</summary>
+    private static readonly (bool Escapes, bool Dash, bool Hash)[] Readings =
+        [.. from e in new[] { false, true } from d in new[] { true, false } from h in new[] { false, true } select (e, d, h)];
+
     /// <summary>Judges the SQL; records what it finds in <paramref name="state"/>.</summary>
     public static void Classify(string sql, string raw, WalkState state)
     {
         // Every plausible reading (comment rules and string escapes differ between databases): the strictest wins.
-        foreach (var escapes in new[] { false, true })
-        foreach (var dash in new[] { true, false })
-        foreach (var hash in new[] { false, true })
+        foreach (var (escapes, dash, hash) in Readings)
         {
             var stripped = SqlText.Strip(sql, escapes, dash, hash);
             if (stripped is null)

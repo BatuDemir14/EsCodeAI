@@ -6,7 +6,8 @@ namespace EsCode.Application.Services.Guards;
 /// The scope guard of agent edits (issue #52): decides whether a change to a file touches protected content and
 /// must be approved by the user before it is written. Protected:
 /// <list type="bullet">
-/// <item>any change to an existing project manifest that is not PROVABLY additive (see <see cref="ManifestRules"/>);</item>
+/// <item>creating a project manifest, or any change to one that is not PROVABLY additive (see <see cref="ManifestRules"/>);</item>
+/// <item>build/test configuration that entry points execute (see <see cref="ProtectedPaths"/>), and anything under <c>.git</c>;</item>
 /// <item>any change to <c>.github/workflows/**</c>, lock files and <c>.env*</c> (also when the file is new);</item>
 /// <item>large deletions: more than <see cref="EditGuardThresholds.MaxRemovedLines"/> removed lines, more than
 /// <see cref="EditGuardThresholds.MaxRemovedPercent"/> percent of the file, or emptying a file.</item>
@@ -38,9 +39,8 @@ public static class EditScopeGuard
             hits.Add(new GuardRuleHit(pathRule, ProtectedPaths.TextFor(pathRule), [displayPath]));
         }
 
-        if (original is null) return hits;
-
         hits.AddRange(ManifestRules.Compare(relativePath, original, proposed));
+        if (original is null) return hits;
 
         if (LargeDeletion(original, proposed, removedLines, thresholds) is { } detail)
         {

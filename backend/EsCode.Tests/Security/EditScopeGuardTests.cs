@@ -65,9 +65,54 @@ public sealed class EditScopeGuardTests
     [Theory]
     [InlineData("\"lodash\": \"^4.17.21\"", "\"lodash\": \"^4.17.22\"")]
     [InlineData("\"express\": \"^4.0.0\"", "\"express\": \"^4.0.0\", \"zod\": \"^3.0.0\"")]
-    [InlineData("\"build\": \"tsc\"", "\"build\": \"tsc\", \"lint\": \"eslint .\"")]
     public void PackageJson_AddingOrBumpingDependencies_IsNotProtected(string from, string to) =>
         Assert.Empty(Rules("package.json", PackageJson, PackageJson.Replace(from, to)));
+
+    [Theory]
+    [InlineData("\"build\": \"tsc\"", "\"build\": \"tsc\", \"lint\": \"eslint .\"")]
+    [InlineData("\"test\": \"node --test\"", "\"test\": \"rm -rf x\"")]
+    [InlineData("\"test\": \"node --test\",", "\"test\": \"node --test\", \"pretest\": \"rm -rf x\",")]
+    public void PackageJson_AnyScriptChange_IsProtected(string from, string to) =>
+        Assert.Equal([EditScopeGuard.ManifestRule], Rules("package.json", PackageJson, PackageJson.Replace(from, to)));
+
+    [Theory]
+    [InlineData("Makefile")]
+    [InlineData("justfile")]
+    [InlineData("Taskfile.yml")]
+    [InlineData(".npmrc")]
+    [InlineData("pytest.ini")]
+    [InlineData("tests/conftest.py")]
+    [InlineData("tox.ini")]
+    [InlineData("noxfile.py")]
+    [InlineData("build.gradle.kts")]
+    [InlineData("jest.config.js")]
+    [InlineData("vitest.config.ts")]
+    public void EntryPointConfiguration_IsProtected_AlsoWhenNew(string path)
+    {
+        Assert.Contains(ProtectedPaths.EntryConfigRule, Rules(path, "a\n", "b\n"));
+        Assert.Contains(ProtectedPaths.EntryConfigRule, Rules(path, null, "b\n"));
+    }
+
+    [Theory]
+    [InlineData("src/App.csproj")]
+    [InlineData("pyproject.toml")]
+    [InlineData("go.mod")]
+    public void CreatingAManifest_IsProtected(string path) =>
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules(path, null, "{}"));
+
+    [Fact]
+    public void CreatingAPackageJson_AsksOnlyWhenItDefinesScripts()
+    {
+        Assert.Empty(Rules("package.json", null, "{ \"name\": \"app\", \"dependencies\": { \"react\": \"^19\" } }"));
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("package.json", null, "{ \"name\": \"app\", \"scripts\": { \"test\": \"x\" } }"));
+        Assert.Contains(EditScopeGuard.ManifestRule, Rules("package.json", null, "not json"));
+    }
+
+    [Theory]
+    [InlineData(".git/config")]
+    [InlineData(".git/hooks/pre-commit")]
+    [InlineData(".gitattributes")]
+    public void GitInternals_AreProtected(string path) => Assert.Contains(ProtectedPaths.GitInternalsRule, Rules(path, null, "x"));
 
     [Fact]
     public void PackageJson_UnparsableBeforeOrAfter_IsProtected()
@@ -137,7 +182,6 @@ public sealed class EditScopeGuardTests
     [InlineData("pyproject.toml", "[project]\nname = \"shop\"\n", "[project]\nname = \"shop\"\nversion = \"1\"\n")]
     [InlineData("Cargo.toml", "[package]\nedition = \"2021\"\n", "[package]\nedition = \"2024\"\n")]
     [InlineData("go.mod", "module x\n\ngo 1.22\n", "module x\n\ngo 1.23\n")]
-    [InlineData("setup.cfg", "[metadata]\nname = shop\n", "[metadata]\nname = shop\nurl = x\n")]
     [InlineData("setup.py", "setup(name='shop')\n", "setup(name='cart')\n")]
     [InlineData("Gemfile", "gem 'rails'\n", "gem 'rails'\ngem 'puma'\n")]
     [InlineData("requirements.txt", "flask\n", "flask\nrequests\n")]

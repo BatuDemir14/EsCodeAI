@@ -7,12 +7,12 @@ namespace EsCode.Application.Services.Guards;
 /// redirections, here-docs, substitutions, variables, globs, environment assignments or wrappers; (b) the program is a bare
 /// name from the lists below (no path separator); and (c) every argument matches that program's allowlist. File and
 /// path operands must be workspace-relative (no leading <c>/</c>, <c>~</c>, drive letter, <c>..</c> segment).
-/// <para><b>Safe</b> (no prompt under any policy): <c>pwd</c>; <c>ls</c> with flags from <c>-a -l -h -1 -R -r -t -S -d -F</c>;
+/// <para><b>Safe</b> (no prompt under any policy): <c>pwd</c>; <c>ls</c> with flags from <c>-a -l -h -1 -r -t -S -d -F</c>;
 /// <c>cat</c> (<c>-n</c>); <c>head</c>/<c>tail</c> (<c>-n N</c>, <c>-N</c>); <c>wc</c> (<c>-l -w -c -m</c>); <c>grep</c> with flags from
-/// <c>-r -R -n -i -l -L -c -v -w -x -E -F -H -h -o -s -I</c> and <c>--include=/--exclude=/--exclude-dir=</c>, a pattern and
-/// relative paths; <c>echo</c> with plain words; <c>git status</c>/<c>git diff</c>/<c>git log</c>/<c>git show</c> with flags from
-/// a fixed list (no <c>-O</c>, <c>--output</c>, <c>--ext-diff</c>, <c>--textconv</c>, <c>-c</c>, <c>--git-dir</c>, <c>--work-tree</c>,
-/// <c>--exec</c>, pager options) and revision/path operands.</para>
+/// <c>-n -i -l -L -c -v -w -x -E -F -H -h -o -s -I</c> (no recursion) and <c>--include=/--exclude=/--exclude-dir=</c>, a pattern
+/// and file operands; <c>echo</c> with plain words. Every path operand must resolve (symlinks included) inside the
+/// workspace. No recursive listing or search (a symlink could lead out), and no <c>git</c>: a repository's own
+/// <c>.git/config</c> can make even <c>git status</c> run commands.</para>
 /// <para><b>Entry points</b> (no prompt under <c>auto_build</c>/<c>auto_all</c>; asked under <c>ask</c> as before) — exact forms:
 /// <c>npm test</c>, <c>npm run test</c>, <c>npm run build</c>, <c>npm run lint</c>, <c>npm run typecheck</c>; <c>dotnet build</c>/<c>dotnet test</c>
 /// (+ <c>--no-build</c>, <c>--no-restore</c>, <c>--nologo</c>, <c>--filter V</c>, <c>-v/--verbosity q|quiet|m|minimal|n|normal</c>,
@@ -25,24 +25,12 @@ public static class StrictSafeCommands
 {
     public enum Kind { NotSafe, Safe, EntryPoint }
 
-    private const string LsFlags = "alh1RrtSdF";
-    private const string GrepFlags = "rRnilLcvwxEFHhosI";
+    private const string LsFlags = "alh1rtSdF";
+    private const string GrepFlags = "nilLcvwxEFHhosI";
 
-    private static readonly HashSet<string> GitDiffFlags = new(StringComparer.Ordinal)
-    {
-        "--stat", "--cached", "--staged", "--name-only", "--name-status", "--no-color", "--shortstat", "--numstat", "-w",
-        "--ignore-all-space", "--word-diff", "--no-ext-diff", "--no-textconv", "-p", "--patch", "--summary"
-    };
-
-    private static readonly HashSet<string> GitLogFlags = new(StringComparer.Ordinal)
-    {
-        "--oneline", "--stat", "--graph", "--decorate", "--all", "-p", "--patch", "--name-only", "--name-status", "--no-color",
-        "--reverse", "--first-parent", "--no-merges", "--shortstat", "-s", "--no-patch", "--no-ext-diff", "--no-textconv"
-    };
-
-    private static readonly string[] GitValueFlagPrefixes = ["--format=", "--pretty=", "--since=", "--until=", "--author=", "--grep=", "-U", "--max-count="];
-
-    public static Kind Check(string? commandLine, ShellDialect dialect)
+    /// <param name="paths">Used to prove every path operand of a safe command really lies inside the workspace (symlinks
+    /// resolved); without it no command with a path operand is safe.</param>
+    public static Kind Check(string? commandLine, ShellDialect dialect, PathProbe? paths = null)
     {
         // The existing trusted-command character rule applies first: letters, digits and "._/-=,+ " only (no quotes,
         // globs, '~', ':', '#', '$', non-ASCII …), and no "//" (network paths).
@@ -58,7 +46,7 @@ public static class StrictSafeCommands
         if (program.Contains('/') || program.Contains('\\') || program.Contains('=')) return Kind.NotSafe;
         var args = words.Skip(1).ToList();
 
-        if (IsSafe(program, args)) return Kind.Safe;
+        if (IsSafe(program, args) && OperandsInside(program, args, paths)) return Kind.Safe;
         return EntryPoints.Matches(program, args) ? Kind.EntryPoint : Kind.NotSafe;
     }
 
@@ -71,9 +59,22 @@ public static class StrictSafeCommands
         "wc" => args.All(a => a is "-l" or "-w" or "-c" or "-m" || IsRelativePath(a)) && args.Any(a => !a.StartsWith('-')),
         "grep" => Grep(args),
         "echo" => args.All(a => !a.StartsWith('-')),
-        "git" => Git(args),
         _ => false
     };
+
+    /// <summary>Every operand that names a path (and the working directory for a bare <c>ls</c>) must resolve inside the workspace.</summary>
+    private static bool OperandsInside(string program, List<string> args, PathProbe? paths)
+    {
+        var operands = program switch
+        {
+            "pwd" or "echo" => [],
+            "grep" => args.Where(a => !a.StartsWith('-')).Skip(1).ToList(),
+            _ => args.Where(a => !a.StartsWith('-') && !a.All(char.IsAsciiDigit)).ToList()
+        };
+        if (program == "ls" && operands.Count == 0) operands.Add(".");
+        if (operands.Count == 0) return true;
+        return paths?.IsInsideWorkspace is { } inside && operands.All(inside);
+    }
 
     private static bool HeadTail(List<string> args)
     {
@@ -107,35 +108,6 @@ public static class StrictSafeCommands
         return pattern;
     }
 
-    private static bool Git(List<string> args)
-    {
-        if (args.Count == 0) return false;
-        var flags = args[0] switch
-        {
-            "status" => new HashSet<string>(StringComparer.Ordinal) { "-s", "--short", "-b", "--branch", "--porcelain" },
-            "diff" => GitDiffFlags,
-            "log" or "show" => GitLogFlags,
-            _ => null
-        };
-        if (flags is null) return false;
-
-        bool afterDashes = false;
-        foreach (var a in args.Skip(1))
-        {
-            if (afterDashes) { if (!IsRelativePath(a)) return false; continue; }
-            if (a == "--") { afterDashes = true; continue; }
-            if (a.StartsWith('-'))
-            {
-                if (flags.Contains(a)) continue;
-                if (args[0] is "log" or "show" && (a.Length > 1 && a[1..].All(char.IsAsciiDigit) || GitValueFlagPrefixes.Any(p => a.StartsWith(p, StringComparison.Ordinal) && a.Length > p.Length))) continue;
-                return false;
-            }
-            if (args[0] == "status") return false;
-            if (!IsRevisionOrPath(a)) return false;
-        }
-        return true;
-    }
-
     private static bool IsShortFlags(string arg, string allowed) =>
         arg.Length > 1 && arg[0] == '-' && arg[1] != '-' && arg[1..].All(allowed.Contains);
 
@@ -143,13 +115,4 @@ public static class StrictSafeCommands
     internal static bool IsRelativePath(string arg) =>
         arg.Length > 0 && !arg.StartsWith('-') && !arg.StartsWith('/') && !arg.StartsWith('\\') && !arg.StartsWith('~') &&
         !arg.Contains(':') && arg.Replace('\\', '/').Split('/').All(s => s != "..");
-
-    /// <summary>A revision (<c>HEAD~1</c>, <c>main..feature</c>, <c>abc123</c>, <c>HEAD:src/a.js</c>) or a relative path.</summary>
-    private static bool IsRevisionOrPath(string arg)
-    {
-        var rev = arg.Split(':', 2)[0];
-        bool revOk = rev.Length > 0 && rev.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '/' or '~' or '^' or '-') && !rev.StartsWith('-');
-        var path = arg.Contains(':') ? arg.Split(':', 2)[1] : null;
-        return revOk && (path is null || path.Length == 0 || IsRelativePath(path)) && !arg.Split('/').Any(s => s == "..");
-    }
 }

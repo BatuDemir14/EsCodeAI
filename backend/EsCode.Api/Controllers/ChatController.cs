@@ -16,6 +16,7 @@ public sealed class ChatController : ControllerBase
     private readonly IAgentOrchestrator _orchestrator;
     private readonly IChatRepository _chatRepository;
     private readonly ITerminalApprovalService _terminalApprovalService;
+    private readonly IChatCompactor _chatCompactor;
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -26,8 +27,10 @@ public sealed class ChatController : ControllerBase
     public ChatController(
         IAgentOrchestrator orchestrator,
         IChatRepository chatRepository,
-        ITerminalApprovalService terminalApprovalService)
+        ITerminalApprovalService terminalApprovalService,
+        IChatCompactor chatCompactor)
     {
+        _chatCompactor = chatCompactor;
         _orchestrator = orchestrator;
         _chatRepository = chatRepository;
         _terminalApprovalService = terminalApprovalService;
@@ -64,6 +67,22 @@ public sealed class ChatController : ControllerBase
     {
         await _chatRepository.DeleteSessionAsync(id, ct);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Summarises the oldest messages of a session now. 200 carries the outcome (compacted, nothing to compact,
+    /// or failed with the session left unchanged); 404 for an unknown session, 409 while one is already running.
+    /// </summary>
+    [HttpPost("sessions/{id}/compact")]
+    public async Task<ActionResult<ChatCompactionResult>> CompactSession(string id, CancellationToken ct)
+    {
+        var result = await _chatCompactor.CompactSessionAsync(id, ct);
+        return result.Status switch
+        {
+            ChatCompactionStatus.SessionNotFound => NotFound(),
+            ChatCompactionStatus.Busy => Conflict(result),
+            _ => Ok(result)
+        };
     }
 
     [HttpPost("stream")]

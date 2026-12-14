@@ -148,7 +148,9 @@ public sealed class LlmTurnStreamer
         }
 
         result.Content = turnContent.ToString();
-        state.TotalPromptTokens += turnPromptTok ?? _historyBuilder.EstimateMessagesTokens(state.LlmMessages);
+        int requestTokens = turnPromptTok ?? _historyBuilder.EstimateMessagesTokens(state.LlmMessages);
+        state.ContextUsedTokens = requestTokens;
+        state.TotalPromptTokens += requestTokens;
         state.TotalCompletionTokens += turnCompletionTok ?? _contextEngine.EstimateTokens(
             turnReasoning.ToString() + result.Content +
             string.Join("", result.ToolCalls.Select(t => t.ArgumentsJson)));

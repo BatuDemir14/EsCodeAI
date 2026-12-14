@@ -5,6 +5,7 @@ GET /api/chat/sessions
 POST /api/chat/sessions
 DELETE /api/chat/sessions/{id}
 GET /api/chat/sessions/{id}
+POST /api/chat/sessions/{id}/compact
 POST /api/chat/stream
 GET /api/customize/mcp
 POST /api/customize/mcp

@@ -1,6 +1,7 @@
 using EsCode.Application.Interfaces;
 using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
+using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Application.Services.Rules;
 using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
@@ -91,6 +92,9 @@ public static class DependencyInjection
         services.AddSingleton<MultitaskCoordinator>();
         services.AddSingleton<QuickActionService>();
         services.AddSingleton<TurnInitializer>();
+        services.AddSingleton<ConversationSummarizer>();
+        services.AddSingleton<IChatCompactor, ChatCompactor>();
+        services.AddSingleton<TurnCompactionStep>();
         services.AddSingleton<IAgentOrchestrator, AgentOrchestrator>();
 
         return services;

@@ -1,0 +1,24 @@
+/* Application update notice (src/features/updates/UpdateBanner.tsx). */
+.update-banner {
+  position: fixed;
+  right: 16px;
+  bottom: 36px;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 460px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg-elevated, var(--bg-secondary));
+  color: var(--text-primary);
+  font-size: 13px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+.update-banner-notice {
+  flex-basis: 100%;
+  color: var(--text-secondary);
+  font-size: 12px;
+}

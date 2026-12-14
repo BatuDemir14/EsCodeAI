@@ -1,6 +1,7 @@
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Agent;
+using EsCode.Application.Services.Diagnostics;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure;
@@ -24,7 +25,12 @@ public sealed class AgentTestHost : IDisposable
 
     /// <param name="llmClient">Replaces the scripted LLM, e.g. a real HTTP client over a fake handler.</param>
     /// <param name="languageServers">Language-server options; off by default so no test starts a real server by accident.</param>
-    public AgentTestHost(bool useScriptedVerifier = false, ILlmClient? llmClient = null, LanguageServerOptions? languageServers = null)
+    /// <param name="diagnosticsFeedback">Replaces how long a write tool waits for diagnostics (default 3 s).</param>
+    public AgentTestHost(
+        bool useScriptedVerifier = false,
+        ILlmClient? llmClient = null,
+        LanguageServerOptions? languageServers = null,
+        DiagnosticsFeedbackOptions? diagnosticsFeedback = null)
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "EsCodeAgentUnit_" + Guid.NewGuid().ToString("N")[..10]);
         Workspace = Path.Combine(_tempDir, "ws");
@@ -33,6 +39,7 @@ public sealed class AgentTestHost : IDisposable
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "state.db"));
         services.AddSingleton(languageServers ?? LanguageServerOptions.Disabled);
+        if (diagnosticsFeedback is not null) services.AddSingleton(diagnosticsFeedback);
         services.AddSingleton<ILlmClient>(llmClient ?? Llm);
         services.AddSingleton<ILlmClientFactory>(new SingleClientFactory(llmClient ?? Llm));
         if (useScriptedVerifier)

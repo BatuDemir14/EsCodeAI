@@ -29,10 +29,19 @@ if (-not $env:ESCODE_API_TOKEN) {
     $env:ESCODE_API_TOKEN = -join ($tokenBytes | ForEach-Object { $_.ToString("x2") })
 }
 
+# True when the backend on $apiUrl holds our token. The token itself is never sent: the backend answers a random
+# challenge with HMAC-SHA256(SHA-256(token), "challenge:port"), so a foreign program on the port learns nothing.
 function Test-BackendAcceptsToken {
     try {
-        $resp = Invoke-RestMethod -Uri "$apiUrl/api/health" -TimeoutSec 2 -Headers @{ Authorization = "Bearer $($env:ESCODE_API_TOKEN)" }
-        return ($resp.authorized -eq $true)
+        $challengeBytes = New-Object byte[] 32
+        [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($challengeBytes)
+        $challenge = -join ($challengeBytes | ForEach-Object { $_.ToString("x2") })
+        $port = ([Uri]$apiUrl).Port
+        $resp = Invoke-RestMethod -Uri "$apiUrl/api/health?challenge=$challenge" -TimeoutSec 2
+        $key = [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($env:ESCODE_API_TOKEN))
+        $hmac = New-Object System.Security.Cryptography.HMACSHA256 (, $key)
+        $expected = -join ($hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("${challenge}:$port")) | ForEach-Object { $_.ToString("x2") })
+        return ($resp.proof -is [string]) -and ($resp.proof -ceq $expected)
     } catch {
         return $false
     }

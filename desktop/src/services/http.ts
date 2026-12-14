@@ -1,17 +1,21 @@
 import { getApiToken } from './apiAuth';
+import { DEFAULT_API_BASE_URL, getApiBaseUrl } from './backendUrl';
 
-export const BASE_URL = 'http://127.0.0.1:5188/api';
+/** The default base URL (dev server / tests). The real one comes from getApiBaseUrl(). */
+export const BASE_URL = DEFAULT_API_BASE_URL;
 
 /**
  * The one place that talks to the backend: adds the session token (`Authorization: Bearer ...`) and the JSON
- * content type to every request, streaming ones included. The token only ever travels in this header.
+ * content type to every request, streaming ones included. The token only ever travels in this header, and only
+ * to the backend URL the Electron main process reported (backendUrl.ts).
  */
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const baseUrl = await getApiBaseUrl();
   const token = await getApiToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
-  return fetch(`${BASE_URL}${path}`, { ...init, headers });
+  return fetch(`${baseUrl}${path}`, { ...init, headers });
 }
 
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {

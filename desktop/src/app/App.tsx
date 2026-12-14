@@ -7,6 +7,7 @@ import { useQueueDrain } from '../features/chat/hooks/useQueueDrain';
 import { EditorPane } from '../features/editor/components/EditorPane';
 import { FolderBrowserModal } from '../features/settings/components/FolderBrowserModal';
 import { useSettingsStore } from '../features/settings/store';
+import { UpdateBanner } from '../features/updates/UpdateBanner';
 import { ActivityBar } from './components/ActivityBar';
 import { PaneResizer } from './components/PaneResizer';
 import { QuickOpenPalette } from './components/QuickOpenPalette';
@@ -81,6 +82,7 @@ export const App: React.FC = () => {
       {showFolderBrowser && <FolderBrowserModal />}
 
       <QuickOpenPalette />
+      <UpdateBanner />
     </div>
   );
 };

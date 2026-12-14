@@ -47,6 +47,15 @@ Platform farkları:
 - Entegre terminal ve agent'ın `run_terminal` aracı komutları Windows'ta PowerShell, macOS/Linux'ta `/bin/sh` ile çalıştırır; arayüz buna göre "PowerShell" veya "Terminal" olarak etiketlenir.
 - Kısayol ipuçları macOS'ta `Cmd`, Windows/Linux'ta `Ctrl` olarak gösterilir.
 
+## Kurulabilir paketler ve güncelleme
+
+`desktop/` içinde `npm run pack` (klasör) veya `npm run dist` (kurulum dosyaları) .NET gerektirmeyen paketler
+üretir; `v*` etiketi `.github/workflows/release.yml` ile üç platform için taslak sürüm oluşturur. İmzalama için
+gereken gizli değişkenler (`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`,
+`APPLE_API_ISSUER`, `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`, `WIN_PUBLISHER_NAME`) ve güncelleme akışı:
+[docs/PAKETLEME_VE_GUNCELLEME.md](docs/PAKETLEME_VE_GUNCELLEME.md). Sertifika yoksa paketler imzasızdır ve
+kendini güncellemez.
+
 ## Mimari
 - `backend/EsCode.Domain` — Çekirdek varlıklar, enum'lar ve modeller
 - `backend/EsCode.Application` — `AgentOrchestrator`, `ToolLoopGuard`, `PlanExecutionService`, `ModelCapabilityService`, `TerminalApprovalService`, `MultiAgentManager`

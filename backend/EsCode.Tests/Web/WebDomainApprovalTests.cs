@@ -144,7 +144,7 @@ public sealed class WebDomainApprovalTests
         finally
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+            Checkpoints.CheckpointTestSupport.DeleteDirectory(dir);
         }
     }
 

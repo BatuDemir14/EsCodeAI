@@ -115,10 +115,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       selectedModeId: full.activeModeId || 'agent',
       streamError: null,
       stopReason: null,
-      contextUsage: null
+      contextUsage: null,
+      liveTodos: null
     });
   },
-  newSession: () => set({ activeSession: null, streamError: null, stopReason: null, contextUsage: null }),
+  newSession: () =>
+    set({ activeSession: null, streamError: null, stopReason: null, contextUsage: null, liveTodos: null }),
   deleteSession: async (id) => {
     await apiClient.deleteChatSession(id);
     const list = await useWorkspaceStore.getState().listChatSessions();

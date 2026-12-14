@@ -12,6 +12,9 @@ import { ComposerAttachments } from './ComposerAttachments';
 import { ComposerResizeHandle } from './ComposerResizeHandle';
 import { ComposerToolbar, type ComposerToolbarProps } from './ComposerToolbar';
 import { MentionMenu } from './MentionMenu';
+import { findActionCommand, type ActionCommandName, type ComposerCommand } from '../slashCommands/registry';
+import { SlashCommandMenu } from '../slashCommands/SlashCommandMenu';
+import { useSlashMenu } from '../slashCommands/useSlashMenu';
 
 export interface ChatComposerProps extends Omit<ComposerToolbarProps, 'canSend' | 'onSend' | 'onToggleMenu'> {
   prompt: string;
@@ -20,6 +23,10 @@ export interface ChatComposerProps extends Omit<ComposerToolbarProps, 'canSend' 
   onShowMenuChange: (show: boolean) => void;
   activeFilePath: string | null;
   skills: AgentSkill[];
+  /** Entries of the `/` menu (app actions, prompt commands, skills). */
+  commands: ComposerCommand[];
+  /** Runs an app command (`/clear`, `/compact`, ...) instead of sending a message. */
+  onRunAction: (name: ActionCommandName, args: string) => void;
   onSend: (prompt: string, attachedFiles: string[]) => void;
 }
 
@@ -31,6 +38,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   onShowMenuChange,
   activeFilePath,
   skills,
+  commands,
+  onRunAction,
   onSend,
   ...toolbar
 }) => {
@@ -38,7 +47,21 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const [composerHeight, setComposerHeight] = useState<number>(COMPOSER_DEFAULT_HEIGHT);
   const { pastedImages, onDrop, onPaste, removeImage, clearImages } = useImageAttachments();
 
+  const slashMenu = useSlashMenu({
+    prompt,
+    commands,
+    onPromptChange,
+    onRunAction: (name) => onRunAction(name, '')
+  });
+
   const handleSend = () => {
+    const action = pastedImages.length === 0 ? findActionCommand(prompt) : null;
+    if (action) {
+      onPromptChange('');
+      onRunAction(action.name, action.args);
+      return;
+    }
+    // Prompt commands (/review, custom files) and unknown /words are sent as typed; the backend expands commands.
     const outgoing = buildOutgoingPrompt(prompt, pastedImages);
     if (outgoing === null) return;
     onSend(outgoing, attachedFiles);
@@ -50,6 +73,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
 
   return (
     <div className="composer-outer">
+      {slashMenu.open && <SlashCommandMenu menu={slashMenu} />}
       {showMenu && (
         <MentionMenu
           activeFilePath={activeFilePath}
@@ -89,10 +113,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           }}
           placeholder={`Ask anything, @ to mention, / for actions (${shortcutLabel('Ctrl+V')} ile görsel yapıştır)`}
           aria-label="Agent'a mesaj yaz"
+          aria-autocomplete="list"
+          aria-controls={slashMenu.open ? slashMenu.listboxId : undefined}
+          aria-activedescendant={slashMenu.open ? slashMenu.optionId(slashMenu.activeIndex) : undefined}
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value)}
           onPaste={onPaste}
           onKeyDown={(e) => {
+            if (slashMenu.handleKeyDown(e)) return;
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               handleSend();

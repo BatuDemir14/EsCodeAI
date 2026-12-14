@@ -7,6 +7,7 @@ import type {
   PendingTerminalApproval,
   ToolExecutionRecord
 } from '../../types/api';
+import type { TodoItem } from '../../types/todos';
 
 /** Token usage and estimated cost the backend reported for the turn that is running or just ended. */
 export interface TurnUsage {
@@ -60,6 +61,8 @@ export interface ChatStreamState {
   streamDone: boolean;
   /** Why the backend stopped the last turn early (from `done`); null when it ended on its own. */
   stopReason: string | null;
+  /** The agent's to-do list from the latest `todos` event of this turn; null until one arrives (the stored one shows). */
+  liveTodos: TodoItem[] | null;
 }
 
 export const initialStreamState: ChatStreamState = {
@@ -76,7 +79,8 @@ export const initialStreamState: ChatStreamState = {
   isCompacting: false,
   contextUsage: null,
   streamDone: false,
-  stopReason: null
+  stopReason: null,
+  liveTodos: null
 };
 
 /** Resets the per-turn fields before a new turn starts; the token total carries over. */
@@ -94,7 +98,8 @@ export function beginStream<S extends ChatStreamState>(state: S, sessionId: stri
     retryStatus: null,
     isCompacting: false,
     streamDone: false,
-    stopReason: null
+    stopReason: null,
+    liveTodos: null
   };
 }
 
@@ -172,6 +177,8 @@ function reduceTurnEvent<S extends ChatStreamState>(state: S, evt: AgentStreamEv
     case 'error':
       if (evt.error) return { ...state, streamError: evt.error };
       return evt.text ? { ...state, streamError: toErrorInfo(evt.text) } : state;
+    case 'todos':
+      return evt.todos ? { ...state, liveTodos: evt.todos } : state;
     case 'done':
       return { ...state, streamDone: true, stopReason: evt.stopReason ?? null };
     case 'subagent':

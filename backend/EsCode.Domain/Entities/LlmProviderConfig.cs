@@ -18,6 +18,12 @@ public sealed class LlmProviderConfig
     /// Optional model of this provider used once when a call stays overloaded (503) after the retries; empty = off.
     /// </summary>
     public string? FallbackModel { get; set; }
+
+    /// <summary>
+    /// The account uses the provider's free tier (e.g. Gemini API free tier): cost estimates are 0 instead of the
+    /// list price, unless a model has its own price in Model Studio.
+    /// </summary>
+    public bool IsFreeTier { get; set; }
     public List<LlmModelInfo> Models { get; set; } = new();
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }

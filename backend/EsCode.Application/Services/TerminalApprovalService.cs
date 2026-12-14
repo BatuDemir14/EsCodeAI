@@ -58,10 +58,19 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         return new ListenerSubscription(_sessionListeners, sessionId);
     }
 
-    public async Task<TerminalApprovalDecision> RequestApprovalAsync(
+    public Task<TerminalApprovalDecision> RequestApprovalAsync(
         string? sessionId,
         string workingDirectory,
         string commandLine,
+        string reason,
+        CancellationToken ct = default) =>
+        RequestApprovalAsync(sessionId, PendingTerminalApprovalDto.KindTerminal, commandLine, workingDirectory, reason, ct);
+
+    public async Task<TerminalApprovalDecision> RequestApprovalAsync(
+        string? sessionId,
+        string kind,
+        string subject,
+        string detail,
         string reason,
         CancellationToken ct = default)
     {
@@ -79,7 +88,7 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         try
         {
             using var reg = ct.Register(() => tcs.TrySetCanceled(ct));
-            listener(new PendingTerminalApprovalDto(approvalId, commandLine, workingDirectory, reason));
+            listener(new PendingTerminalApprovalDto(approvalId, subject, detail, reason, kind));
             return await tcs.Task;
         }
         finally

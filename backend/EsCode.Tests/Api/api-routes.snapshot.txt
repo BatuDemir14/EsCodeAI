@@ -51,6 +51,12 @@ DELETE /api/index
 POST /api/index/build
 GET /api/index/graph
 GET /api/index/status
+POST /api/mcp/servers/{key}/approve
+GET /api/mcp/servers/{key}/log
+POST /api/mcp/servers/{key}/restart
+POST /api/mcp/servers/{key}/stop
+PUT /api/mcp/servers/{key}/tools/{toolName}/policy
+GET /api/mcp/status
 GET /api/models/providers
 POST /api/models/providers
 DELETE /api/models/providers/{id}

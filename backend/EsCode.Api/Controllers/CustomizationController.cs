@@ -18,13 +18,19 @@ public sealed class CustomizationController : ControllerBase
     private readonly IProjectRulesLoader _projectRulesLoader;
     private readonly ISettingsService _settingsService;
     private readonly WorkspaceRootResolver _roots;
+    private readonly IMcpServerConfigService _mcpServers;
+    private readonly IMcpClientManager _mcpClients;
 
     public CustomizationController(
         IRulesSkillsService rulesSkillsService,
         IProjectRulesLoader projectRulesLoader,
         ISettingsService settingsService,
-        WorkspaceRootResolver roots)
+        WorkspaceRootResolver roots,
+        IMcpServerConfigService mcpServers,
+        IMcpClientManager mcpClients)
     {
+        _mcpServers = mcpServers;
+        _mcpClients = mcpClients;
         _roots = roots;
         _rulesSkillsService = rulesSkillsService;
         _projectRulesLoader = projectRulesLoader;
@@ -90,18 +96,26 @@ public sealed class CustomizationController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>User-level MCP servers; environment and header values are masked.</summary>
     [HttpGet("customize/mcp")]
     public async Task<ActionResult<List<McpServerConfig>>> GetMcpServers(CancellationToken ct)
-        => Ok(await _rulesSkillsService.GetMcpServersAsync(ct));
+        => Ok(await _mcpServers.GetMaskedAsync(ct));
 
+    /// <summary>Stores the server (secrets encrypted; a masked value keeps the stored one) and applies it in the background.</summary>
     [HttpPost("customize/mcp")]
+    [BadRequestOnError]
     public async Task<ActionResult<McpServerConfig>> SaveMcpServer([FromBody] McpServerConfig server, CancellationToken ct)
-        => Ok(await _rulesSkillsService.SaveMcpServerAsync(server, ct));
+    {
+        var saved = await _mcpServers.SaveAsync(server, ct);
+        _mcpClients.EnsureStarted(null);
+        return Ok(saved);
+    }
 
     [HttpDelete("customize/mcp/{id}")]
     public async Task<IActionResult> DeleteMcpServer(string id, CancellationToken ct)
     {
-        await _rulesSkillsService.DeleteMcpServerAsync(id, ct);
+        await _mcpServers.DeleteAsync(id, ct);
+        await _mcpClients.StopAsync(id);
         return NoContent();
     }
 }

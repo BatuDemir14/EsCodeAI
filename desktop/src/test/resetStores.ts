@@ -6,6 +6,7 @@ import { useWorkspaceStore } from '../features/explorer/store';
 import { useGitStore } from '../features/git/store';
 import { useSettingsStore } from '../features/settings/store';
 import { useTerminalStore } from '../features/terminal/store';
+import { resetDraftState } from '../shared/hooks/useDraftState';
 import { useToastStore } from '../shared/stores/toastStore';
 
 const stores = [
@@ -25,4 +26,5 @@ export function resetStores(): void {
   for (const store of stores) {
     (store as { setState: (state: unknown, replace: true) => void }).setState(store.getInitialState(), true);
   }
+  resetDraftState();
 }

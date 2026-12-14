@@ -1,0 +1,110 @@
+/* Multi-root workspace: root sections in the explorer, repository groups in source control, group headings. */
+
+.root-section + .root-section {
+  margin-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 4px;
+}
+.root-section-header,
+.git-repo-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.root-section-header .tree-action-btn {
+  opacity: 0;
+  flex-shrink: 0;
+}
+.root-section-header:hover .tree-action-btn,
+.root-section-header:focus-within .tree-action-btn {
+  opacity: 1;
+}
+.root-section-toggle,
+.git-repo-header {
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.root-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.root-section-toggle:hover,
+.git-repo-header:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+.root-section-name,
+.git-repo-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.root-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--accent);
+}
+.root-branch.muted {
+  color: var(--text-muted);
+}
+
+.git-repo-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 4px;
+}
+.git-repo-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 4px 6px;
+}
+.git-repo-count {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: rgba(10, 132, 255, 0.22);
+  color: var(--text-primary);
+}
+
+.group-heading {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  margin: 4px 0 2px;
+}
+.group-heading-count {
+  font-weight: 500;
+}
+
+.editor-tab-root {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}

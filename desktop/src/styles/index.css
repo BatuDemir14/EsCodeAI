@@ -4,6 +4,7 @@
 @import './topbar.css';
 @import './activity-bar.css';
 @import './sidebar.css';
+@import './workspace-roots.css';
 @import './splitters.css';
 @import './editor.css';
 @import './dock.css';

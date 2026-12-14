@@ -1,13 +1,13 @@
 import React from 'react';
-import type { GitStatusSummary } from '../../../types/api';
+import type { GitRootStatus } from '../../../types/api';
 import { useGitStore } from '../store';
 import { GitBranch, Plus } from 'lucide-react';
 import { useDraftState } from '../../../shared/hooks/useDraftState';
 
-export const GitBranchBar: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
+export const GitBranchBar: React.FC<{ repo: GitRootStatus }> = ({ repo }) => {
   const git = useGitStore.getState();
-  const [newBranchName, setNewBranchName] = useDraftState('git.newBranchName', '');
-  const [showNewBranch, setShowNewBranch] = useDraftState('git.showNewBranch', false);
+  const [newBranchName, setNewBranchName] = useDraftState(`git.newBranchName:${repo.rootId}`, '');
+  const [showNewBranch, setShowNewBranch] = useDraftState(`git.showNewBranch:${repo.rootId}`, false);
 
   return (
     <>
@@ -16,11 +16,12 @@ export const GitBranchBar: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
         <select
           className="select-field"
           style={{ flex: 1 }}
-          value={gs.currentBranch}
-          onChange={(e) => git.checkout(e.target.value, false)}
+          aria-label={`Branch of ${repo.rootName}`}
+          value={repo.branch}
+          onChange={(e) => git.checkout(e.target.value, false, repo.rootPath)}
         >
-          {gs.branches.length === 0 && <option value={gs.currentBranch}>{gs.currentBranch || 'main'}</option>}
-          {gs.branches.map((b) => (
+          {!repo.branches.includes(repo.branch) && <option value={repo.branch}>{repo.branch || 'main'}</option>}
+          {repo.branches.map((b) => (
             <option key={b} value={b}>
               {b}
             </option>
@@ -44,7 +45,7 @@ export const GitBranchBar: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
             className="btn btn-primary"
             onClick={async () => {
               if (newBranchName.trim()) {
-                await git.checkout(newBranchName.trim(), true);
+                await git.checkout(newBranchName.trim(), true, repo.rootPath);
                 setNewBranchName('');
                 setShowNewBranch(false);
               }

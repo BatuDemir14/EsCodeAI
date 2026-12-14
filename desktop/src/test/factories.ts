@@ -2,12 +2,17 @@ import type {
   AgentSkill,
   AppSettings,
   ChatSession,
+  GitChangedFile,
+  GitRootStatus,
   LlmModelInfo,
   ModeProfile,
   PendingDiffChange,
   PendingTerminalApproval,
   ProviderViewDto,
-  ToolExecutionRecord
+  ToolExecutionRecord,
+  Workspace,
+  WorkspaceNode,
+  WorkspaceRoot
 } from '../types/api';
 
 export function makeTool(overrides: Partial<ToolExecutionRecord> = {}): ToolExecutionRecord {
@@ -132,4 +137,59 @@ export function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings 
     ignoredDirectories: [],
     ...overrides
   } as AppSettings;
+}
+
+export function makeRoot(name: string, overrides: Partial<WorkspaceRoot> = {}): WorkspaceRoot {
+  return { id: `root-${name}`, name, path: `/ws/${name}`, ...overrides };
+}
+
+/** A stored workspace over the named roots (`/ws/<name>` each). */
+export function makeWorkspace(rootNames: string[], overrides: Partial<Workspace> = {}): Workspace {
+  return {
+    id: 'ws-1',
+    name: rootNames[0] ?? 'workspace',
+    roots: rootNames.map((name) => makeRoot(name)),
+    createdAtUtc: '2026-01-01T00:00:00Z',
+    updatedAtUtc: '2026-01-01T00:00:00Z',
+    ...overrides
+  };
+}
+
+export function makeChange(relativePath: string, overrides: Partial<GitChangedFile> = {}): GitChangedFile {
+  return { relativePath, indexStatus: ' ', workTreeStatus: 'M', isStaged: false, displayStatus: 'M', ...overrides };
+}
+
+/** Git state of the root `name` (a repository on `main` unless overridden). */
+export function makeRepo(name: string, overrides: Partial<GitRootStatus> = {}): GitRootStatus {
+  return {
+    rootId: `root-${name}`,
+    rootName: name,
+    rootPath: `/ws/${name}`,
+    isRepo: true,
+    branch: 'main',
+    ahead: 0,
+    behind: 0,
+    changes: [],
+    branches: ['main'],
+    recentCommits: [],
+    remoteUrl: '',
+    ...overrides
+  };
+}
+
+/** Tree node; a node with children is a directory. */
+export function makeNode(
+  relativePath: string,
+  children?: WorkspaceNode[],
+  overrides: Partial<WorkspaceNode> = {}
+): WorkspaceNode {
+  return {
+    name: relativePath.split('/').pop() ?? '',
+    relativePath,
+    isDirectory: Boolean(children),
+    sizeBytes: 0,
+    hasPendingDiff: false,
+    children: children ?? [],
+    ...overrides
+  };
 }

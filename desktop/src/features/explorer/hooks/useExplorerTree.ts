@@ -4,6 +4,7 @@ import type { WorkspaceNode } from '../../../types/api';
 import { useChatStore } from '../../chat/store';
 import { useEditorStore } from '../../editor/store';
 import { cleanEntryName, joinRelativePath, renamedPath, targetFolderForNode } from '../paths';
+import { isMultiRoot } from '../roots';
 import { useWorkspaceStore } from '../store';
 import type { ContextMenuState, CreateKind, InlineCreateState, TreeController } from '../types';
 import { useDraftState } from '../../../shared/hooks/useDraftState';
@@ -16,6 +17,8 @@ export function useExplorerTree() {
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const activeFilePath = useEditorStore((s) => s.activeFilePath);
+  // With several roots every tree path is a `rootName:relative/path` address.
+  const multiRoot = useWorkspaceStore((s) => isMultiRoot(s.roots));
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -31,7 +34,7 @@ export function useExplorerTree() {
   const controller = useMemo<TreeController>(() => {
     const select = (n: WorkspaceNode) => {
       setSelectedPath(n.relativePath);
-      setSelectedFolderRel(targetFolderForNode(n));
+      setSelectedFolderRel(targetFolderForNode(n, multiRoot));
     };
     return {
       activeFilePath,
@@ -57,7 +60,7 @@ export function useExplorerTree() {
         const cleanName = cleanEntryName(name);
         setInlineCreate(null);
         if (!cleanName) return;
-        const fullRel = joinRelativePath(parentDirRel, cleanName);
+        const fullRel = joinRelativePath(parentDirRel, cleanName, multiRoot);
         const workspace = useWorkspaceStore.getState();
         await (kind === 'file' ? workspace.createFile(fullRel) : workspace.createFolder(fullRel));
       },
@@ -65,17 +68,18 @@ export function useExplorerTree() {
       onStartRename: (rel) => setRenamingPath(rel),
       onCommitRename: async (oldRel, newName) => {
         setRenamingPath(null);
-        const nextRel = renamedPath(oldRel, newName);
+        const nextRel = renamedPath(oldRel, newName, multiRoot);
         if (nextRel) await useWorkspaceStore.getState().renamePath(oldRel, nextRel);
       },
       onCancelRename: () => setRenamingPath(null),
       onDeletePath: (rel) => void useWorkspaceStore.getState().deletePath(rel),
       onAddPathToChat: (rel) => useChatStore.getState().insertIntoPrompt(`@${rel} `)
     };
-  }, [activeFilePath, selectedPath, renamingPath, inlineCreate, setSelectedPath, setSelectedFolderRel]);
+  }, [activeFilePath, selectedPath, renamingPath, inlineCreate, setSelectedPath, setSelectedFolderRel, multiRoot]);
 
   return {
     controller,
+    multiRoot,
     selectedFolderRel,
     ctxMenu,
     closeContextMenu: () => setCtxMenu(null),

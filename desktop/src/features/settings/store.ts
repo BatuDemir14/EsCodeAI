@@ -31,6 +31,11 @@ export interface SettingsState {
   /** Picks the chat model, remembers it locally and stores it as the backend default. */
   selectProviderAndModel: (providerId: string, modelId: string) => void;
   saveSettings: (next: AppSettings) => Promise<void>;
+  /**
+   * Records which workspace is open. The backend stores it in the same settings object, so every settings
+   * save has to carry the current value or the workspace would not come back on the next start.
+   */
+  noteActiveWorkspace: (workspaceId: string, workspacePath: string) => void;
   reloadSettings: () => Promise<void>;
   saveProvider: (provider: Record<string, unknown>, rawApiKey?: string | null) => Promise<void>;
   deleteProvider: (id: string) => Promise<void>;
@@ -64,9 +69,21 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   saveSettings: async (next) => {
-    const saved = await apiClient.saveSettings(next);
+    // `next` may be a draft made before the workspace changed; the open workspace always wins.
+    const current = get().settings;
+    const saved = await apiClient.saveSettings(
+      current
+        ? { ...next, activeWorkspaceId: current.activeWorkspaceId, activeWorkspacePath: current.activeWorkspacePath }
+        : next
+    );
     set({ settings: saved });
   },
+  noteActiveWorkspace: (workspaceId, workspacePath) =>
+    set((s) =>
+      s.settings
+        ? { settings: { ...s.settings, activeWorkspaceId: workspaceId || null, activeWorkspacePath: workspacePath } }
+        : s
+    ),
   reloadSettings: async () => {
     set({ settings: await apiClient.getSettings() });
   },

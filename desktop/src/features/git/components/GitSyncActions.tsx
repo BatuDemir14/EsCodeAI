@@ -1,27 +1,28 @@
 import React from 'react';
 import { Download, RefreshCw, Upload } from 'lucide-react';
-import type { GitStatusSummary } from '../../../types/api';
+import type { GitRootStatus } from '../../../types/api';
 import { useGitStore } from '../store';
 
-export const GitSyncActions: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
+export const GitSyncActions: React.FC<{ repo: GitRootStatus }> = ({ repo }) => {
   const git = useGitStore.getState();
+  const root = repo.rootPath;
   return (
     <>
       <div style={{ display: 'flex', gap: 5 }}>
         <button
           className="btn"
           style={{ flex: 1, fontSize: 11.5 }}
-          onClick={git.fetch}
+          onClick={() => void git.fetch(root)}
           title="Uzak depoyu güncelle (git fetch)"
           aria-label="Uzak depoyu güncelle (git fetch)"
         >
           <RefreshCw size={11} /> Fetch
         </button>
-        <button className="btn" style={{ flex: 1, fontSize: 11.5 }} onClick={git.pull}>
-          <Download size={11} /> Pull{gs.behind > 0 ? ` ↓${gs.behind}` : ''}
+        <button className="btn" style={{ flex: 1, fontSize: 11.5 }} onClick={() => void git.pull(root)}>
+          <Download size={11} /> Pull{repo.behind > 0 ? ` ↓${repo.behind}` : ''}
         </button>
-        <button className="btn" style={{ flex: 1, fontSize: 11.5 }} onClick={git.push}>
-          <Upload size={11} /> Push{gs.ahead > 0 ? ` ↑${gs.ahead}` : ''}
+        <button className="btn" style={{ flex: 1, fontSize: 11.5 }} onClick={() => void git.push(root)}>
+          <Upload size={11} /> Push{repo.ahead > 0 ? ` ↑${repo.ahead}` : ''}
         </button>
       </div>
 
@@ -29,7 +30,7 @@ export const GitSyncActions: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
         <button
           className="btn"
           style={{ flex: 1, fontSize: 11 }}
-          onClick={git.stageAll}
+          onClick={() => void git.stageAll(root)}
           title="Stage All Changes"
           aria-label="Stage All Changes"
         >
@@ -38,7 +39,7 @@ export const GitSyncActions: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
         <button
           className="btn"
           style={{ flex: 1, fontSize: 11 }}
-          onClick={git.stash}
+          onClick={() => void git.stash(root)}
           title="Değişiklikleri geçici sakla (git stash)"
           aria-label="Değişiklikleri geçici sakla (git stash)"
         >
@@ -47,7 +48,7 @@ export const GitSyncActions: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
         <button
           className="btn"
           style={{ flex: 1, fontSize: 11 }}
-          onClick={git.stashPop}
+          onClick={() => void git.stashPop(root)}
           title="Saklanan değişiklikleri geri al (git stash pop)"
           aria-label="Saklanan değişiklikleri geri al (git stash pop)"
         >

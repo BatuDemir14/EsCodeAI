@@ -1,9 +1,11 @@
 import React from 'react';
-import { FilePlus, FolderOpen, FolderPlus, RefreshCw } from 'lucide-react';
+import { FilePlus, FolderInput, FolderOpen, FolderPlus, RefreshCw } from 'lucide-react';
 import { SidebarPanel } from '../../../shared/ui/SidebarPanel';
 import { useExplorerTree } from '../hooks/useExplorerTree';
 import { useWorkspaceStore } from '../store';
+import { useGitStore } from '../../git/store';
 import { ExplorerContextMenu } from './ExplorerContextMenu';
+import { RootSection } from './RootSection';
 import { TreeNodeItem } from './TreeNodeItem';
 
 export const ExplorerPanel: React.FC = () => {
@@ -11,8 +13,14 @@ export const ExplorerPanel: React.FC = () => {
   const tree = useWorkspaceStore((s) => s.tree);
   const openFolderPicker = useWorkspaceStore((s) => s.openFolderPicker);
   const refresh = useWorkspaceStore((s) => s.refresh);
+  const addFolderPicker = useWorkspaceStore((s) => s.addFolderPicker);
+  const removeRoot = useWorkspaceStore((s) => s.removeRoot);
+  const repos = useGitStore((s) => s.repos);
   const explorer = useExplorerTree();
-  const { controller, selectedFolderRel, ctxMenu } = explorer;
+  const { controller, multiRoot, ctxMenu } = explorer;
+  // With several roots a new entry needs a root: the selected folder, or else the first root.
+  const firstRootFolder = multiRoot ? (tree?.children[0]?.relativePath ?? '') : '';
+  const selectedFolderRel = explorer.selectedFolderRel || firstRootFolder;
 
   return (
     <SidebarPanel
@@ -43,6 +51,16 @@ export const ExplorerPanel: React.FC = () => {
           >
             <FolderOpen size={14} />
           </button>
+          {workspacePath && (
+            <button
+              className="icon-btn"
+              title="Workspace'e klasör ekle"
+              aria-label="Workspace'e klasör ekle"
+              onClick={() => void addFolderPicker()}
+            >
+              <FolderInput size={14} />
+            </button>
+          )}
           <button className="icon-btn" title="Refresh" aria-label="Refresh" onClick={() => void refresh()}>
             <RefreshCw size={14} />
           </button>
@@ -61,7 +79,7 @@ export const ExplorerPanel: React.FC = () => {
           if (e.key === 'Escape' && e.target === e.currentTarget) explorer.clearSelection();
         }}
         onContextMenu={(e) => {
-          if (e.target === e.currentTarget && tree) explorer.openRootContextMenu(e, tree);
+          if (e.target === e.currentTarget && tree && !multiRoot) explorer.openRootContextMenu(e, tree);
         }}
       >
         {!workspacePath ? (
@@ -71,6 +89,16 @@ export const ExplorerPanel: React.FC = () => {
               <FolderOpen size={13} /> Open Folder
             </button>
           </div>
+        ) : tree && multiRoot ? (
+          tree.children.map((root) => (
+            <RootSection
+              key={root.rootId ?? root.name}
+              node={root}
+              repo={repos.find((r) => r.rootId === root.rootId)}
+              ctl={controller}
+              onRemove={(rootId) => void removeRoot(rootId)}
+            />
+          ))
         ) : tree ? (
           <TreeNodeItem node={tree} depth={0} ctl={controller} />
         ) : (
@@ -86,6 +114,8 @@ export const ExplorerPanel: React.FC = () => {
           onAddPathToChat={controller.onAddPathToChat}
           onRename={explorer.startRename}
           onDeletePath={controller.onDeletePath}
+          multiRoot={multiRoot}
+          onRemoveRoot={multiRoot ? (rootId) => void removeRoot(rootId) : undefined}
         />
       )}
     </SidebarPanel>

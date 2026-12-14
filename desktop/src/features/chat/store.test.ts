@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLayoutStore } from '../../app/layoutStore';
 import { apiClient } from '../../services/apiClient';
 import { useToastStore } from '../../shared/stores/toastStore';
-import { makeApproval, makeSession, makeSettings, makeTool } from '../../test/factories';
+import { makeApproval, makeSession, makeSettings, makeTool, makeWorkspace } from '../../test/factories';
 import { resetStores } from '../../test/resetStores';
 import type { AgentStreamEvent, ChatSession } from '../../types/api';
+import { useWorkspaceStore } from '../explorer/store';
 import { useSettingsStore } from '../settings/store';
 import { useChatStore } from './store';
 
@@ -60,6 +61,28 @@ describe('chatStore', () => {
     expect(after.activeSession).toEqual(saved);
     expect(after.sessions).toEqual([saved]);
     expect(after.sessionTokenTotal).toBe(15);
+  });
+
+  it('executeTurn runs against the whole workspace when several roots are open', async () => {
+    const workspace = makeWorkspace(['api', 'mobil']);
+    useWorkspaceStore.setState({
+      workspaceId: workspace.id,
+      roots: workspace.roots,
+      workspacePath: '/ws/api',
+      refresh: vi.fn().mockResolvedValue(undefined)
+    });
+    const stream = vi.spyOn(apiClient, 'streamChatTurn').mockResolvedValue(undefined);
+
+    await useChatStore.getState().executeTurn('rename the route in both projects', ['mobil:App.tsx']);
+    useWorkspaceStore.setState({ roots: workspace.roots.slice(0, 1) });
+    await useChatStore.getState().executeTurn('single folder again', []);
+
+    expect(stream.mock.calls[0][0]).toMatchObject({
+      workspaceId: 'ws-1',
+      workspacePath: '/ws/api',
+      attachedFiles: ['mobil:App.tsx']
+    });
+    expect(stream.mock.calls[1][0].workspaceId).toBeNull();
   });
 
   it('executeTurn keeps the typed agent error for the in-chat card and shows no raw toast', async () => {

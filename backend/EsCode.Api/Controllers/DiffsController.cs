@@ -44,9 +44,9 @@ public sealed class DiffsController : ControllerBase
 
     [HttpPost("diffs/accept-all")]
     public async Task<IActionResult> AcceptAll([FromBody] BulkWorkspaceDto dto, CancellationToken ct)
-        => Ok(new { count = await _diffReviewService.AcceptAllAsync(dto.WorkspacePath, ct) });
+        => Ok(new { count = await _diffReviewService.AcceptAllAsync(dto.WorkspacePath ?? string.Empty, ct) });
 
     [HttpPost("diffs/reject-all")]
     public async Task<IActionResult> RejectAll([FromBody] BulkWorkspaceDto dto, CancellationToken ct)
-        => Ok(new { count = await _diffReviewService.RejectAllAsync(dto.WorkspacePath, ct) });
+        => Ok(new { count = await _diffReviewService.RejectAllAsync(dto.WorkspacePath ?? string.Empty, ct) });
 }

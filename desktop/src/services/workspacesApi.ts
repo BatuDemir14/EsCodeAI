@@ -17,6 +17,9 @@ export const workspacesApi = {
   get: (workspaceId: string) => requestJson<Workspace>(`/workspaces/${id(workspaceId)}`),
   create: (paths: string[], name?: string) =>
     requestJson<Workspace>('/workspaces', { method: 'POST', body: JSON.stringify({ name, paths }) }),
+  /** The single-root workspace of a folder (created when missing); it becomes the active workspace. */
+  open: (path: string) =>
+    requestJson<Workspace>('/workspaces/open', { method: 'POST', body: JSON.stringify({ path }) }),
   remove: (workspaceId: string) => requestJson<void>(`/workspaces/${id(workspaceId)}`, { method: 'DELETE' }),
   addRoot: (workspaceId: string, path: string, name?: string) =>
     requestJson<Workspace>(`/workspaces/${id(workspaceId)}/roots`, {

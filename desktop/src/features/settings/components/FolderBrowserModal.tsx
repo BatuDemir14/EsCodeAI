@@ -10,7 +10,13 @@ import type { FolderEntry } from '../types';
 export const FolderBrowserModal: React.FC = () => {
   const [initialPath] = useState(() => useWorkspaceStore.getState().workspacePath);
   const onClose = () => useLayoutStore.getState().setShowFolderBrowser(false);
-  const onSelectFolder = (fullPath: string) => void useWorkspaceStore.getState().switchWorkspace(fullPath);
+  // 'add' puts the folder next to the open ones; 'open' replaces the workspace with it.
+  const addMode = useWorkspaceStore((s) => s.folderPickerMode === 'add');
+  const title = addMode ? "Workspace'e Klasör Ekle" : 'Select Workspace Folder';
+  const onSelectFolder = (fullPath: string) => {
+    const workspace = useWorkspaceStore.getState();
+    void (addMode ? workspace.addFolder(fullPath) : workspace.switchWorkspace(fullPath));
+  };
   const [currentPath, setCurrentPath] = useState(initialPath);
   const [parentPath, setParentPath] = useState<string | null | undefined>(null);
   const [dirs, setDirs] = useState<FolderEntry[]>([]);
@@ -48,11 +54,11 @@ export const FolderBrowserModal: React.FC = () => {
         }}
         role="dialog"
         aria-modal="true"
-        aria-label="Select Workspace Folder"
+        aria-label={title}
       >
         <div className="setting-row">
           <strong style={{ fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <FolderOpen size={16} color="var(--accent)" /> Select Workspace Folder
+            <FolderOpen size={16} color="var(--accent)" /> {title}
           </strong>
           <button className="icon-btn" aria-label="Close" onClick={onClose}>
             <X size={16} />
@@ -86,7 +92,7 @@ export const FolderBrowserModal: React.FC = () => {
             Go
           </button>
           <button className="btn btn-primary" onClick={() => onSelectFolder(manualInput || currentPath)}>
-            Open Workspace
+            {addMode ? 'Klasörü Ekle' : 'Open Workspace'}
           </button>
         </div>
 

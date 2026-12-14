@@ -102,12 +102,22 @@ public sealed class ContextAssembler : IContextAssembler
         CancellationToken ct = default) =>
         (await BuildSystemPromptPartsAsync(mode, workspace, userPrompt, ct)).Full;
 
-    public async Task<SystemPromptParts> BuildSystemPromptPartsAsync(
+    public Task<SystemPromptParts> BuildSystemPromptPartsAsync(
         ModeProfile mode,
         string workspace,
         string userPrompt,
+        CancellationToken ct = default) =>
+        BuildSystemPromptPartsAsync(mode, Workspace.SingleRoot(workspace), userPrompt, ct);
+
+    public async Task<SystemPromptParts> BuildSystemPromptPartsAsync(
+        ModeProfile mode,
+        Workspace openWorkspace,
+        string userPrompt,
         CancellationToken ct = default)
     {
+        var rootPaths = openWorkspace.Roots.Select(r => r.Path).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        var workspace = rootPaths.FirstOrDefault() ?? string.Empty;
+
         // Everything appended to `sb` must be identical on every turn of a session: it is the cached prefix.
         // Text that depends on the current prompt goes to `perTurn`.
         var sb = new StringBuilder();
@@ -127,9 +137,9 @@ public sealed class ContextAssembler : IContextAssembler
             }
         }
 
-        var projectRules = string.IsNullOrWhiteSpace(workspace)
+        var projectRules = rootPaths.Count == 0
             ? ProjectRules.Empty
-            : _projectRulesLoader.Load([workspace]);
+            : _projectRulesLoader.Load(rootPaths);
         if (projectRules.PromptSection.Length > 0)
         {
             sb.AppendLine();

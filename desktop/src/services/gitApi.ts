@@ -1,9 +1,12 @@
-import type { GitStatusSummary } from '../types/api';
+import type { GitRootStatus, GitStatusSummary } from '../types/api';
 import { requestJson } from './http';
 
 export const gitApi = {
   getGitStatus: (workspacePath: string) =>
     requestJson<GitStatusSummary>(`/git/status?workspacePath=${encodeURIComponent(workspacePath)}`),
+  /** Git state of every root of a workspace; a root that is not a repository comes back with `isRepo: false`. */
+  getGitStatusAll: (workspaceId: string) =>
+    requestJson<GitRootStatus[]>(`/git/status-all?workspaceId=${encodeURIComponent(workspaceId)}`),
   getGitDiff: (workspacePath: string, path?: string, staged = false) =>
     requestJson<{ diff: string }>(
       `/git/diff?workspacePath=${encodeURIComponent(workspacePath)}${path ? `&path=${encodeURIComponent(path)}` : ''}&staged=${staged}`

@@ -186,7 +186,9 @@ public sealed class TurnInitializer
         };
         state.Session.Messages.Add(state.UserMessage);
 
-        var promptParts = await _contextAssembler.BuildSystemPromptPartsAsync(state.Mode, state.Workspace, state.UserPromptText, ct);
+        var promptParts = state.OpenWorkspace.Roots.Count > 0
+            ? await _contextAssembler.BuildSystemPromptPartsAsync(state.Mode, state.OpenWorkspace, state.UserPromptText, ct)
+            : await _contextAssembler.BuildSystemPromptPartsAsync(state.Mode, state.Workspace, state.UserPromptText, ct);
         state.ProjectRules = promptParts.ProjectRules;
         state.SystemPromptStableLength = promptParts.Stable.Length;
         state.SystemPrompt = promptParts.Full

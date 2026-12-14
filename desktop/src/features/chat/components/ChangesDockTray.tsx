@@ -13,6 +13,8 @@ export function fullPathDisplay(workspacePath: string, relativePath: string): st
 export const ChangesDockTray: React.FC = () => {
   const pendingDiffs = useEditorStore((s) => s.pendingDiffs);
   const workspacePath = useWorkspaceStore((s) => s.workspacePath);
+  // Several roots: each change is shown under the folder of its own project.
+  const multiRoot = useWorkspaceStore((s) => s.roots.length > 1);
   const editor = useEditorStore.getState();
   const [dockFilesOpen, setDockFilesOpen] = useState(false);
 
@@ -45,7 +47,7 @@ export const ChangesDockTray: React.FC = () => {
                   flex: 1
                 }}
               >
-                {fullPathDisplay(workspacePath, d.relativePath)}
+                {fullPathDisplay(multiRoot ? d.workspacePath : workspacePath, d.relativePath)}
               </span>
               <button
                 className="icon-btn"

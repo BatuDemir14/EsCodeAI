@@ -15,6 +15,9 @@ export interface TerminalInstance {
   output: string;
   running: boolean;
   abortCtrl?: AbortController;
+  /** Folder the terminal runs in (a workspace root). Unset: the first root of the open workspace. */
+  rootPath?: string;
+  rootName?: string;
 }
 
 /** Removes ANSI colour / cursor escape sequences from terminal output. */
@@ -42,7 +45,8 @@ export interface TerminalState {
   /** Runs a command in the active terminal, streaming its output. `cls` / `clear` wipe the buffer. */
   runCommand: (rawCommand: string) => Promise<void>;
   stopActive: () => void;
-  addTerminal: () => void;
+  /** Opens another terminal, optionally bound to one workspace root. */
+  addTerminal: (root?: { name: string; path: string }) => void;
   closeTerminal: (id: string) => void;
 }
 
@@ -80,7 +84,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
       return;
     }
 
-    const workspacePath = useWorkspaceStore.getState().workspacePath;
+    const workspacePath = activeTerm.rootPath ?? useWorkspaceStore.getState().workspacePath;
     const ctrl = new AbortController();
     set((s) => ({
       instances: patchInstance(s.instances, termId, (t) => ({
@@ -124,13 +128,15 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     }));
   },
 
-  addTerminal: () => {
+  addTerminal: (root) => {
     const nextNum = get().instances.length + 1;
     const newTerm: TerminalInstance = {
       id: `term-${Date.now()}`,
-      name: `${terminalLabels().instanceName} ${nextNum}`,
+      name: `${terminalLabels().instanceName} ${nextNum}${root ? ` · ${root.name}` : ''}`,
       output: '',
-      running: false
+      running: false,
+      rootPath: root?.path,
+      rootName: root?.name
     };
     set((s) => ({ instances: [...s.instances, newTerm], activeTermId: newTerm.id }));
   },

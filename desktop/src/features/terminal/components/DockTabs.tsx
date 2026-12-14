@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ChevronDown,
   FileDiff,
@@ -13,7 +13,7 @@ import { isDockMaximized } from '../../../app/layoutMath';
 import { useLayoutStore } from '../../../app/layoutStore';
 import { useChatStore } from '../../chat/store';
 import { useEditorStore } from '../../editor/store';
-import { useWorkspaceStore } from '../../explorer/store';
+import { useWorkspaceRoots, useWorkspaceStore } from '../../explorer/store';
 import { useTerminalStore } from '../store';
 import type { DockTab } from '../types';
 
@@ -39,8 +39,13 @@ export const DockTabs: React.FC<DockTabsProps> = ({
   const layout = useLayoutStore.getState();
   const terminal = useTerminalStore.getState();
   const addToChat = (text: string) => useChatStore.getState().insertIntoPrompt(text);
+  const roots = useWorkspaceRoots();
+  const multiRoot = roots.length > 1;
+  const [pickedRootId, setPickedRootId] = useState('');
+  // With several roots a new terminal opens in the picked project folder.
+  const pickedRoot = roots.find((r) => r.id === pickedRootId) ?? roots[0];
   const addTerminal = () => {
-    terminal.addTerminal();
+    terminal.addTerminal(multiRoot ? pickedRoot : undefined);
     setDockTab('terminal');
   };
 
@@ -101,11 +106,29 @@ export const DockTabs: React.FC<DockTabsProps> = ({
                 </button>
               ))}
             </div>
+            {multiRoot && (
+              <select
+                className="select-field"
+                style={{ fontSize: 11, padding: '1px 4px', maxWidth: 130 }}
+                title="Yeni terminalin açılacağı proje klasörü"
+                aria-label="Yeni terminalin açılacağı proje klasörü"
+                value={pickedRoot?.id ?? ''}
+                onChange={(e) => setPickedRootId(e.target.value)}
+              >
+                {roots.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               className="icon-btn"
               onClick={addTerminal}
-              title="Yeni Terminal Ekle (+)"
-              aria-label="Yeni Terminal Ekle (+)"
+              title={multiRoot && pickedRoot ? `Yeni Terminal Ekle (+): ${pickedRoot.name}` : 'Yeni Terminal Ekle (+)'}
+              aria-label={
+                multiRoot && pickedRoot ? `Yeni Terminal Ekle (+): ${pickedRoot.name}` : 'Yeni Terminal Ekle (+)'
+              }
             >
               <Plus size={13} />
             </button>

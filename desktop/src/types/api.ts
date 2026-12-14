@@ -138,6 +138,21 @@ export interface GitStatusSummary {
   recentCommits: GitCommitSummary[];
 }
 
+/** Git state of one workspace root (`GET /git/status-all`). `isRepo: false` means the folder is not a repository. */
+export interface GitRootStatus {
+  rootId: string;
+  rootName: string;
+  rootPath: string;
+  isRepo: boolean;
+  branch: string;
+  ahead: number;
+  behind: number;
+  changes: GitChangedFile[];
+  branches: string[];
+  recentCommits: GitCommitSummary[];
+  remoteUrl: string;
+}
+
 export interface PendingDiffChange {
   id: string;
   sessionId?: string | null;

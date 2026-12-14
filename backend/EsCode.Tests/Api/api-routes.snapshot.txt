@@ -44,6 +44,9 @@ GET /api/git/status
 GET /api/git/status-all
 POST /api/git/unstage
 GET /api/health
+DELETE /api/index
+POST /api/index/build
+GET /api/index/status
 GET /api/models/providers
 POST /api/models/providers
 DELETE /api/models/providers/{id}

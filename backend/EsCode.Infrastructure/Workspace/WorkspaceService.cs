@@ -16,9 +16,13 @@ public sealed class WorkspaceService : IWorkspaceService
 
     private readonly WorkspaceSearchIndex _searchIndex;
 
-    public WorkspaceService(ISettingsService settingsService)
+    private readonly ICodeIndexService? _codeIndex;
+
+    /// <param name="codeIndex">Told about every file this service writes, deletes or moves, so the code index follows.</param>
+    public WorkspaceService(ISettingsService settingsService, ICodeIndexService? codeIndex = null)
     {
         _settingsService = settingsService;
+        _codeIndex = codeIndex;
         _searchIndex = new WorkspaceSearchIndex(settingsService);
     }
 
@@ -122,6 +126,7 @@ public sealed class WorkspaceService : IWorkspaceService
         }
         await File.WriteAllTextAsync(fullPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), ct);
         InvalidateWorkspaceCache(workspaceRoot);
+        NotifyCodeIndex(workspaceRoot, fullPath);
     }
 
     public Task CreateDirectoryAsync(string workspaceRoot, string relativePath, CancellationToken ct = default)
@@ -150,6 +155,7 @@ public sealed class WorkspaceService : IWorkspaceService
             Directory.Delete(fullPath, recursive: true);
         }
         InvalidateWorkspaceCache(workspaceRoot);
+        NotifyCodeIndex(workspaceRoot, fullPath);
         return Task.CompletedTask;
     }
 
@@ -177,7 +183,16 @@ public sealed class WorkspaceService : IWorkspaceService
         }
 
         InvalidateWorkspaceCache(workspaceRoot);
+        NotifyCodeIndex(workspaceRoot, oldFull);
+        NotifyCodeIndex(workspaceRoot, newFull);
         return Task.CompletedTask;
+    }
+
+    private void NotifyCodeIndex(string workspaceRoot, string fullPath)
+    {
+        if (_codeIndex is null) return;
+        var root = ValidateAndResolvePath(workspaceRoot, ".");
+        _codeIndex.NotifyFileChanged(root, Path.GetRelativePath(root, fullPath).Replace('\\', '/'));
     }
 
     private void InvalidateWorkspaceCache(string workspaceRoot)

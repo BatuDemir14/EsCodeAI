@@ -1,3 +1,4 @@
+import type { CodeIndexStatus } from '../features/codeIndex/types';
 import type {
   AgentSkill,
   AppSettings,
@@ -190,6 +191,27 @@ export function makeNode(
     sizeBytes: 0,
     hasPendingDiff: false,
     children: children ?? [],
+    ...overrides
+  };
+}
+
+/** Code index status of a root; no index by default. */
+export function makeIndexStatus(overrides: Partial<CodeIndexStatus> = {}): CodeIndexStatus {
+  return {
+    rootId: '',
+    rootName: 'api',
+    rootPath: '/ws/api',
+    exists: false,
+    state: 'none',
+    fileCount: 0,
+    symbolCount: 0,
+    edgeCount: 0,
+    lastUpdatedUtc: null,
+    progressProcessed: 0,
+    progressTotal: 0,
+    error: null,
+    warning: null,
+    lastRun: null,
     ...overrides
   };
 }

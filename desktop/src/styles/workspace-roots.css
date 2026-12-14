@@ -108,3 +108,44 @@
   font-size: 10.5px;
   color: var(--text-muted);
 }
+
+/* Code index status and actions at the bottom of the explorer. */
+.code-index-panel {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border-subtle);
+  padding: 6px 10px 8px;
+  font-size: 11.5px;
+}
+.code-index-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.code-index-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+.code-index-status {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary, var(--text-muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-index-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.code-index-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+}

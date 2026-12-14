@@ -28,6 +28,10 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
     public string CheckpointDirectory { get; } =
         Path.Combine(Path.GetTempPath(), $"escode-api-test-checkpoints-{Guid.NewGuid():N}");
 
+    /// <summary>Application data directory of this host (code indexes live below it). Never the user's real one.</summary>
+    public string DataDirectory { get; } =
+        Path.Combine(Path.GetTempPath(), $"escode-api-test-data-{Guid.NewGuid():N}");
+
     /// <summary>Synthetic token for this in-memory host only.</summary>
     public const string TestToken = "test-session-token-0123456789abcdef0123456789abcdef";
 
@@ -48,6 +52,8 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
     {
         builder.ConfigureServices(services =>
         {
+            services.RemoveAll<IAppDataPaths>();
+            services.AddSingleton<IAppDataPaths>(new AppDataPaths(DataDirectory, isOverridden: true));
             services.RemoveAll<SqliteConnectionFactory>();
             services.AddSingleton(_ => SqliteConnectionFactory.CreateInitialized(_databasePath));
             services.RemoveAll<ISecretProtector>();
@@ -68,7 +74,15 @@ public sealed class EsCodeApiFactory : WebApplicationFactory<Program>
             try { File.Delete(_databasePath + suffix); } catch (IOException) { }
         }
 
-        try { Directory.Delete(_keyDirectory, recursive: true); } catch (IOException) { }
+        foreach (var directory in new[] { _keyDirectory, DataDirectory })
+        {
+            try
+            {
+                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
         Checkpoints.CheckpointTestSupport.DeleteDirectory(CheckpointDirectory);
     }
 }

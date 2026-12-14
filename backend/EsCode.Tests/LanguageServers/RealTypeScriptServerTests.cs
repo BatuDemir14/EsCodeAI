@@ -16,7 +16,7 @@ namespace EsCode.Tests.LanguageServers;
 [Collection(TimingSensitiveCollection.Name)]
 public sealed class RealTypeScriptServerTests : IDisposable
 {
-    
+
     private AgentTestHost? _host;
 
     private static LanguageServerOptions Options() => new() { Servers = [LanguageServerCatalog.TypeScript] };

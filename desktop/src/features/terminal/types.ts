@@ -1,1 +1,1 @@
-export type DockTab = 'terminal' | 'diffs' | 'audit';
+export type DockTab = 'terminal' | 'diffs' | 'audit' | 'problems';

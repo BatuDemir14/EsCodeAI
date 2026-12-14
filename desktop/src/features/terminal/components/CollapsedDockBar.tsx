@@ -1,6 +1,7 @@
 import React from 'react';
-import { ChevronUp, FileDiff, ShieldAlert, Terminal as TerminalIcon } from 'lucide-react';
+import { ChevronUp, CircleAlert, FileDiff, ShieldAlert, Terminal as TerminalIcon } from 'lucide-react';
 import { useLayoutStore } from '../../../app/layoutStore';
+import { useProblemCounts } from '../../diagnostics/hooks';
 import { useEditorStore } from '../../editor/store';
 import { useWorkspaceStore } from '../../explorer/store';
 import type { DockTab } from '../types';
@@ -9,6 +10,7 @@ import type { DockTab } from '../types';
 export const CollapsedDockBar: React.FC<{ setDockTab: (tab: DockTab) => void }> = ({ setDockTab }) => {
   const pendingDiffs = useEditorStore((s) => s.pendingDiffs);
   const auditLogs = useWorkspaceStore((s) => s.auditLogs);
+  const problems = useProblemCounts();
   const layout = useLayoutStore.getState();
 
   return (
@@ -43,6 +45,16 @@ export const CollapsedDockBar: React.FC<{ setDockTab: (tab: DockTab) => void }> 
           }}
         >
           <ShieldAlert size={12} /> Audit ({auditLogs.length})
+        </button>
+        <button
+          className="menu-btn"
+          style={{ padding: '2px 6px', fontSize: 11.5 }}
+          onClick={() => {
+            setDockTab('problems');
+            layout.toggleBottomDock();
+          }}
+        >
+          <CircleAlert size={12} /> Sorunlar ({problems.errors + problems.warnings})
         </button>
       </div>
       <button

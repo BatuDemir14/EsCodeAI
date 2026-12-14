@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Editor, { DiffEditor, type OnMount } from '@monaco-editor/react';
 import type { editor as MonacoEditor } from 'monaco-editor';
 import '../monacoSetup';
@@ -9,6 +9,8 @@ import { detectLanguage } from '../language';
 import { useEditorStore } from '../store';
 import { pickDefinitionHit, samePath } from '../symbolSearch';
 import type { DiffView, EditorSelection, OpenEditorFile, SymbolReferences } from '../types';
+import { useDiagnosticMarkers } from './useDiagnosticMarkers';
+import type { MountedMonaco } from './useDiagnosticMarkers';
 
 const FONT_FAMILY = 'Cascadia Code, JetBrains Mono, Consolas, monospace';
 
@@ -44,6 +46,8 @@ const MonacoViewport: React.FC<MonacoViewportProps> = ({
   const jumpToLine = useEditorStore((s) => s.jumpToLine);
   const monacoTheme = theme === 'light' ? 'light' : 'vs-dark';
   const activePath = activeFile?.relativePath;
+  const [mounted, setMounted] = useState<MountedMonaco | null>(null);
+  useDiagnosticMarkers(mounted, activePath);
 
   useEffect(() => {
     const ed = editorRef.current;
@@ -70,6 +74,7 @@ const MonacoViewport: React.FC<MonacoViewportProps> = ({
 
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
+    setMounted({ editor, monaco });
     // Ghost-text completion: Tab accepts, Esc dismisses (and aborts the request), Ctrl/Cmd+→ accepts a word.
     ensureInlineCompletionsRegistered(monaco, inlineCompletionController, inlineCompletionEnvironment);
     editor.onDidChangeModelContent((e) => {

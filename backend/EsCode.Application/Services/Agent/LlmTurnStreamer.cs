@@ -50,6 +50,7 @@ public sealed class LlmTurnStreamer
         int turnCacheReadTok = 0;
         int turnCacheCreationTok = 0;
 
+        var thinking = EffectiveThinkingLevel(state);
         var completionReq = new LlmCompletionRequest(
             state.Provider,
             state.ApiKey,
@@ -58,7 +59,8 @@ public sealed class LlmTurnStreamer
             state.PermittedTools.Count > 0 ? state.PermittedTools : null,
             state.Settings.DefaultTemperature,
             state.MaxOutputTokens,
-            EffectiveThinkingLevel(state));
+            thinking,
+            LlmTimeouts.FirstByte(state.Settings, thinking));
 
         LlmApiException? modelUnavailable = null;
         var llmCallSw = Stopwatch.StartNew();
@@ -224,7 +226,8 @@ public sealed class LlmTurnStreamer
     public async IAsyncEnumerable<AgentStreamEvent> StreamFollowUpAsync(AgentTurnState state, int maxTokens)
     {
         var request = new LlmCompletionRequest(
-            state.Provider, state.ApiKey, state.ModelId, state.LlmMessages, Tools: null, 0.2, maxTokens);
+            state.Provider, state.ApiKey, state.ModelId, state.LlmMessages, Tools: null, 0.2, maxTokens,
+            FirstByteTimeout: LlmTimeouts.FirstByte(state.Settings, Domain.Enums.ThinkingLevel.Off));
 
         var toolCallFilter = new ToolCallStreamFilter();
         var enumerator = state.LlmClient.StreamChatAsync(request, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);

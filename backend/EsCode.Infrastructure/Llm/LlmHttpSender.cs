@@ -40,7 +40,7 @@ internal sealed class LlmHttpSender
         for (var attempt = 1; ; attempt++)
         {
             var stopwatch = Stopwatch.StartNew();
-            var (response, error) = await TrySendOnceAsync(createRequest, ct);
+            var (response, error) = await TrySendOnceAsync(createRequest, context.FirstByteTimeout ?? _firstByteTimeout, ct);
             if (response is not null)
             {
                 yield return new LlmSendStep(Response: response);
@@ -76,11 +76,12 @@ internal sealed class LlmHttpSender
 
     private async Task<(HttpResponseMessage? Response, LlmApiException? Error)> TrySendOnceAsync(
         Func<HttpRequestMessage> createRequest,
+        TimeSpan? firstByteTimeout,
         CancellationToken ct)
     {
         using var request = createRequest();
         using var firstByteCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (_firstByteTimeout is { } timeout)
+        if (firstByteTimeout is { } timeout)
         {
             firstByteCts.CancelAfter(timeout);
         }
@@ -95,7 +96,9 @@ internal sealed class LlmHttpSender
             return (null, new LlmApiException(
                 LlmErrorKind.Network,
                 statusCode: null,
-                $"No response from the model provider within {_firstByteTimeout!.Value.TotalSeconds:0.##} s (first-byte timeout).",
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"No response from the model provider within {firstByteTimeout!.Value.TotalSeconds:0.##} s (first-byte timeout)."),
                 innerException: ex,
                 retryable: false));
         }

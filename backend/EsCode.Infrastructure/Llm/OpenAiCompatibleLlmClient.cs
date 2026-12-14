@@ -14,8 +14,11 @@ namespace EsCode.Infrastructure.Llm;
 
 public sealed class OpenAiCompatibleLlmClient : ILlmClient
 {
-    /// <summary>Longest wait for a chat request to start answering before it fails with a Network error.</summary>
-    public static readonly TimeSpan DefaultFirstByteTimeout = TimeSpan.FromSeconds(60);
+    /// <summary>
+    /// Longest wait for a chat request to start answering before it fails with a Network error, unless the
+    /// request sets its own (<see cref="LlmCompletionRequest.FirstByteTimeout"/>, from the settings).
+    /// </summary>
+    public static readonly TimeSpan DefaultFirstByteTimeout = TimeSpan.FromSeconds(LlmTimeouts.DefaultFirstByteSeconds);
 
     private const int MaxLoggedBodyLength = 2000;
 
@@ -55,7 +58,7 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             var withReasoning = includeReasoning;
             await foreach (var step in _sender.SendAsync(
                 () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect, withReasoning),
-                new LlmCallContext(request.Provider.Id, dialect.NormalizeModelId(request.ModelId)),
+                new LlmCallContext(request.Provider.Id, dialect.NormalizeModelId(request.ModelId), request.FirstByteTimeout),
                 ct))
             {
                 if (step.Retry is not null)

@@ -54,7 +54,7 @@ public sealed class AnthropicLlmClient : ILlmClient
             }
 
             LlmApiException? error = null;
-            await foreach (var step in _sender.SendAsync(CreateRequest, new LlmCallContext(request.Provider.Id, request.ModelId), ct))
+            await foreach (var step in _sender.SendAsync(CreateRequest, new LlmCallContext(request.Provider.Id, request.ModelId, request.FirstByteTimeout), ct))
             {
                 if (step.Retry is not null)
                 {

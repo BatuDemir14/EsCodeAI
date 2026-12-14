@@ -310,7 +310,7 @@ public sealed class OpenAiNativeToolCallTests : IDisposable
         Assert.Equal(1, _handler.RequestCount);
         Assert.Empty(_wait.Delays);
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(10), $"took {started.Elapsed}");
-        Assert.Equal(TimeSpan.FromSeconds(60), OpenAiCompatibleLlmClient.DefaultFirstByteTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(120), OpenAiCompatibleLlmClient.DefaultFirstByteTimeout);
     }
 
     [Fact]

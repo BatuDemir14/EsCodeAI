@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Agent.Todos;
+using EsCode.Application.Services.Commands;
 using EsCode.Domain.Entities;
 
 namespace EsCode.Application.Services.Agent;
@@ -23,6 +25,7 @@ public sealed class TurnInitializer
     private readonly IToolBroker _toolBroker;
     private readonly ILlmClientFactory _llmClientFactory;
     private readonly IWorkspaceRepository _workspaceRepository;
+    private readonly ISlashCommandService _slashCommands;
 
     public TurnInitializer(
         ISettingsService settingsService,
@@ -35,8 +38,10 @@ public sealed class TurnInitializer
         IMultiAgentManager multiAgentManager,
         IToolBroker toolBroker,
         ILlmClientFactory llmClientFactory,
-        IWorkspaceRepository workspaceRepository)
+        IWorkspaceRepository workspaceRepository,
+        ISlashCommandService slashCommands)
     {
+        _slashCommands = slashCommands;
         _workspaceRepository = workspaceRepository;
         _settingsService = settingsService;
         _modePolicyService = modePolicyService;
@@ -56,16 +61,26 @@ public sealed class TurnInitializer
         var turnStopwatch = Stopwatch.StartNew();
 
         var settings = await _settingsService.GetSettingsAsync(ct);
-        var userPromptText = request.UserPrompt ?? string.Empty;
+        var typedPrompt = request.UserPrompt ?? string.Empty;
         var (openWorkspace, isStoredWorkspace) = await ResolveWorkspaceAsync(request, settings, ct);
         var workspace = openWorkspace.Roots.FirstOrDefault()?.Path ?? string.Empty;
         var workspaceId = isStoredWorkspace ? openWorkspace.Id : null;
 
-        var mode = await _modePolicyService.GetModeAsync(request.ModeId, ct);
+        // "/name args" of a known prompt command becomes the command's text before anything reads the prompt;
+        // the chat keeps what the user typed. Unknown "/words" stay ordinary text.
+        var slashCommand = _slashCommands.TryExpand(
+            typedPrompt, openWorkspace.Roots.Select(r => r.Path).Where(p => !string.IsNullOrWhiteSpace(p)).ToList());
+        var userPromptText = slashCommand?.ExpandedText ?? typedPrompt;
+
+        var chosenMode = await _modePolicyService.GetModeAsync(request.ModeId, ct);
+        var chosenModelId = request.ModelId ?? chosenMode.PreferredModelId;
+        var (mode, commandModelId, setupNotices) = await SlashCommandTurnOverrides.ApplyAsync(
+            slashCommand, chosenMode, chosenModelId, _modePolicyService, _settingsService, ct);
+        bool modelFromCommand = !string.Equals(commandModelId, chosenModelId, StringComparison.Ordinal);
 
         var (provider, apiKey, modelId) = await _providerModelResolver.ResolveAsync(
-            request.ProviderId ?? mode.PreferredProviderId,
-            request.ModelId ?? mode.PreferredModelId,
+            modelFromCommand ? null : request.ProviderId ?? mode.PreferredProviderId,
+            commandModelId,
             settings,
             ct);
 
@@ -79,7 +94,7 @@ public sealed class TurnInitializer
             session = new ChatSession
             {
                 Id = string.IsNullOrWhiteSpace(request.SessionId) ? Guid.NewGuid().ToString("N") : request.SessionId,
-                Title = AgentText.BuildTitle(userPromptText),
+                Title = AgentText.BuildTitle(typedPrompt),
                 WorkspacePath = workspace,
                 WorkspaceId = workspaceId,
                 ActiveModeId = mode.Id,
@@ -98,9 +113,9 @@ public sealed class TurnInitializer
                 session.WorkspacePath = workspace;
                 session.WorkspaceId = workspaceId;
             }
-            if (session.Title == "New Chat" && !string.IsNullOrWhiteSpace(userPromptText))
+            if (session.Title == "New Chat" && !string.IsNullOrWhiteSpace(typedPrompt))
             {
-                session.Title = AgentText.BuildTitle(userPromptText);
+                session.Title = AgentText.BuildTitle(typedPrompt);
             }
             session.UpdatedAtUtc = DateTime.UtcNow;
             await _chatRepository.CreateOrUpdateSessionAsync(session, ct);
@@ -128,6 +143,9 @@ public sealed class TurnInitializer
             ApprovedPlanPath = approvedPlanPath,
             ApprovedPlanContent = approvedPlanContent,
             IsApprovedPlanExecution = isApprovedPlanExecution,
+            Todos = TodoListText.CurrentList(session.Messages)?.ToList(),
+            SlashCommand = slashCommand,
+            SetupNotices = setupNotices,
             SetupMs = turnStopwatch.ElapsedMilliseconds
         };
     }
@@ -178,7 +196,9 @@ public sealed class TurnInitializer
         {
             SessionId = state.Session.Id,
             Role = "user",
-            Content = state.UserPromptText,
+            // A command invocation is shown as typed; the model receives the expansion (see PriorMessageFormatter).
+            Content = state.SlashCommand is null ? state.UserPromptText : state.Request.UserPrompt ?? string.Empty,
+            ExpandedContent = state.SlashCommand?.ExpandedText,
             ModeId = state.Mode.Id,
             ModelId = state.ModelId,
             ContextReferences = resolvedRefs,
@@ -196,7 +216,7 @@ public sealed class TurnInitializer
             + await _planTurnHandler.BeginApprovedPlanExecutionAsync(state, ct);
 
         state.MainJob = _multiAgentManager.CreateJob(
-            $"{state.Mode.Name}: {AgentText.BuildTitle(state.UserPromptText)}",
+            $"{state.Mode.Name}: {AgentText.BuildTitle(state.Request.UserPrompt ?? string.Empty)}",
             state.Mode.Name,
             state.UserPromptText,
             state.Mode.Id,
@@ -218,6 +238,13 @@ public sealed class TurnInitializer
             state.IsApprovedPlanExecution,
             state.SystemPromptStableLength,
             state.LinkedCt);
+        // The to-do list changes from turn to turn, so it rides on the final user message and never on the
+        // cached system prompt prefix. It comes from stored structured state, so a compaction cannot drop it.
+        var todoBlock = TodoListText.BuildPromptBlock(state.Todos);
+        if (todoBlock.Length > 0 && state.LlmMessages.Count > 0 && state.LlmMessages[^1].Role == "user")
+        {
+            state.LlmMessages[^1] = state.LlmMessages[^1] with { Content = todoBlock + state.LlmMessages[^1].Content };
+        }
         state.InitialMessageCount = state.LlmMessages.Count;
         state.ContextUsedTokens = _historyBuilder.EstimateMessagesTokens(state.LlmMessages);
 

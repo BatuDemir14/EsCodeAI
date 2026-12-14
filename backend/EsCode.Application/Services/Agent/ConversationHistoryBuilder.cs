@@ -34,7 +34,8 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
         int systemPromptStableLength = 0,
         CancellationToken ct = default)
     {
-        var latestUser = session.Messages.LastOrDefault()?.Content ?? string.Empty;
+        var latest = session.Messages.LastOrDefault();
+        var latestUser = latest?.ExpandedContent ?? latest?.Content ?? string.Empty;
         int usedTokens = HistoryBudget.FixedTokens(_contextEngine, systemPrompt, enrichedContext, multitaskSynthesisContext, latestUser);
         var (sessionFilesBudget, chatHistoryBudget) = HistoryBudget.Split(availableInputBudget, usedTokens);
 

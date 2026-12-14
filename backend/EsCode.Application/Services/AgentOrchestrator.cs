@@ -80,6 +80,10 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
             yield break;
         }
         yield return new AgentStreamEvent("session", Text: state.Session.Id);
+        foreach (var notice in state.SetupNotices)
+        {
+            yield return new AgentStreamEvent("notice", Text: notice);
+        }
 
         await _turnInitializer.PrepareContextAndJobAsync(state, ct);
         yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);

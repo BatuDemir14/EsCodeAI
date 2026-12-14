@@ -74,6 +74,29 @@ describe('reduceStreamEvent', () => {
     expect(s.sessionTokenTotal).toBe(125);
   });
 
+  it('usage: keeps the cache tokens and estimated cost of the turn', () => {
+    const s = run([
+      { type: 'usage', promptTokens: 1200, completionTokens: 100, cacheReadTokens: 800, estimatedCostUsd: 0.0042 }
+    ]);
+    expect(s.turnUsage).toEqual({
+      promptTokens: 1200,
+      completionTokens: 100,
+      cacheReadTokens: 800,
+      cacheCreationTokens: 0,
+      estimatedCostUsd: 0.0042
+    });
+  });
+
+  it('usage: a model without a price reports tokens and no cost', () => {
+    const s = run([{ type: 'usage', promptTokens: 50, completionTokens: 5, estimatedCostUsd: null }]);
+    expect(s.turnUsage).toMatchObject({ promptTokens: 50, completionTokens: 5, estimatedCostUsd: null });
+  });
+
+  it('beginStream drops the usage of the previous turn', () => {
+    const used = run([{ type: 'usage', promptTokens: 50, estimatedCostUsd: 1 }]);
+    expect(beginStream(used, 's1').turnUsage).toBeNull();
+  });
+
   it('error: records the error message', () => {
     const typed = {
       kind: 'RateLimit' as const,

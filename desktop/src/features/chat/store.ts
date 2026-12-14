@@ -17,7 +17,8 @@ import {
   toErrorInfo,
   type ChatStreamState
 } from './streamReducer';
-import type { TerminalApprovalDecision } from './types';
+import { effectiveThinkingLevel, readThinkingLevel, thinkingModelKey, writeThinkingLevel } from './thinking';
+import type { TerminalApprovalDecision, ThinkingLevel } from './types';
 
 const PLAN_PATH_PATTERN = /^plans\/.+\.md$/i;
 
@@ -41,7 +42,12 @@ export interface ChatState extends ChatStreamState {
   externalPromptInsert: string;
   /** Arguments of the most recent turn, so a failed turn can be sent again unchanged. */
   lastTurn: TurnArgs | null;
+  /** Thinking / reasoning level sent with every turn (remembered across restarts). */
+  thinkingLevel: ThinkingLevel;
+  /** `provider::model` keys the backend reported as rejecting the thinking parameter (until restart). */
+  thinkingUnsupportedModels: string[];
 
+  setThinkingLevel: (level: ThinkingLevel) => void;
   setSelectedModeId: (modeId: string) => void;
   /** Reveals the chat pane and hands a snippet / @reference / slash command to the composer. */
   insertIntoPrompt: (text: string) => void;
@@ -84,7 +90,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
   queuedPrompts: [],
   externalPromptInsert: '',
   lastTurn: null,
+  thinkingLevel: readThinkingLevel(),
+  thinkingUnsupportedModels: [],
 
+  setThinkingLevel: (thinkingLevel) => {
+    writeThinkingLevel(thinkingLevel);
+    set({ thinkingLevel });
+  },
   setSelectedModeId: (selectedModeId) => set({ selectedModeId }),
   insertIntoPrompt: (text) => {
     useLayoutStore.getState().setShowChatPane(true);
@@ -152,6 +164,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { selectedProviderId, selectedModelId } = useSettingsStore.getState();
     const { activeFilePath, openFiles, selectedCode } = useEditorStore.getState();
     const activeOpenFile = activeFilePath ? openFiles.find((f) => f.relativePath === activeFilePath) : undefined;
+    const modelKey = thinkingModelKey(selectedProviderId, selectedModelId);
+    const thinkingLevel = effectiveThinkingLevel(get().thinkingLevel, get().thinkingUnsupportedModels, modelKey);
 
     const apply = (evt: AgentStreamEvent) => set((s) => reduceStreamEvent(s, evt));
     const batcher = createStreamTextBatcher(apply);
@@ -187,6 +201,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
       } else if (evt.type === 'notice' && evt.text) {
         // One-off information from the backend (e.g. the model fell back to the text tool protocol).
         showToast(evt.text);
+      } else if (evt.type === 'thinking_unsupported') {
+        // The model rejected the thinking parameter: the backend already answered without it. Remember the
+        // model so the selector is shown disabled and later turns do not send the parameter again.
+        set((s) => ({
+          thinkingUnsupportedModels: s.thinkingUnsupportedModels.includes(modelKey)
+            ? s.thinkingUnsupportedModels
+            : [...s.thinkingUnsupportedModels, modelKey]
+        }));
+        if (evt.text) showToast(evt.text);
       }
       // `error` events are rendered as a card in the chat (see StreamErrorCard), never as a raw toast.
     };
@@ -205,7 +228,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           selectedCode: selectedCode || null,
           attachedFiles,
           planToExecute,
-          approvedPlanPath
+          approvedPlanPath,
+          thinkingLevel
         },
         onEvent,
         controller.signal
@@ -226,7 +250,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (resolvedSessionId) {
         try {
           const fullSession = await apiClient.getChatSession(resolvedSessionId);
-          set({ activeSession: fullSession });
+          // The reloaded session contains this turn's usage, so the live copy is dropped.
+          set({ activeSession: fullSession, turnUsage: null });
           set({ sessions: await apiClient.getChatSessions(workspacePath) });
         } catch {
           // session reload is best-effort; the streamed turn stays on screen

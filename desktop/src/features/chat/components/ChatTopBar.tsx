@@ -2,6 +2,8 @@ import React from 'react';
 import { MoreVertical, PanelLeft, PanelRightClose, Plus, Search } from 'lucide-react';
 import { useLayoutStore } from '../../../app/layoutStore';
 import { useChatStore } from '../store';
+import { ProjectRulesBadge } from './ProjectRulesBadge';
+import { SessionUsageBadge } from './SessionUsageBadge';
 
 interface ChatTopBarProps {
   showHistoryDrawer: boolean;
@@ -9,7 +11,7 @@ interface ChatTopBarProps {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
 }
 
-/** Chat header: history toggle, search, session title and pane controls. */
+/** Chat header: history toggle, search, session title, loaded rule files, session cost and pane controls. */
 export const ChatTopBar: React.FC<ChatTopBarProps> = ({ showHistoryDrawer, setShowHistoryDrawer, searchInputRef }) => {
   const sessions = useChatStore((s) => s.sessions);
   const activeSession = useChatStore((s) => s.activeSession);
@@ -46,6 +48,8 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({ showHistoryDrawer, setSh
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+        <ProjectRulesBadge />
+        <SessionUsageBadge />
         <button
           className="icon-btn"
           title={isExpandedWide ? 'Normal Genişlik' : 'Chat Panelini Genişlet'}

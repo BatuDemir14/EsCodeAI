@@ -8,6 +8,28 @@ import type {
   ToolExecutionRecord
 } from '../../types/api';
 
+/** Token usage and estimated cost the backend reported for the turn that is running or just ended. */
+export interface TurnUsage {
+  promptTokens: number;
+  completionTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  /** null when the model has no known price. */
+  estimatedCostUsd: number | null;
+}
+
+function addUsage(prev: TurnUsage | null, evt: AgentStreamEvent): TurnUsage {
+  const cost = evt.estimatedCostUsd ?? null;
+  const prevCost = prev?.estimatedCostUsd ?? null;
+  return {
+    promptTokens: (prev?.promptTokens ?? 0) + (evt.promptTokens ?? 0),
+    completionTokens: (prev?.completionTokens ?? 0) + (evt.completionTokens ?? 0),
+    cacheReadTokens: (prev?.cacheReadTokens ?? 0) + (evt.cacheReadTokens ?? 0),
+    cacheCreationTokens: (prev?.cacheCreationTokens ?? 0) + (evt.cacheCreationTokens ?? 0),
+    estimatedCostUsd: cost === null && prevCost === null ? null : (cost ?? 0) + (prevCost ?? 0)
+  };
+}
+
 /** UI state derived from the SSE events of one agent turn. */
 export interface ChatStreamState {
   /** Session id the backend assigned to (or confirmed for) the running turn; '' until known. */
@@ -19,6 +41,8 @@ export interface ChatStreamState {
   pendingTerminalApprovals: PendingTerminalApproval[];
   /** Prompt + completion tokens accumulated over the app session (not reset per turn). */
   sessionTokenTotal: number;
+  /** Usage of the current turn until the saved session (which then contains it) is reloaded. */
+  turnUsage: TurnUsage | null;
   /** Set by the `error` event (or a transport failure); rendered as a card in the chat, not as raw text. */
   streamError: AgentErrorInfo | null;
   /** Set while the backend waits before re-sending a failed model request; cleared by the next event. */
@@ -34,6 +58,7 @@ export const initialStreamState: ChatStreamState = {
   streamingDiffs: [],
   pendingTerminalApprovals: [],
   sessionTokenTotal: 0,
+  turnUsage: null,
   streamError: null,
   retryStatus: null,
   streamDone: false
@@ -49,6 +74,7 @@ export function beginStream<S extends ChatStreamState>(state: S, sessionId: stri
     streamingTools: [],
     streamingDiffs: [],
     pendingTerminalApprovals: [],
+    turnUsage: null,
     streamError: null,
     retryStatus: null,
     streamDone: false
@@ -113,6 +139,7 @@ function reduceTurnEvent<S extends ChatStreamState>(state: S, evt: AgentStreamEv
     case 'usage':
       return {
         ...state,
+        turnUsage: addUsage(state.turnUsage, evt),
         sessionTokenTotal: state.sessionTokenTotal + (evt.promptTokens ?? 0) + (evt.completionTokens ?? 0)
       };
     case 'error':

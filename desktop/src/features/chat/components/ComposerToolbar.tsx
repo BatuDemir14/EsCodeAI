@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
-import { ArrowRight, Brain, Plus, Settings2, Square } from 'lucide-react';
+import React from 'react';
+import { ArrowRight, Plus, Settings2, Square } from 'lucide-react';
 import type { ModeProfile, ProviderViewDto } from '../../../types/api';
 import { buildModelOptions, findModelOption } from '../modelOptions';
 import type { ThinkingLevel } from '../types';
 import { ModelPicker } from './ModelPicker';
 import { ModePicker } from './ModePicker';
+import { ThinkingPicker } from './ThinkingPicker';
 
 export interface ComposerToolbarProps {
   providers: ProviderViewDto[];
@@ -14,6 +15,10 @@ export interface ComposerToolbarProps {
   modes: ModeProfile[];
   selectedModeId: string;
   onSelectMode: (modeId: string) => void;
+  thinkingLevel: ThinkingLevel;
+  onSelectThinking: (level: ThinkingLevel) => void;
+  /** The selected model rejected the thinking parameter. */
+  thinkingUnsupported: boolean;
   onOpenModelStudio: () => void;
   isStreaming: boolean;
   canSend: boolean;
@@ -31,6 +36,9 @@ export const ComposerToolbar: React.FC<ComposerToolbarProps> = ({
   modes,
   selectedModeId,
   onSelectMode,
+  thinkingLevel,
+  onSelectThinking,
+  thinkingUnsupported,
   onOpenModelStudio,
   isStreaming,
   canSend,
@@ -38,7 +46,6 @@ export const ComposerToolbar: React.FC<ComposerToolbarProps> = ({
   onStop,
   onToggleMenu
 }) => {
-  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>('medium');
   const activeModelMeta = findModelOption(buildModelOptions(providers), selectedProviderId, selectedModelId);
 
   return (
@@ -67,21 +74,7 @@ export const ComposerToolbar: React.FC<ComposerToolbarProps> = ({
           onSelect={onSelectModel}
         />
 
-        <div className="composer-pill-group" title="Thinking / Reasoning Seviyesi">
-          <Brain size={11} color="#bf5af2" />
-          <select
-            className="ghost-select"
-            style={{ color: '#d9a7ff', fontSize: 11 }}
-            aria-label="Thinking / Reasoning Seviyesi"
-            value={thinkingLevel}
-            onChange={(e) => setThinkingLevel(e.target.value as ThinkingLevel)}
-          >
-            <option value="off">Off</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-        </div>
+        <ThinkingPicker level={thinkingLevel} onSelect={onSelectThinking} unsupported={thinkingUnsupported} />
 
         <span
           className="chip"

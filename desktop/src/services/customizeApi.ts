@@ -1,4 +1,4 @@
-import type { AgentSkill, CustomRule, McpServerConfig } from '../types/api';
+import type { AgentSkill, CustomRule, McpServerConfig, ProjectRulesInfo } from '../types/api';
 import { requestJson } from './http';
 
 export const customizeApi = {
@@ -6,6 +6,10 @@ export const customizeApi = {
   saveRule: (rule: Partial<CustomRule>) =>
     requestJson<CustomRule>('/customize/rules', { method: 'POST', body: JSON.stringify(rule) }),
   deleteRule: (id: string) => requestJson<void>(`/customize/rules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  /** Names and sizes of the project rule files that go into the system prompt (never their content). */
+  getProjectRules: (workspacePath: string) =>
+    requestJson<ProjectRulesInfo>(`/customize/project-rules?workspacePath=${encodeURIComponent(workspacePath)}`),
 
   getSkills: (workspacePath?: string) =>
     requestJson<AgentSkill[]>(

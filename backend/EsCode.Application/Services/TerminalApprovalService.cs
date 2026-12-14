@@ -66,13 +66,33 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         CancellationToken ct = default) =>
         RequestApprovalAsync(sessionId, PendingTerminalApprovalDto.KindTerminal, commandLine, workingDirectory, reason, ct);
 
-    public async Task<TerminalApprovalDecision> RequestApprovalAsync(
+    public Task<TerminalApprovalDecision> RequestApprovalAsync(
         string? sessionId,
         string kind,
         string subject,
         string detail,
         string reason,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RequestAsync(sessionId, kind, subject, detail, reason, guard: null, ct);
+
+    public Task<TerminalApprovalDecision> RequestGuardedApprovalAsync(
+        string? sessionId,
+        string kind,
+        string subject,
+        string detail,
+        string reason,
+        ApprovalGuardInfo guard,
+        CancellationToken ct = default) =>
+        RequestAsync(sessionId, kind, subject, detail, reason, guard, ct);
+
+    private async Task<TerminalApprovalDecision> RequestAsync(
+        string? sessionId,
+        string kind,
+        string subject,
+        string detail,
+        string reason,
+        ApprovalGuardInfo? guard,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(sessionId) ||
             !_sessionListeners.TryGetValue(sessionId, out var listener))
@@ -88,7 +108,7 @@ public sealed class TerminalApprovalService : ITerminalApprovalService
         try
         {
             using var reg = ct.Register(() => tcs.TrySetCanceled(ct));
-            listener(new PendingTerminalApprovalDto(approvalId, subject, detail, reason, kind));
+            listener(new PendingTerminalApprovalDto(approvalId, subject, detail, reason, kind, guard));
             return await tcs.Task;
         }
         finally

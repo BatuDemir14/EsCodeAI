@@ -105,7 +105,7 @@ public sealed class WebSearchSettingsTests : IClassFixture<EsCodeApiFactory>, ID
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try
         {
-            Directory.Delete(_tempDir, recursive: true);
+            Checkpoints.CheckpointTestSupport.DeleteDirectory(_tempDir);
         }
         catch (IOException)
         {

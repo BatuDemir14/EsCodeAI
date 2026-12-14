@@ -63,7 +63,7 @@ internal sealed class WebFetchTestHost : IDisposable
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try
         {
-            Directory.Delete(_tempDir, recursive: true);
+            Checkpoints.CheckpointTestSupport.DeleteDirectory(_tempDir);
         }
         catch (IOException)
         {

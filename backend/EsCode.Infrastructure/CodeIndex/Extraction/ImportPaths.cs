@@ -78,6 +78,26 @@ internal static class ImportPaths
         return keys;
     }
 
+    /// <summary>
+    /// The inverse of <see cref="KeysAnsweredBy"/> for path keys (not <c>py:</c> module keys): the files an
+    /// import stored under <paramref name="key"/> could mean, most likely first.
+    /// </summary>
+    public static IReadOnlyList<string> PathsAnswering(string key)
+    {
+        var paths = new List<string>(ScriptExtensions.Length * 2 + 2);
+        foreach (var extension in ScriptExtensions) paths.Add(key + extension);
+        foreach (var extension in ScriptExtensions) paths.Add(key + "/index" + extension);
+        paths.Add(key + ".py");
+        paths.Add(key + "/__init__.py");
+        return paths;
+    }
+
+    /// <summary>The extensions a script import may leave out or spell out.</summary>
+    public static IReadOnlyList<string> ScriptFileExtensions => ScriptExtensions;
+
+    /// <summary>A script path without its extension: the form path keys are stored in.</summary>
+    public static string StripScriptExtension(string path) => StripExtension(path, ScriptExtensions);
+
     private static string DirectoryOf(string path)
     {
         int cut = path.LastIndexOf('/');

@@ -9,6 +9,8 @@ export interface ChatTurnPayload {
   providerId?: string | null;
   modelId?: string | null;
   workspacePath: string;
+  /** Run the turn against a stored workspace (all of its roots) instead of the single folder. */
+  workspaceId?: string | null;
   activeFilePath?: string | null;
   activeFileContent?: string | null;
   selectedCode?: string | null;
@@ -22,6 +24,8 @@ export const chatApi = {
     requestJson<ChatSession[]>(
       `/chat/sessions${workspacePath ? `?workspacePath=${encodeURIComponent(workspacePath)}` : ''}`
     ),
+  getChatSessionsForWorkspace: (workspaceId: string) =>
+    requestJson<ChatSession[]>(`/chat/sessions?workspaceId=${encodeURIComponent(workspaceId)}`),
   getChatSession: (id: string) => requestJson<ChatSession>(`/chat/sessions/${encodeURIComponent(id)}`),
   createChatSession: (session: Partial<ChatSession>) =>
     requestJson<ChatSession>('/chat/sessions', { method: 'POST', body: JSON.stringify(session) }),

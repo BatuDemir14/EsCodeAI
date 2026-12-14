@@ -36,8 +36,25 @@ export interface ModeProfile {
   shortcut: string;
 }
 
+/** One project folder of a workspace. Files inside it are addressed as `name:relative/path`. */
+export interface WorkspaceRoot {
+  id: string;
+  name: string;
+  path: string;
+}
+
+/** A set of project folders opened together. */
+export interface Workspace {
+  id: string;
+  name: string;
+  roots: WorkspaceRoot[];
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
 export interface AppSettings {
   activeWorkspacePath: string;
+  activeWorkspaceId?: string | null;
   defaultProviderId: string;
   defaultModelId: string;
   defaultModeId: string;
@@ -63,6 +80,9 @@ export interface AppSettings {
 }
 
 export interface WorkspaceNode {
+  /** Set on the top node of each workspace root when the tree was requested by workspace id. */
+  rootId?: string | null;
+  rootPath?: string | null;
   name: string;
   relativePath: string;
   isDirectory: boolean;
@@ -73,6 +93,9 @@ export interface WorkspaceNode {
 }
 
 export interface CodeSearchHit {
+  /** Set when the search was requested by workspace id. */
+  rootId?: string | null;
+  rootName?: string | null;
   relativePath: string;
   lineNumber: number;
   linePreview: string;
@@ -106,7 +129,11 @@ export interface GitStatusSummary {
 export interface PendingDiffChange {
   id: string;
   sessionId?: string | null;
+  /** Absolute path of the workspace root the file belongs to. */
   workspacePath: string;
+  workspaceId?: string | null;
+  rootId?: string | null;
+  rootName?: string | null;
   relativePath: string;
   isNewFile: boolean;
   originalContent: string;
@@ -151,6 +178,7 @@ export interface ChatSession {
   id: string;
   title: string;
   workspacePath: string;
+  workspaceId?: string | null;
   activeModeId: string;
   providerId?: string | null;
   modelId?: string | null;

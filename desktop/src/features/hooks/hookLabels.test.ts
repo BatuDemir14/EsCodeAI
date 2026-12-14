@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HookRunInfo } from '../../types/hooks';
-import { formatHookDuration, hookCommandLine, hookRunSummary } from './hookLabels';
+import { formatHookDuration, hookRunSummary } from './hookLabels';
 
 const run = (overrides: Partial<HookRunInfo> = {}): HookRunInfo => ({
   event: 'PreToolUse',
@@ -28,10 +28,5 @@ describe('hookLabels', () => {
     expect(formatHookDuration(0)).toBe('0 ms');
     expect(formatHookDuration(999)).toBe('999 ms');
     expect(formatHookDuration(1250)).toBe('1,3 sn');
-  });
-
-  it('quotes arguments with spaces in the command line', () => {
-    expect(hookCommandLine({ command: 'node', args: ['a b.js', '--x', ''] })).toBe('node "a b.js" --x ""');
-    expect(hookCommandLine({ command: 'npx prettier --write', args: null })).toBe('npx prettier --write');
   });
 });

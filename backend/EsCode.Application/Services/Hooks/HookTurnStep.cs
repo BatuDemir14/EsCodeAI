@@ -52,6 +52,7 @@ public sealed class HookTurnStep
             Prompt = state.Request.UserPrompt,
             ExpandedPrompt = state.SlashCommand is null ? null : state.UserPromptText
         }, state.LinkedCt);
+        state.TotalToolMs += result.Runs.Sum(r => r.DurationMs);
         foreach (var run in result.Runs)
         {
             yield return new AgentStreamEvent("hook", Hook: run);
@@ -73,6 +74,7 @@ public sealed class HookTurnStep
         if (!_options.Enabled || state.StopHooksRan) yield break;
 
         var result = await _dispatcher.RunAsync(Invocation(state, HookEvents.Stop), state.LinkedCt);
+        state.TotalToolMs += result.Runs.Sum(r => r.DurationMs); // hook time counts against the turn
         foreach (var run in result.Runs)
         {
             yield return new AgentStreamEvent("hook", Hook: run);

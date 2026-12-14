@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -174,11 +175,30 @@ public static class HookConfigParser
             }
         }
 
+        // Defence in depth for the approval dialog: a project hook may not hide anything in what is shown to the user.
+        if (isWorkspace)
+        {
+            var hidden = new[] { ("command", command), ("matcher", matcher), ("cwd", cwd) }
+                .Concat((args ?? []).Select(a => ("args", (string?)a)))
+                .Concat(env.SelectMany(e => new[] { ("env", (string?)e.Key), ("env", (string?)e.Value) }))
+                .FirstOrDefault(f => HasHiddenCharacters(f.Item2));
+            if (hidden.Item1 is not null)
+            {
+                return $"\"{hidden.Item1}\" görünmeyen, kontrol veya yön (bidi) karakteri içeriyor; proje hook'larında kabul edilmez.";
+            }
+        }
+
         matcher = HookMatcher.MatchesAll(matcher) ? null : matcher!.Trim();
         var key = ComputeKey(source, rootPath, hookEvent, matcher, command, args, shell, cwd, env, timeout);
         hook = new HookDefinition(hookEvent, matcher, command, args, shell, cwd, env, timeout, source, rootPath, key);
         return null;
     }
+
+    /// <summary>Control characters and format characters (bidi overrides, zero-width, BOM, U+061C …).</summary>
+    public static bool HasHiddenCharacters(string? value) =>
+        value is not null && value.Any(c => char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) is
+            UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or
+            UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned or UnicodeCategory.Surrogate);
 
     private static string? OptionalString(JsonElement entry, string name, out string? error)
     {

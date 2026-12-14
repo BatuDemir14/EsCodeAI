@@ -100,7 +100,7 @@ describe('HooksSection', () => {
   it('turns a hook off', async () => {
     render(<HooksSection />);
 
-    await userEvent.click(await screen.findByRole('checkbox', { name: /check\.js etkin/ }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: /"check\.js" etkin/ }));
 
     await waitFor(() => expect(hooksApi.setEnabled).toHaveBeenCalledWith('w1', false));
   });

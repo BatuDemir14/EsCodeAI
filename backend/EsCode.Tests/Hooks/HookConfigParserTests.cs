@@ -146,4 +146,43 @@ public sealed class HookConfigParserTests
         Assert.Empty(Workspace(json).Hooks);
         Assert.Single(User(json).Hooks);
     }
+
+    [Theory]
+    [InlineData("command", "rm‮exe.txt")]
+    [InlineData("command", "no​de")]
+    [InlineData("args", "a⁦b")]
+    [InlineData("args", "line1\nline2")]
+    [InlineData("args", "﻿x")]
+    [InlineData("args", "x؜y")]
+    [InlineData("args", "x‎y")]
+    [InlineData("cwd", "tools⁠")]
+    [InlineData("matcher", "write_file‍")]
+    [InlineData("env", "a‪b")]
+    public void WorkspaceHooks_WithHiddenOrBidiCharacters_AreRefused(string field, string value)
+    {
+        var entry = new System.Text.Json.Nodes.JsonObject { ["command"] = "node", ["args"] = new System.Text.Json.Nodes.JsonArray("x.js") };
+        switch (field)
+        {
+            case "args": entry["args"] = new System.Text.Json.Nodes.JsonArray("x.js", value); break;
+            case "env": entry["env"] = new System.Text.Json.Nodes.JsonObject { ["LINT_LEVEL"] = value }; break;
+            default: entry[field] = value; break;
+        }
+        var json = new System.Text.Json.Nodes.JsonObject
+        {
+            ["hooks"] = new System.Text.Json.Nodes.JsonObject { ["PreToolUse"] = new System.Text.Json.Nodes.JsonArray(entry) }
+        }.ToJsonString();
+
+        var (hooks, problems) = Workspace(json);
+
+        Assert.Empty(hooks);
+        Assert.NotEmpty(problems);
+    }
+
+    [Fact]
+    public void ABidiCharacterInAWorkspaceCommand_IsRefusedWithAReason()
+    {
+        var (_, problems) = Workspace("{ \"hooks\": { \"Stop\": [ { \"command\": \"node\", \"args\": [\"a‮b.js\"] } ] } }");
+
+        Assert.Contains(problems, p => p.Message.Contains("bidi", StringComparison.Ordinal));
+    }
 }

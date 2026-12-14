@@ -1,4 +1,4 @@
-import type { HookDto, HookEvent, HookOutcome, HookRunInfo, HookSource } from '../../types/hooks';
+import type { HookEvent, HookOutcome, HookRunInfo, HookSource } from '../../types/hooks';
 
 export const HOOK_EVENT_LABELS: Record<HookEvent, string> = {
   PreToolUse: 'Araç öncesi',
@@ -32,10 +32,4 @@ export function hookRunSummary(run: HookRunInfo): string {
   if (run.toolName) parts.push(run.toolName);
   parts.push(run.name);
   return `${parts.join(' · ')} — ${HOOK_OUTCOME_LABELS[run.outcome] ?? run.outcome} (${formatHookDuration(run.durationMs)})`;
-}
-
-/** The full command line of a definition, arguments quoted when they contain spaces. */
-export function hookCommandLine(hook: Pick<HookDto, 'command' | 'args'>): string {
-  if (!hook.args || hook.args.length === 0) return hook.command;
-  return [hook.command, ...hook.args.map((a) => (/\s/.test(a) || a === '' ? JSON.stringify(a) : a))].join(' ');
 }

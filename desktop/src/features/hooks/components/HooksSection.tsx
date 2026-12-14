@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { hooksApi } from '../../../services/hooksApi';
 import type { HookDto, HookFileDto, HookList } from '../../../types/hooks';
 import { useWorkspaceStore } from '../../explorer/store';
-import { HOOK_EVENT_LABELS, HOOK_SOURCE_LABELS, hookCommandLine, hookRunSummary } from '../hookLabels';
+import { hookArgv } from '../displaySafe';
+import { HOOK_EVENT_LABELS, HOOK_SOURCE_LABELS, hookRunSummary } from '../hookLabels';
+import { HookArgv } from './HookArgv';
 import { HookApprovalDialog } from './HookApprovalDialog';
 
 const HookRow: React.FC<{ hook: HookDto; onToggle: (enabled: boolean) => void }> = ({ hook, onToggle }) => (
@@ -12,12 +14,14 @@ const HookRow: React.FC<{ hook: HookDto; onToggle: (enabled: boolean) => void }>
         type="checkbox"
         checked={hook.enabled}
         onChange={(e) => onToggle(e.target.checked)}
-        aria-label={`${hookCommandLine(hook)} etkin`}
+        aria-label={`${hookArgv(hook)
+          .map((a) => JSON.stringify(a))
+          .join(' ')} etkin`}
       />
       <strong>{HOOK_EVENT_LABELS[hook.event] ?? hook.event}</strong>
       <span className="hook-row-matcher">{hook.matcher ? `araç: ${hook.matcher}` : 'tüm araçlar'}</span>
     </label>
-    <code className="hook-command">{hookCommandLine(hook)}</code>
+    <HookArgv hook={hook} />
     {hook.lastRun ? (
       <div className="hook-last-run" data-outcome={hook.lastRun.outcome}>
         Son çalışma: {hookRunSummary(hook.lastRun)}

@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import type { HookFileDto } from '../../../types/hooks';
-import { HOOK_EVENT_LABELS, hookCommandLine } from '../hookLabels';
+import { hookArgv } from '../displaySafe';
+import { HOOK_EVENT_LABELS } from '../hookLabels';
+import { HookArgv } from './HookArgv';
+import { SafeValue, anySuspicious } from './SafeValue';
 
 export interface HookApprovalDialogProps {
   file: HookFileDto;
@@ -16,6 +19,14 @@ export interface HookApprovalDialogProps {
 export const HookApprovalDialog: React.FC<HookApprovalDialogProps> = ({ file, onApprove, onClose }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const suspicious = anySuspicious(
+    file.hooks.flatMap((hook) => [
+      ...hookArgv(hook).map((value, i) => ({ value, isProgram: i === 0 && !hook.shell })),
+      { value: hook.matcher ?? '' },
+      { value: hook.cwd ?? '' },
+      ...Object.entries(hook.env).flatMap(([name, value]) => [{ value: name }, { value }])
+    ])
+  );
 
   const approve = async () => {
     setBusy(true);
@@ -47,26 +58,33 @@ export const HookApprovalDialog: React.FC<HookApprovalDialogProps> = ({ file, on
             Parmak izi: <code>{file.fingerprint.slice(0, 16)}</code>
           </div>
         </div>
+        {suspicious && (
+          <p className="hook-approval-suspicious" role="note">
+            Dikkat: bu tanımda görünmeyen/kontrol karakterleri, tırnak işareti veya boşluk içeren bir program adı var.
+            Vurgulanan kaçış dizilerini (\u{'{'}…{'}'}) dikkatle inceleyin; gördüğünüz metin çalışacak olandan farklı
+            görünebilir.
+          </p>
+        )}
         <ol className="hook-approval-list">
           {file.hooks.map((hook) => (
             <li key={hook.key}>
               <div>
                 <strong>{HOOK_EVENT_LABELS[hook.event] ?? hook.event}</strong> ({hook.event}) · araç:{' '}
-                <code>{hook.matcher || 'tümü'}</code> · zaman sınırı {hook.timeoutSeconds} sn
+                {hook.matcher ? <SafeValue value={hook.matcher} /> : <code>tümü</code>} · zaman sınırı{' '}
+                {hook.timeoutSeconds} sn
               </div>
               <div>
-                Komut: <code className="hook-command">{hookCommandLine(hook)}</code>
+                Program ve argümanlar (her biri ayrı):
+                <HookArgv hook={hook} />
               </div>
-              <div>
-                Çalışma klasörü: <code>{hook.cwd || '.'}</code>
-              </div>
+              <div>Çalışma klasörü: {hook.cwd ? <SafeValue value={hook.cwd} /> : <code>.</code>}</div>
               {Object.keys(hook.env).length > 0 && (
                 <div>
                   Projeden gelen ortam değişkenleri:
                   <ul>
                     {Object.entries(hook.env).map(([name, value]) => (
                       <li key={name}>
-                        <code>{name}</code> = <code>{value}</code>
+                        <SafeValue value={name} /> = <SafeValue value={value} />
                       </li>
                     ))}
                   </ul>

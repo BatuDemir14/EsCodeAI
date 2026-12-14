@@ -128,3 +128,35 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+.hook-argv {
+  margin: 4px 0;
+  padding-left: 22px;
+  font-size: 11.5px;
+}
+
+.hook-safe-value {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.hook-safe-value[data-suspicious='true'] {
+  outline: 1px solid #ff9f0a;
+}
+
+.hook-hidden-char {
+  background: #ff453a;
+  color: #fff;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.hook-truncated,
+.hook-argv-note {
+  color: var(--text-secondary, #aeaeb2);
+}
+
+.hook-approval-suspicious {
+  color: #ff453a;
+  font-weight: 600;
+}

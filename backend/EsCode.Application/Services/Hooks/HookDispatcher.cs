@@ -138,6 +138,12 @@ public sealed class HookDispatcher : IHookDispatcher
             arguments = words.Skip(1).Select(w => HookCommandLine.Substitute(w, values)).ToList();
         }
 
+        // A relative program path ("./tools/check") means the hook's working folder, not the application's.
+        if (!hook.Shell && !Path.IsPathRooted(program) && program.IndexOfAny(['/', '\\']) >= 0)
+        {
+            program = Path.GetFullPath(Path.Combine(workingDirectory, program));
+        }
+
         if (_terminal.IsDeniedCommand(hook.DisplayCommand, invocation.Settings) ||
             _terminal.IsDeniedCommand(string.Join(' ', new[] { program }.Concat(arguments)), invocation.Settings))
         {

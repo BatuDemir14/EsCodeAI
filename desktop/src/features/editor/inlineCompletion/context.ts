@@ -1,5 +1,5 @@
 import type { InlineCompletionSnippet } from '../../../types/completion';
-import { isSecretPath } from './rules';
+import { isBlockedPath } from './rules';
 
 export const PREFIX_LINES = 150;
 export const SUFFIX_LINES = 50;
@@ -28,7 +28,7 @@ export function openTabSnippets(
   currentPath: string
 ): InlineCompletionSnippet[] {
   return files
-    .filter((f) => f.relativePath !== currentPath && !isSecretPath(f.relativePath) && !f.content.includes('\0'))
+    .filter((f) => f.relativePath !== currentPath && !isBlockedPath(f.relativePath) && !f.content.includes('\0'))
     .slice(0, MAX_SNIPPETS)
     .map((f) => ({
       filePath: f.relativePath,

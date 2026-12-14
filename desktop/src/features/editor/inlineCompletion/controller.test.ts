@@ -40,7 +40,9 @@ function setup(fetchCompletion: Fetch = async () => ({ completion: '  return a +
 
 /** A request that never answers on its own and rejects when aborted, like fetch. */
 const hangingFetch: Fetch = (_req, signal) =>
-  new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+  new Promise((_resolve, reject) =>
+    signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+  );
 
 beforeEach(() => {
   vi.useFakeTimers();

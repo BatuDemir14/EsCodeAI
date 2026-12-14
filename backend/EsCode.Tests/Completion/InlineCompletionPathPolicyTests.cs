@@ -1,42 +1,53 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using EsCode.Application.Services.Completion;
 
 namespace EsCode.Tests.Completion;
 
 public sealed class InlineCompletionPathPolicyTests
 {
-    [Theory]
-    [InlineData(".env")]
-    [InlineData("app/.env.production")]
-    [InlineData("deploy/server.key")]
-    [InlineData("certs/site.pem")]
-    [InlineData("home/.ssh/id_rsa")]
-    [InlineData("id_ed25519.pub")]
-    [InlineData(".npmrc")]
-    [InlineData("config/secrets.json")]
-    [InlineData("aws/credentials")]
-    [InlineData("node_modules/lib/index.js")]
-    [InlineData("src\\bin\\Debug\\gen.cs")]
-    [InlineData("api:.env")]
-    [InlineData("mobile:certs/app.p12")]
-    [InlineData("api:node_modules/x.js")]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void SecretIgnoredOrEmptyPaths_AreBlocked(string path)
-        => Assert.True(InlineCompletionPathPolicy.IsBlocked(path));
+    /// <summary>Same file the desktop's rules.test.ts reads: client and server must give identical verdicts.</summary>
+    private static JsonElement SharedCases([CallerFilePath] string thisFile = "") =>
+        JsonElement.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(thisFile)!, "inline-completion-path-cases.json")));
+
+    public static TheoryData<string> BlockedCases() => Read("blocked");
+
+    public static TheoryData<string> AllowedCases() => Read("allowed");
+
+    private static TheoryData<string> Read(string property)
+    {
+        var data = new TheoryData<string>();
+        foreach (var item in SharedCases().GetProperty(property).EnumerateArray()) data.Add(item.GetString()!);
+        return data;
+    }
 
     [Theory]
-    [InlineData("src/app.ts")]
-    [InlineData("backend/Program.cs")]
-    [InlineData("docs/environment.md")]
-    [InlineData("keyboard.py")]
-    [InlineData("api:src/env.ts")]
-    public void OrdinarySourceFiles_AreAllowed(string path)
-        => Assert.False(InlineCompletionPathPolicy.IsBlocked(path));
+    [MemberData(nameof(BlockedCases))]
+    public void SharedTable_Blocked(string path) => Assert.True(InlineCompletionPathPolicy.IsBlocked(path), path);
+
+    [Theory]
+    [MemberData(nameof(AllowedCases))]
+    public void SharedTable_Allowed(string path) => Assert.False(InlineCompletionPathPolicy.IsBlocked(path), path);
+
+    [Theory]
+    [InlineData("x:.env")]
+    [InlineData(".env:stream")]
+    [InlineData("foo/.env:x")]
+    [InlineData("api:.env")]
+    [InlineData("api:config/.env.production")]
+    [InlineData("C:\\proj\\.env")]
+    [InlineData("C:/proj/id_rsa")]
+    [InlineData("docs:.ssh/config")]
+    public void ColonsAnywhere_CannotHideASecret(string path) => Assert.True(InlineCompletionPathPolicy.IsBlocked(path));
+
+    [Fact]
+    public void RootPrefixedSourceFile_IsAllowed() => Assert.False(InlineCompletionPathPolicy.IsBlocked("api:src/app.ts"));
 
     [Fact]
     public void FoldersIgnoredInTheSettings_AreBlocked()
     {
         Assert.True(InlineCompletionPathPolicy.IsBlocked("generated/api.ts", ["generated"]));
+        Assert.True(InlineCompletionPathPolicy.IsBlocked("api:generated/api.ts", ["generated"]));
         Assert.False(InlineCompletionPathPolicy.IsBlocked("src/generated.ts", ["generated"]));
     }
 

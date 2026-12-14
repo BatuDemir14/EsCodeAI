@@ -64,8 +64,10 @@ export function createInlineCompletionsProvider(
     async provideInlineCompletions(model, position, _context, token) {
       const editor = monaco.editor.getEditors().find((e) => e.getModel() === model);
       const selection = editor?.getSelection();
+      const filePath = env.activeFilePath() ?? model.uri.path.replace(/^\//, '');
       const reason = skipReason({
         enabled: env.isEnabled(),
+        filePath,
         hasSelection: Boolean(selection && !selection.isEmpty()),
         readOnly: !editor || Boolean(editor.getOption(monaco.editor.EditorOption.readOnly)),
         isDiffView: env.isDiffView(),
@@ -79,7 +81,6 @@ export function createInlineCompletionsProvider(
       }
 
       const version = model.getVersionId();
-      const filePath = env.activeFilePath() ?? model.uri.path.replace(/^\//, '');
       const text = await controller.complete(buildRequest(model, position, filePath, env.openFiles()), token);
       // An answer for older text is never shown.
       if (!text || token.isCancellationRequested || model.isDisposed() || model.getVersionId() !== version) {

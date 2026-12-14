@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { cursorWindow, openTabSnippets } from './context';
-import { isInsideLineComment, isSecretPath, MAX_COMPLETION_FILE_CHARS, skipReason, type TriggerState } from './rules';
+import { isBlockedPath, isInsideLineComment, MAX_COMPLETION_FILE_CHARS, skipReason, type TriggerState } from './rules';
 
 const ok: TriggerState = {
   enabled: true,
+  filePath: 'api:src/app.ts',
   hasSelection: false,
   readOnly: false,
   isDiffView: false,
@@ -19,6 +22,7 @@ describe('skipReason (no request is sent)', () => {
 
   it.each<[Partial<TriggerState>, string]>([
     [{ enabled: false }, 'disabled'],
+    [{ filePath: 'api:.env' }, 'blockedPath'],
     [{ hasSelection: true }, 'selection'],
     [{ readOnly: true }, 'readOnly'],
     [{ isDiffView: true }, 'diff'],
@@ -66,9 +70,39 @@ describe('context', () => {
     expect(snippets[0].content.split('\n')).toHaveLength(30);
   });
 
-  it('knows secret file names, also with a root prefix', () => {
-    expect(isSecretPath('.env.local')).toBe(true);
-    expect(isSecretPath('api:config/id_rsa')).toBe(true);
-    expect(isSecretPath('src/env.ts')).toBe(false);
+  it('never uses a blocked file as context', () => {
+    expect(openTabSnippets([{ relativePath: 'x:.env', content: 'K=1' }], 'a.ts')).toEqual([]);
+  });
+});
+
+/** The backend reads the same file (InlineCompletionPathPolicyTests): both sides must give identical verdicts. */
+const sharedCases = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../backend/EsCode.Tests/Completion/inline-completion-path-cases.json'), 'utf8')
+) as { blocked: string[]; allowed: string[] };
+
+describe('isBlockedPath (same verdicts as the backend)', () => {
+  it.each(sharedCases.blocked)('blocks %j', (path) => {
+    expect(isBlockedPath(path)).toBe(true);
+  });
+
+  it.each(sharedCases.allowed)('allows %j', (path) => {
+    expect(isBlockedPath(path)).toBe(false);
+  });
+
+  it.each([
+    'x:.env',
+    '.env:stream',
+    'foo/.env:x',
+    'api:.env',
+    'api:config/.env.production',
+    'C:\\proj\\.env',
+    'C:/proj/id_rsa',
+    'docs:.ssh/config'
+  ])('a colon cannot hide the secret in %j', (path) => {
+    expect(isBlockedPath(path)).toBe(true);
+  });
+
+  it('allows a source file of a workspace root', () => {
+    expect(isBlockedPath('api:src/app.ts')).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import { useAgentsStore } from '../agents/store';
 import { useEditorStore } from '../editor/store';
 import { useWorkspaceStore } from '../explorer/store';
 import { useSettingsStore } from '../settings/store';
+import { applyCompaction } from './compaction';
 import { createStreamTextBatcher } from './streamBatcher';
 import {
   beginStream,
@@ -77,6 +78,8 @@ export interface ChatState extends ChatStreamState {
   /** Starts the next queued prompt; returns false when the queue is empty or a turn is running. */
   drainQueue: () => boolean;
   stopStream: () => void;
+  /** Asks the backend to summarise the oldest messages of the open session now. No-op while a turn is running. */
+  compactSession: () => Promise<void>;
   resolveTerminalApproval: (approvalId: string, decision: TerminalApprovalDecision) => Promise<void>;
   buildPlan: (relativePath: string) => Promise<void>;
 }
@@ -106,9 +109,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   selectSession: async (id) => {
     const full = await apiClient.getChatSession(id);
-    set({ activeSession: full, selectedModeId: full.activeModeId || 'agent', streamError: null });
+    set({ activeSession: full, selectedModeId: full.activeModeId || 'agent', streamError: null, contextUsage: null });
   },
-  newSession: () => set({ activeSession: null, streamError: null }),
+  newSession: () => set({ activeSession: null, streamError: null, contextUsage: null }),
   deleteSession: async (id) => {
     await apiClient.deleteChatSession(id);
     const list = await apiClient.getChatSessions(useWorkspaceStore.getState().workspacePath);
@@ -198,6 +201,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (workspacePath) void workspace.refresh(workspacePath);
       } else if (evt.type === 'subagent' && evt.subAgent) {
         useAgentsStore.getState().upsertJob(evt.subAgent);
+      } else if (evt.type === 'compaction' && evt.compaction) {
+        // Older messages stay on screen (flagged); the summary appears between them and the recent ones.
+        const result = evt.compaction;
+        set((s) => ({
+          activeSession: s.activeSession
+            ? { ...s.activeSession, messages: applyCompaction(s.activeSession.messages, result) }
+            : s.activeSession
+        }));
+      } else if (evt.type === 'compaction_failed' && evt.text) {
+        showToast(evt.text);
       } else if (evt.type === 'notice' && evt.text) {
         // One-off information from the backend (e.g. the model fell back to the text tool protocol).
         showToast(evt.text);
@@ -244,7 +257,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         });
       }
     } finally {
-      set({ isStreaming: false, pendingTerminalApprovals: [], retryStatus: null });
+      set({ isStreaming: false, pendingTerminalApprovals: [], retryStatus: null, isCompacting: false });
       activeAbortController = null;
       const resolvedSessionId = get().resolvedSessionId;
       if (resolvedSessionId) {
@@ -264,6 +277,33 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   stopStream: () => activeAbortController?.abort(),
+
+  compactSession: async () => {
+    const { activeSession, isStreaming, isCompacting } = get();
+    if (!activeSession || isStreaming || isCompacting) return;
+    set({ isCompacting: true });
+    try {
+      const result = await apiClient.compactChatSession(activeSession.id);
+      if (result.status !== 'Compacted') {
+        showToast(result.message || 'Sohbet özetlenemedi.');
+        return;
+      }
+      const reloaded = await apiClient.getChatSession(activeSession.id);
+      if (get().activeSession?.id !== activeSession.id) return;
+      set({
+        activeSession: reloaded,
+        contextUsage:
+          result.contextUsedTokens && result.contextLimitTokens
+            ? { usedTokens: result.contextUsedTokens, limitTokens: result.contextLimitTokens }
+            : null
+      });
+      showToast(`Önceki ${result.summary?.compactedMessageCount ?? 0} mesaj özetlendi.`);
+    } catch (err: unknown) {
+      showToast(errorMessage(err));
+    } finally {
+      set({ isCompacting: false });
+    }
+  },
 
   resolveTerminalApproval: async (approvalId, decision) => {
     try {

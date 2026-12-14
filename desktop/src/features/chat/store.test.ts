@@ -4,7 +4,7 @@ import { apiClient } from '../../services/apiClient';
 import { useToastStore } from '../../shared/stores/toastStore';
 import { makeApproval, makeSession, makeSettings, makeTool } from '../../test/factories';
 import { resetStores } from '../../test/resetStores';
-import type { AgentStreamEvent } from '../../types/api';
+import type { AgentStreamEvent, ChatSession } from '../../types/api';
 import { useSettingsStore } from '../settings/store';
 import { useChatStore } from './store';
 
@@ -220,6 +220,54 @@ describe('chatStore', () => {
       await useChatStore.getState().executeTurn('üç', []);
       expect(stream.mock.calls[2][0]).toMatchObject({ thinkingLevel: 'medium' });
     });
+  });
+
+  it('a compaction event flags the older messages on screen and inserts the summary; a failed one only notifies', async () => {
+    const message = (id: string, role: 'user' | 'assistant' | 'summary') =>
+      ({ id, role, content: id, createdAtUtc: '2026-01-01T00:00:00Z' }) as ChatSession['messages'][number];
+    const open = makeSession({
+      id: 'srv-1',
+      messages: [message('m0', 'user'), message('m1', 'assistant'), message('m2', 'user')]
+    });
+    vi.spyOn(apiClient, 'getChatSession').mockRejectedValue(new Error('offline'));
+    let during: ReturnType<typeof useChatStore.getState> | undefined;
+    vi.spyOn(apiClient, 'streamChatTurn').mockImplementation(async (_payload, onEvent: OnEvent) => {
+      onEvent({ type: 'session', text: 'srv-1' });
+      onEvent({ type: 'compaction_start' });
+      const midway = useChatStore.getState().isCompacting;
+      onEvent({
+        type: 'compaction',
+        compaction: { status: 'Compacted', summary: message('sum', 'summary'), compactedMessageIds: ['m0', 'm1'] }
+      });
+      onEvent({ type: 'compaction_failed', text: 'Sohbet özetlenemedi; eski mesajlar kırpılarak devam ediliyor.' });
+      during = { ...useChatStore.getState(), isCompacting: midway };
+    });
+    useChatStore.setState({ activeSession: open });
+
+    await useChatStore.getState().executeTurn('devam', []);
+
+    expect(during?.isCompacting).toBe(true);
+    const shown = useChatStore.getState().activeSession?.messages ?? [];
+    expect(shown.map((m) => m.id)).toEqual(['m0', 'm1', 'sum', 'm2']);
+    expect(shown.map((m) => Boolean(m.isCompacted))).toEqual([true, true, false, false]);
+    expect(useChatStore.getState().isCompacting).toBe(false);
+    expect(useChatStore.getState().streamError).toBeNull();
+    expect(useToastStore.getState().message).toContain('Sohbet özetlenemedi');
+  });
+
+  it('compactSession does nothing while a turn is streaming and reports a failed request', async () => {
+    const compact = vi.spyOn(apiClient, 'compactChatSession').mockRejectedValue(new Error('409 Conflict'));
+    useChatStore.setState({ activeSession: makeSession({ id: 's1' }), isStreaming: true });
+
+    await useChatStore.getState().compactSession();
+    expect(compact).not.toHaveBeenCalled();
+
+    useChatStore.setState({ isStreaming: false });
+    await useChatStore.getState().compactSession();
+
+    expect(compact).toHaveBeenCalledWith('s1');
+    expect(useChatStore.getState().isCompacting).toBe(false);
+    expect(useToastStore.getState().message).toContain('409');
   });
 
   it('usage of the turn is kept until the saved session is reloaded', async () => {

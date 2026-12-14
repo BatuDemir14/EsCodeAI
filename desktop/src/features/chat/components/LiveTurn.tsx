@@ -28,6 +28,7 @@ export const LiveTurn: React.FC = () => {
   const streamingDiffs = useChatStore((s) => s.streamingDiffs);
   const pendingTerminalApprovals = useChatStore((s) => s.pendingTerminalApprovals);
   const retryStatus = useChatStore((s) => s.retryStatus);
+  const isCompacting = useChatStore((s) => s.isCompacting);
   const chat = useChatStore.getState();
   const editor = useEditorStore.getState();
   const openFile = (path: string) => void editor.openFile(path);
@@ -41,11 +42,13 @@ export const LiveTurn: React.FC = () => {
         <span role="status" data-retrying={retryStatus ? 'true' : undefined}>
           {retryStatus
             ? retryStatusText(retryStatus)
-            : streamingTools.length > 0 && !streamingText
-              ? 'Araç çalıştırılıyor…'
-              : streamingText
-                ? 'Yanıt yazılıyor…'
-                : 'Düşünüyor…'}
+            : isCompacting
+              ? 'Önceki mesajlar özetleniyor…'
+              : streamingTools.length > 0 && !streamingText
+                ? 'Araç çalıştırılıyor…'
+                : streamingText
+                  ? 'Yanıt yazılıyor…'
+                  : 'Düşünüyor…'}
         </span>
       </div>
       <WorkTraceCollapsible isLive elapsedSec={liveElapsedSec} reasoning={streamingReasoning} tools={streamingTools} />

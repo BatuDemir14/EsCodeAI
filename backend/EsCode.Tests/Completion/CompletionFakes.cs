@@ -65,7 +65,7 @@ public sealed class FakeCompletionLlm : ILlmClient
         yield return chunk;
     }
 
-private static async IAsyncEnumerable<LlmStreamChunk> Throw(Exception ex)
+    private static async IAsyncEnumerable<LlmStreamChunk> Throw(Exception ex)
     {
         await Task.Yield();
         if (ex is not null) throw ex;

@@ -46,6 +46,18 @@ public sealed class AppSettings
 
     /// <summary>A turn stops after this many tool calls were denied by the mode or the user (1-100, default 8).</summary>
     public int MaxDeniedToolCalls { get; set; } = 8;
+
+    /// <summary>
+    /// An agent edit that removes more lines than this from an existing file is not applied on its own but asked
+    /// about first (issue #52; 1-100000, default 30).
+    /// </summary>
+    public int LargeDeletionLineThreshold { get; set; } = 30;
+
+    /// <summary>
+    /// An agent edit that removes more than this share (percent) of an existing file's lines is asked about first
+    /// (issue #52; 1-100, default 40). Applies from 5 removed lines up, so small fixes in tiny files stay quiet.
+    /// </summary>
+    public int LargeDeletionPercentThreshold { get; set; } = 40;
     public int MaxParallelSubAgents { get; set; } = 3;
     public int AgentTimeoutSeconds { get; set; } = 180;
     public double DefaultTemperature { get; set; } = 0.2;

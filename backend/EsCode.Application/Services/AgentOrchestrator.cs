@@ -1,6 +1,7 @@
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Agent;
+using EsCode.Application.Services.Hooks;
 using EsCode.Domain.Enums;
 
 namespace EsCode.Application.Services;
@@ -32,6 +33,7 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
     private readonly TurnCompactionStep _turnCompactionStep;
     private readonly ICheckpointService _checkpointService;
     private readonly ISessionTurnTracker _turnTracker;
+    private readonly HookTurnStep _hookTurnStep;
 
     public AgentOrchestrator(
         TurnInitializer turnInitializer,
@@ -46,8 +48,10 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         QuickActionService quickActionService,
         TurnCompactionStep turnCompactionStep,
         ICheckpointService checkpointService,
-        ISessionTurnTracker turnTracker)
+        ISessionTurnTracker turnTracker,
+        HookTurnStep hookTurnStep)
     {
+        _hookTurnStep = hookTurnStep;
         _checkpointService = checkpointService;
         _turnTracker = turnTracker;
         _turnCompactionStep = turnCompactionStep;
@@ -83,6 +87,20 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         foreach (var notice in state.SetupNotices)
         {
             yield return new AgentStreamEvent("notice", Text: notice);
+        }
+
+        // User-defined hooks (issue #16): a UserPromptSubmit hook that exits with 2 ends the turn before the model is called.
+        await foreach (var evt in _hookTurnStep.BeginTurnAsync(state))
+        {
+            yield return evt;
+        }
+        if (state.PromptBlockedByHook is { } blockedMessage)
+        {
+            yield return new AgentStreamEvent(
+                "error",
+                Text: blockedMessage,
+                Error: new AgentErrorInfo(nameof(LlmErrorKind.Unknown), blockedMessage, string.Empty));
+            yield break;
         }
 
         await _turnInitializer.PrepareContextAndJobAsync(state, ct);
@@ -175,6 +193,16 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                         if (state.VerificationRepairRequested) continue;
                     }
 
+                    await foreach (var evt in _hookTurnStep.RunStopAsync(state, turn.Content, allowContinuation: true))
+                    {
+                        yield return evt;
+                    }
+                    if (state.StopHookContinueRequested)
+                    {
+                        state.ExtendIterationsIfAtLimit(iteration, 1);
+                        continue;
+                    }
+
                     break;
                 }
 
@@ -194,6 +222,11 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 await _turnRecorder.RecordCancelledAsync(state);
                 yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
                 yield break;
+            }
+            // A turn stopped by a limit or the loop guard still reports its end to the Stop hooks, without a way back.
+            await foreach (var evt in _hookTurnStep.RunStopAsync(state, string.Empty, allowContinuation: false))
+            {
+                yield return evt;
             }
             if (TurnClosingText.ExplainEmptyAnswer(state) is { } emptyAnswerNotice)
             {

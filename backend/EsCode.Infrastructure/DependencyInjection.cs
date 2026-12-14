@@ -1,14 +1,17 @@
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Application.Services.Commands;
 using EsCode.Application.Services.Completion;
+using EsCode.Application.Services.Hooks;
 using EsCode.Application.Services.Rules;
 using EsCode.Infrastructure.Checkpoints;
 using EsCode.Infrastructure.CodeIndex;
 using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
+using EsCode.Infrastructure.Hooks;
 using EsCode.Infrastructure.Llm;
 using EsCode.Infrastructure.Persistence;
 using EsCode.Infrastructure.Security;
@@ -97,7 +100,15 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, CodeGraphTool>();
         services.AddSingleton<IToolHandler, UpdateTodosTool>();
 
-        services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
+        services.AddSingleton<DefaultDenyToolBroker>();
+        // User-defined hooks (issue #16) wrap the broker: PreToolUse / PostToolUse around every permitted call.
+        services.AddSingleton(HookOptions.Default);
+        services.AddSingleton<IHookStateStore, JsonHookStateStore>();
+        services.AddSingleton<IHookCatalogService, HookCatalogService>();
+        services.AddSingleton<IHookProcessRunner, HookProcessRunner>();
+        services.AddSingleton<IHookDispatcher, HookDispatcher>();
+        services.AddSingleton<HookTurnStep>();
+        services.AddSingleton<IToolBroker, HookingToolBroker>();
         // Agent turn pipeline (collaborators of AgentOrchestrator)
         services.AddSingleton<IProviderModelResolver, ProviderModelResolver>();
         services.AddSingleton<IToolCallParser, ToolCallParser>();

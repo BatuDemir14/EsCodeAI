@@ -1,4 +1,5 @@
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using EsCode.Benchmarks.Definitions;
 using EsCode.Infrastructure;
 using EsCode.Infrastructure.Llm;
@@ -10,11 +11,11 @@ namespace EsCode.Benchmarks.Running;
 
 /// <summary>
 /// The services of one task run: the same composition as the API (<c>AddEsCodeCore</c>), in process, over the
-/// run's own data directory. Nothing is hosted and no port is opened. Four registrations differ from the
+/// run's own data directory. Nothing is hosted and no port is opened. Five registrations differ from the
 /// application, all of them additions made here:
 /// the model client is metered, the provider comes from memory instead of the database, the
 /// <c>web_fetch</c> tool is left out so a task is not solved by fetching an answer with it, and commands are
-/// started by the <see cref="BenchmarkTerminalService"/> (argument arrays, scrubbed environment).
+/// started by the <see cref="BenchmarkTerminalService"/> (argument arrays, scrubbed environment), and user-defined hooks are off.
 /// </summary>
 public sealed class BenchmarkHost : IDisposable
 {
@@ -43,6 +44,8 @@ public sealed class BenchmarkHost : IDisposable
         services.AddSingleton<ITerminalService>(sp => new BenchmarkTerminalService(
             new ProcessTerminalService(sp.GetRequiredService<IWorkspaceService>()), policy, sandbox));
         services.AddSingleton<IProviderModelResolver>(new FixedProviderResolver(target));
+        // Hooks never run in a benchmark: neither the user's nor a task workspace's.
+        services.AddSingleton(HookOptions.Disabled);
         services.AddSingleton<ILlmClientFactory>(sp =>
         {
             if (modelClient is not null)

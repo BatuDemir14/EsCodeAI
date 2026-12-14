@@ -3,6 +3,7 @@ using EsCode.Application.Models;
 using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
+using EsCode.Application.Services.BackgroundJobs;
 using EsCode.Application.Services.Commands;
 using EsCode.Application.Services.Completion;
 using EsCode.Application.Services.Diagnostics;
@@ -24,6 +25,7 @@ using EsCode.Infrastructure.Verification;
 using EsCode.Infrastructure.Web;
 using EsCode.Infrastructure.Web.Search;
 using EsCode.Infrastructure.Workspace;
+using EsCode.Infrastructure.Worktrees;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EsCode.Infrastructure;
@@ -182,6 +184,17 @@ public static class DependencyInjection
         services.AddSingleton<IInlineCompletionService, InlineCompletionService>();
 
         services.AddSingleton<IAgentOrchestrator, AgentOrchestrator>();
+
+        // Background jobs in Git worktrees of their own (issue #18)
+        services.AddSingleton(new WorktreeOptions());
+        services.AddSingleton<WorktreeGitRunner>();
+        services.AddSingleton<IWorktreeService, GitWorktreeService>();
+        services.AddSingleton(new BackgroundJobOptions());
+        services.AddSingleton<BackgroundApprovalRelay>();
+        services.AddSingleton<BackgroundJobRunner>();
+        services.AddSingleton<BackgroundJobScheduler>();
+        services.AddSingleton<BackgroundJobCleaner>();
+        services.AddSingleton<IBackgroundJobService, BackgroundJobService>();
 
         return services;
     }

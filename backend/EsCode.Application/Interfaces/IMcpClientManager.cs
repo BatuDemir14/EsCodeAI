@@ -25,6 +25,9 @@ public interface IMcpClientManager
     /// <summary>Stops the server and kills its process tree.</summary>
     Task StopAsync(string serverKey);
 
+    /// <summary>Stops every workspace server whose root is <paramref name="rootPath"/> or lies below it (a background job's worktree).</summary>
+    Task StopWorkspaceServersAsync(string rootPath);
+
     /// <summary>The last stderr lines of a stdio server (at most 200).</summary>
     IReadOnlyList<string> GetLog(string serverKey);
 

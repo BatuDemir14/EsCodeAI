@@ -116,12 +116,31 @@ public sealed partial class SecretRedactor
         text = ConnectionStringPassword().Replace(text, m => m.Groups["key"].Value + m.Groups["sep"].Value + Marker);
         text = ConnectionStringsSetting().Replace(text, m => m.Groups["head"].Value + Marker);
         text = SecretNamedValue().Replace(text, RedactNamedValue);
+        text = HighEntropyNearSecretName().Replace(text, m =>
+            ShannonEntropy(m.Groups["value"].Value) >= MinTokenEntropyBits ? m.Groups["head"].Value + Marker : m.Value);
         text = RedactDotEnvBlock(text);
         foreach (var home in _homeForms)
         {
             text = text.Replace(home, "~", StringComparison.OrdinalIgnoreCase);
         }
         return text;
+    }
+
+    /// <summary>Bits per character above which a long run next to a secret-ish word is treated as a credential.</summary>
+    public const double MinTokenEntropyBits = 3.0;
+
+    public static double ShannonEntropy(string value)
+    {
+        if (value.Length == 0) return 0;
+        var counts = new Dictionary<char, int>();
+        foreach (var c in value) counts[c] = counts.GetValueOrDefault(c) + 1;
+        double entropy = 0;
+        foreach (var n in counts.Values)
+        {
+            double p = (double)n / value.Length;
+            entropy -= p * Math.Log2(p);
+        }
+        return entropy;
     }
 
     private static string RedactNamedValue(Match m)
@@ -150,7 +169,7 @@ public sealed partial class SecretRedactor
     private static partial Regex TokenCandidate();
 
     [GeneratedRegex(
-        @"(?<![A-Za-z0-9])(?:sk-ant-[A-Za-z0-9_\-]{8,}|sk-(?:proj-|svcacct-|or-v1-)?[A-Za-z0-9_\-]{16,}|AIza[0-9A-Za-z_\-]{20,}|gsk_[A-Za-z0-9]{16,}|xai-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_\-]{16,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9\-]{10,}|hf_[A-Za-z0-9]{20,}|tvly-[A-Za-z0-9_\-]{16,}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})",
+        @"(?<![A-Za-z0-9])(?:sk-ant-[A-Za-z0-9_\-]{8,}|sk-(?:proj-|svcacct-|or-v1-)?[A-Za-z0-9_\-]{16,}|AIza[0-9A-Za-z_\-]{20,}|gsk_[A-Za-z0-9]{16,}|xai-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_\-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{10,}|xox[abeoprs]-[A-Za-z0-9\-]{10,}|hf_[A-Za-z0-9]{20,}|tvly-[A-Za-z0-9_\-]{16,}|eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})",
         RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex ProviderKey();
 
@@ -167,6 +186,9 @@ public sealed partial class SecretRedactor
         @"(?<key>[""']?\b[A-Za-z0-9_.\-]*(?:api[_\-]?key|apikey|_key|secret|token|password|passwd|pwd|access[_\-]?key|private[_\-]?key|auth[_\-]?key|credentials?)\b[""']?)(?<sep>\s*[:=]\s*)(?<value>""[^""\r\n]*""|'[^'\r\n]*'|[^\s""',;{}\]]+)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex SecretNamedValue();
+
+    [GeneratedRegex(@"(?<head>(?:key|token|secret|passw(?:or)?d|credential|auth\w*|bearer)[^\r\n]{0,40}?)(?<![A-Za-z0-9+/=_\-])(?<value>[A-Za-z0-9+/=_\-]{32,})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex HighEntropyNearSecretName();
 
     [GeneratedRegex(@"(?<head>\bConnectionStrings(?:__|:)[A-Za-z0-9_]+[""']?\s*[:=]\s*)(?!\[REDACTED\])[^\r\n]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex ConnectionStringsSetting();

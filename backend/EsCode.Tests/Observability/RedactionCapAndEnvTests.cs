@@ -120,7 +120,7 @@ public sealed class RedactionCapAndEnvTests
         Assert.Equal(SecretRedactor.EnvFileOmitted, tool.Result);
     }
 
-    private static AgentTurnState MinimalState() => new()
+    internal static AgentTurnState MinimalState() => new()
     {
         Request = new ChatTurnRequest("s", "p", "agent", null, null, null),
         Settings = new AppSettings(),

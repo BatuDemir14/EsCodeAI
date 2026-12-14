@@ -21,7 +21,7 @@ public static class SessionExportBuilder
     public static readonly IReadOnlyList<string> RedactionRules =
     [
         "private_key_blocks", "known_app_secrets", "api_session_token", "provider_key_formats", "bearer_basic_credentials",
-        "url_credentials", "connection_string_passwords", "secret_named_values", "dotenv_blocks", "dotenv_file_tool_calls",
+        "url_credentials", "connection_string_passwords", "secret_named_values", "dotenv_blocks", "dotenv_file_tool_calls", "secret_source_marked_results", "high_entropy_values_near_secret_names",
         "home_directory"
     ];
 
@@ -69,7 +69,7 @@ public static class SessionExportBuilder
         return new Doc.ToolCall(
             t.CallId, t.ToolName, t.Allowed, t.Success, t.DurationMs,
             TraceText.Cap(redactor.Redact(t.ArgumentsJson), MaxToolChars),
-            redactor.RedactToolText(t.ResultContent, MaxToolChars),
+            t.ContainsSecretsHint ? EnvFileOmitted : redactor.RedactToolText(t.ResultContent, MaxToolChars),
             truncated);
     }
 

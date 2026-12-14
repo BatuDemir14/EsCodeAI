@@ -91,6 +91,7 @@ public sealed class ToolLoopRunner : IToolLoopRunner
                 var (execRecord, diffsFromCall) = batchResults[idx];
                 var updatedTodos = TodoTurnUpdate.Apply(state, call, execRecord);
                 state.ExecutedTools.Add(execRecord);
+                Observability.SecretSourceMarker.Mark(call, execRecord, state.OpenWorkspace.Roots.Count > 0 ? state.OpenWorkspace.Roots.Select(r => r.Path).ToList() : [state.Workspace]);
                 state.Trace.RecordToolCall(call, execRecord, batchStartMs);
 
                 _multiAgentManager.UpdateJob(state.MainJob.Id, j =>

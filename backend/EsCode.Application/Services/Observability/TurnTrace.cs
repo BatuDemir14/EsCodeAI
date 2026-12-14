@@ -100,7 +100,9 @@ public sealed class TurnTrace
             ArgumentsPreview = SecretRedactor.ArgumentsTouchEnvFile(call.ArgumentsJson)
                 ? SecretRedactor.EnvFileOmitted
                 : TraceText.Cap(SecretRedactor.PatternsOnly.Redact(call.ArgumentsJson), TraceText.PreviewChars),
-            ResultPreview = SecretRedactor.PatternsOnly.RedactToolText(record.ResultContent, TraceText.PreviewChars),
+            ResultPreview = record.ContainsSecretsHint
+                ? SecretRedactor.EnvFileOmitted
+                : SecretRedactor.PatternsOnly.RedactToolText(record.ResultContent, TraceText.PreviewChars),
             Hooks = record.HookRuns?.ToList() ?? []
         };
         lock (_gate)

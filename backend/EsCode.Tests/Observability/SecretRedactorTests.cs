@@ -34,6 +34,13 @@ public sealed class SecretRedactorTests
         { "dotenv block", "DB_HOST=localhost\nDB_PASS=letmein-42\nFEATURE=on", "letmein-42" },
         { "client secret yaml", "client_secret: s3cr3t-v4lue-xyz", "s3cr3t-v4lue-xyz" },
         { "private key", "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAuniquekeymaterial\n-----END RSA PRIVATE KEY-----", "MIIEowIBAAKCAQEAuniquekeymaterial" },
+        { "stripe secret key", "STRIPE=sk_live_FAKE00000000 set", "sk_live_FAKE00000000" },
+        { "stripe restricted key", "using rk_live_FAKE11111111", "rk_live_FAKE11111111" },
+        { "stripe publishable key", "pk_live_FAKE22222222 in page", "pk_live_FAKE22222222" },
+        { "slack token", "slack xoxb-FAKE-FAKE-0000 bot", "xoxb-FAKE-FAKE-0000" },
+        { "aws temporary key", "id ASIAFAKEFAKEFAKEFAKE here", "ASIAFAKEFAKEFAKEFAKE" },
+        { "high entropy token near a secret word", "the api credential is 9f8e7d6c5b4a39281706f5e4d3c2b1a0FAKEq ok", "9f8e7d6c5b4a39281706f5e4d3c2b1a0FAKEq" },
+        { "high entropy bearer value", "use bearer: aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5 now", "aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5" },
         { "home path", $"opened {Path.Combine(Home, "project", "a.cs")}", Home }
     };
 
@@ -50,6 +57,7 @@ public sealed class SecretRedactorTests
     [InlineData("promptTokens: 1200, max_tokens = 4096, \"hasApiKey\": true")]
     [InlineData("Read src/app.ts (120 lines); tests passed.")]
     [InlineData("const total = items.length;")]
+    [InlineData("the key insight: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
     public void OrdinaryText_IsLeftAlone(string text)
     {
         Assert.Equal(text, Redactor().Redact(text));

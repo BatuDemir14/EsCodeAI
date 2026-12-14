@@ -13,4 +13,16 @@ public sealed class LlmModelInfo
     public bool SupportsTools { get; set; } = true;
     public bool SupportsStreaming { get; set; } = true;
     public bool SupportsVision { get; set; }
+
+    /// <summary>USD per million uncached input tokens; null when the price is unknown.</summary>
+    public decimal? InputPricePerMTok { get; set; }
+
+    /// <summary>USD per million output tokens; null when the price is unknown.</summary>
+    public decimal? OutputPricePerMTok { get; set; }
+
+    /// <summary>USD per million input tokens read from the provider's prompt cache; null bills them as plain input.</summary>
+    public decimal? CachedInputPricePerMTok { get; set; }
+
+    /// <summary>USD per million input tokens written to the prompt cache; null bills them as plain input.</summary>
+    public decimal? CacheWriteInputPricePerMTok { get; set; }
 }

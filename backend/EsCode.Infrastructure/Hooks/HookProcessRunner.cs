@@ -15,6 +15,8 @@ namespace EsCode.Infrastructure.Hooks;
 /// </summary>
 public sealed class HookProcessRunner : IHookProcessRunner
 {
+    private static readonly string[] WindowsEssentials = ["SystemRoot", "SystemDrive", "windir"];
+
     public const int MaxCapturedChars = 16_000;
     private static readonly TimeSpan DrainGrace = TimeSpan.FromSeconds(2);
 
@@ -34,6 +36,18 @@ public sealed class HookProcessRunner : IHookProcessRunner
         foreach (var (name, value) in spec.Environment)
         {
             psi.Environment[name] = value;
+        }
+
+        // Windows processes (node among them) abort at start-up without these; they hold no secrets.
+        if (OperatingSystem.IsWindows())
+        {
+            foreach (var name in WindowsEssentials)
+            {
+                if (!psi.Environment.ContainsKey(name) && Environment.GetEnvironmentVariable(name) is { } value)
+                {
+                    psi.Environment[name] = value;
+                }
+            }
         }
 
         var stopwatch = Stopwatch.StartNew();

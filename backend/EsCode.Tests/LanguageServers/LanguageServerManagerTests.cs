@@ -10,6 +10,7 @@ namespace EsCode.Tests.LanguageServers;
 /// The manager against the fake language server (a real child process over stdio): start → didOpen → diagnostics
 /// → stop, approval gating, missing servers, crashes, idle shutdown and process clean-up.
 /// </summary>
+[Collection(TimingSensitiveCollection.Name)]
 public sealed class LanguageServerManagerTests : IDisposable
 {
     private readonly List<AgentTestHost> _hosts = [];
@@ -256,7 +257,9 @@ public sealed class LanguageServerManagerTests : IDisposable
         {
             Servers = options.Servers,
             ExtraSearchDirectories = [],
-            IdleTimeout = TimeSpan.FromMilliseconds(1)
+            // Zero, not 1 ms: Environment.TickCount64 advances in ~15.6 ms steps on Windows, so a server used in the
+            // same tick as the idle check would not count as idle after 1 ms. With zero every server is idle.
+            IdleTimeout = TimeSpan.Zero
         });
         host.WriteFile("a.ts", "ERROR");
         await (await manager.SyncDocumentAsync(host.Workspace, "a.ts", DiagnosticsTrigger.Editor)).NextPublish!.WaitAsync(TimeSpan.FromSeconds(30));

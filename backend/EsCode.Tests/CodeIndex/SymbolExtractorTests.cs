@@ -8,6 +8,7 @@ namespace EsCode.Tests.CodeIndex;
 /// Expected symbols and edges for a small sample of each supported language. These run the real tree-sitter
 /// grammars, so they also prove the native libraries load on the platform the tests run on.
 /// </summary>
+[Collection(TimingSensitiveCollection.Name)]
 public sealed class SymbolExtractorTests(ITestOutputHelper output)
 {
     private readonly ITestOutputHelper _output = output;

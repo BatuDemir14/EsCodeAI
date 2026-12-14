@@ -62,6 +62,11 @@ public sealed class TurnInitializer
         var turnStopwatch = Stopwatch.StartNew();
 
         var settings = await _settingsService.GetSettingsAsync(ct);
+        if (request.Background is not null)
+        {
+            // A background job writes into its own worktree; the user reviews the whole result before it is merged.
+            settings.ApplyChangesImmediatelyWithCheckpoint = true;
+        }
         var typedPrompt = request.UserPrompt ?? string.Empty;
         var (openWorkspace, isStoredWorkspace) = await ResolveWorkspaceAsync(request, settings, ct);
         var workspace = openWorkspace.Roots.FirstOrDefault()?.Path ?? string.Empty;
@@ -164,6 +169,11 @@ public sealed class TurnInitializer
         AppSettings settings,
         CancellationToken ct)
     {
+        if (request.Background is { } background)
+        {
+            return (background.Workspace, false);
+        }
+
         if (!string.IsNullOrWhiteSpace(request.WorkspaceId))
         {
             var byId = await _workspaceRepository.GetAsync(request.WorkspaceId, ct)
@@ -220,7 +230,8 @@ public sealed class TurnInitializer
             + WorkspacePromptSection.Build(state.OpenWorkspace)
             + await _planTurnHandler.BeginApprovedPlanExecutionAsync(state, ct);
 
-        state.MainJob = _multiAgentManager.CreateJob(
+        state.MainJob = (state.Request.Background is { } background ? _multiAgentManager.GetJob(background.JobId) : null)
+            ?? _multiAgentManager.CreateJob(
             $"{state.Mode.Name}: {AgentText.BuildTitle(state.Request.UserPrompt ?? string.Empty)}",
             state.Mode.Name,
             state.UserPromptText,

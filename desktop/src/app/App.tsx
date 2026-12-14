@@ -1,6 +1,7 @@
 import React, { lazy, Suspense } from 'react';
 import { AgentChatPane } from '../features/chat/components/AgentChatPane';
 import { useCodeGraphStore } from '../features/codeGraph/store';
+import { useDiagnosticsSync } from '../features/diagnostics/useDiagnosticsSync';
 import { CollapsedChatStrip } from '../features/chat/components/CollapsedChatStrip';
 import { useQueueDrain } from '../features/chat/hooks/useQueueDrain';
 import { EditorPane } from '../features/editor/components/EditorPane';
@@ -24,6 +25,7 @@ const CodeGraphView = lazy(() => import('../features/codeGraph/components/CodeGr
 export const App: React.FC = () => {
   useBootstrap();
   useQueueDrain();
+  useDiagnosticsSync();
 
   const settings = useSettingsStore((s) => s.settings);
   const showSidebar = useLayoutStore((s) => s.showSidebar);

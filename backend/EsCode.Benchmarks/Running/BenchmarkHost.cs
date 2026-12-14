@@ -34,6 +34,8 @@ public sealed class BenchmarkHost : IDisposable
     {
         var services = new ServiceCollection();
         services.AddEsCodeCore(sandbox.DatabasePath);
+        // No language servers: runs stay deterministic and never start tsserver or csharp-ls in a task folder.
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
 
         foreach (var webFetch in services.Where(d => d.ImplementationType == typeof(WebFetchTool)).ToList())
         {

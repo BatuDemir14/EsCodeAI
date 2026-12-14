@@ -23,6 +23,12 @@ DELETE /api/customize/rules/{id}
 GET /api/customize/skills
 POST /api/customize/skills
 DELETE /api/customize/skills/{id}
+GET /api/diagnostics
+POST /api/diagnostics/documents
+POST /api/diagnostics/servers/start
+POST /api/diagnostics/servers/stop
+GET /api/diagnostics/status
+GET /api/diagnostics/stream
 GET /api/diffs
 POST /api/diffs/accept-all
 POST /api/diffs/reject-all

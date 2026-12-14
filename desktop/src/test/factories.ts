@@ -16,6 +16,7 @@ import type {
   WorkspaceNode,
   WorkspaceRoot
 } from '../types/api';
+import type { FileDiagnostic, LanguageServerStatus } from '../types/diagnostics';
 
 export function makeTool(overrides: Partial<ToolExecutionRecord> = {}): ToolExecutionRecord {
   return {
@@ -290,4 +291,28 @@ export function makeLargeGraph(count: number): CodeGraph {
       makeGraphEdge(node.id, nodes[(i + 7) % count].id, { kind: 'references' })
     ])
   });
+}
+
+export function makeDiagnostic(overrides: Partial<FileDiagnostic> = {}): FileDiagnostic {
+  return {
+    line: 3,
+    column: 7,
+    endLine: 3,
+    endColumn: 12,
+    severity: 'error',
+    message: "Type 'string' is not assignable to type 'number'.",
+    source: 'typescript',
+    code: '2322',
+    ...overrides
+  };
+}
+
+export function makeServerStatus(overrides: Partial<LanguageServerStatus> = {}): LanguageServerStatus {
+  return {
+    language: 'typescript',
+    displayName: 'TypeScript',
+    state: 'running',
+    command: 'typescript-language-server --stdio',
+    ...overrides
+  };
 }

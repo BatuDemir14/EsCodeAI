@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Wrench } from 'lucide-react';
 import { pressable } from '../../../shared/helpers/a11y';
 import type { ToolExecutionRecord } from '../../../types/api';
 import { describeToolLive, toolStatus } from '../toolDescriptions';
+import { ToolDiagnosticsNote } from './ToolDiagnosticsNote';
 
 interface ToolCallCardProps {
   tool: ToolExecutionRecord;
@@ -29,6 +30,7 @@ export const ToolCallCard: React.FC<ToolCallCardProps> = ({ tool: t, expanded: i
           {!t.allowed ? 'Blocked' : t.durationMs ? `${t.durationMs}ms` : '...'}
         </span>
       </div>
+      <ToolDiagnosticsNote tool={t} />
       {isToolExpanded && (
         <pre
           style={{

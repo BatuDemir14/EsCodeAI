@@ -272,6 +272,7 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, name + ".db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         services.AddSingleton<ILlmClient>(llm);
         services.AddSingleton<ILlmClientFactory>(new SingleClientFactory(llm));
 

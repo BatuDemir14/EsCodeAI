@@ -291,7 +291,7 @@ public sealed class OpenAiNativeToolCallTests : IDisposable
     }
 
     [Fact]
-    public async Task UnresponsiveProvider_FailsWithNetworkError_AfterTheFirstByteTimeout_WithoutRetrying()
+    public async Task UnresponsiveProvider_FailsWithNoResponse_AfterTheFirstByteTimeout_WithoutRetrying()
     {
         _handler.EnqueueResponse(async (_, ct) =>
         {
@@ -303,7 +303,7 @@ public sealed class OpenAiNativeToolCallTests : IDisposable
         var error = await Assert.ThrowsAsync<LlmApiException>(() => CollectAsync(
             Client(firstByteTimeout: TimeSpan.FromMilliseconds(150)).StreamChatAsync(Request(GeminiBaseUrl, "gemini-3.5-flash"))));
 
-        Assert.Equal(LlmErrorKind.Network, error.Kind);
+        Assert.Equal(LlmErrorKind.NoResponse, error.Kind);
         Assert.Null(error.StatusCode);
         Assert.False(error.IsRetryable);
         Assert.Contains("first-byte timeout", error.ProviderMessage);

@@ -12,5 +12,11 @@ public enum LlmErrorKind
     Network,
 
     /// <summary>The provider does not know the model or no longer serves it (404 "model not found / not available").</summary>
-    ModelUnavailable
+    ModelUnavailable,
+
+    /// <summary>
+    /// The provider accepted the connection but did not start answering within the first-byte timeout: the model may
+    /// be overloaded or not available to this key (e.g. a free tier), not a network problem on the user's side.
+    /// </summary>
+    NoResponse
 }

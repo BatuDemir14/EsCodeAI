@@ -31,6 +31,8 @@ public static class LlmErrorPresenter
             LlmErrorKind.Auth => "API anahtarı geçersiz veya bu model için yetkiniz yok. Ayarlardan sağlayıcı anahtarını kontrol edin.",
             LlmErrorKind.ContextTooLarge => "İstek modelin bağlam sınırını aşıyor. Sohbeti kısaltın veya yeni bir sohbet başlatın.",
             LlmErrorKind.BadRequest => "Model sağlayıcısı isteği reddetti.",
+            LlmErrorKind.NoResponse =>
+                "Model belirlenen sürede yanıt vermeye başlamadı. Model yoğun olabilir ya da bu anahtarın (ör. ücretsiz katman) bu modele erişimi olmayabilir. Başka bir model deneyin veya Ayarlar > Ajanlar'dan \"Model Yanıtı Bekleme Süresi\"ni artırın.",
             LlmErrorKind.ModelUnavailable => "Model artık kullanılamıyor. Model Studio'da listeyi yenileyip başka bir model seçin.",
             _ => "Model yanıtı alınırken beklenmeyen bir hata oluştu."
         };

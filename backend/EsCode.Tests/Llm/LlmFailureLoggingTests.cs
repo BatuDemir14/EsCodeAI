@@ -54,7 +54,7 @@ public sealed class LlmFailureLoggingTests : IDisposable
     }
 
     [Fact]
-    public async Task FirstByteTimeout_IsLoggedAsANetworkFailureWithoutStatus()
+    public async Task FirstByteTimeout_IsLoggedAsANoResponseFailureWithoutStatus()
     {
         var logger = new ListLogger<OpenAiCompatibleLlmClient>();
         var client = new OpenAiCompatibleLlmClient(
@@ -68,7 +68,7 @@ public sealed class LlmFailureLoggingTests : IDisposable
         await Assert.ThrowsAsync<LlmApiException>(() => DrainAsync(client.StreamChatAsync(Request())));
 
         var line = Assert.Single(logger.Entries).Message;
-        Assert.Contains("kind Network, HTTP status none, attempt 1", line);
+        Assert.Contains("kind NoResponse, HTTP status none, attempt 1", line);
         Assert.Contains("first-byte timeout", line);
     }
 

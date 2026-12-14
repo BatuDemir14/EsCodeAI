@@ -64,7 +64,7 @@ public sealed class FirstByteTimeoutTests : IDisposable
             }
         });
 
-        Assert.Equal(LlmErrorKind.Network, error.Kind);
+        Assert.Equal(LlmErrorKind.NoResponse, error.Kind);
         Assert.Contains("within 0.1 s (first-byte timeout)", error.ProviderMessage);
     }
 

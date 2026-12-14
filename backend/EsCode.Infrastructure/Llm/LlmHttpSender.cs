@@ -94,7 +94,7 @@ internal sealed class LlmHttpSender
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && firstByteCts.IsCancellationRequested)
         {
             return (null, new LlmApiException(
-                LlmErrorKind.Network,
+                LlmErrorKind.NoResponse,
                 statusCode: null,
                 string.Create(
                     System.Globalization.CultureInfo.InvariantCulture,

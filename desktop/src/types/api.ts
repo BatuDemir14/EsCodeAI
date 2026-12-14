@@ -334,7 +334,15 @@ export interface PendingTerminalApproval {
 }
 
 export type AgentErrorKind =
-  'RateLimit' | 'Overloaded' | 'Auth' | 'ContextTooLarge' | 'BadRequest' | 'Network' | 'ModelUnavailable' | 'Unknown';
+  | 'RateLimit'
+  | 'Overloaded'
+  | 'Auth'
+  | 'ContextTooLarge'
+  | 'BadRequest'
+  | 'Network'
+  | 'ModelUnavailable'
+  | 'NoResponse'
+  | 'Unknown';
 
 /** Payload of the `error` event: `userMessage` is short and safe to show; `detail` is the raw provider text. */
 export interface AgentErrorInfo extends ErrorModelRef {

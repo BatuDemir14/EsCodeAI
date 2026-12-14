@@ -21,6 +21,9 @@ cd desktop
 npm ci
 npm run build                                   # arayüz (CSP eklenir)
 node scripts/publish-backend.mjs                # bu makinenin platformu için backend
+# macOS hedefleri arm64 ve x64'tür; ikisi için de backend gerekir:
+#   node scripts/publish-backend.mjs --rid osx-arm64 && node scripts/publish-backend.mjs --rid osx-x64
+# Backend'i eksik bir mimari paketlenirse derleme durur (scripts/afterPack.cjs).
 npx electron-builder --config electron-builder.config.cjs --dir --publish never   # yalnızca klasör
 npx electron-builder --config electron-builder.config.cjs --publish never         # kurulum dosyaları
 ```

@@ -33,6 +33,14 @@ internal static class PackageScriptRules
     public static bool TryApply(string program, List<ShellWord> words, string raw, WalkState state)
     {
         if (!Managers.Contains(program)) return false;
+        // Flags that pick another folder, package or workspace (--prefix, -C, --cwd, -w/--workspace(s), --filter,
+        // -r/--recursive, --dir, -g/--global …) mean package.json here is not what runs: never inspected as known.
+        var flags = words.Skip(1).Select(w => w.Text).Where(IsLocationFlag).ToList();
+        if (flags.Count > 0)
+        {
+            state.Unsure($"'{program}' bayraklarla çalışıyor ({string.Join(' ', flags.Take(3))}); hangi betiğin çalışacağı denetlenemiyor", raw);
+            return true;
+        }
         var args = words.Skip(1).Where(w => !w.Text.StartsWith('-') || w.Text is "-v" or "--version" or "-h" or "--help").ToList();
         if (args.Count == 0) return true;
         var sub = args[0].Text;
@@ -66,6 +74,15 @@ internal static class PackageScriptRules
         }
         return true;
     }
+
+    private static readonly string[] LocationFlags =
+    [
+        "--prefix", "-C", "--cwd", "-w", "--workspace", "--workspaces", "--filter", "-F", "-r", "--recursive", "--dir",
+        "--global", "-g", "--if-present", "--include-workspace-root", "--location", "--top-level"
+    ];
+
+    private static bool IsLocationFlag(string word) =>
+        LocationFlags.Any(f => word == f || (f.StartsWith("--", StringComparison.Ordinal) && word.StartsWith(f + "=", StringComparison.Ordinal)));
 
     private static Dictionary<string, string>? ReadScripts(WalkState state)
     {

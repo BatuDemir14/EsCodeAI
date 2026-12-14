@@ -205,6 +205,24 @@ public sealed class DestructiveCommandBypassTests
         Assert.Equal(CommandSafety.Forbidden, CommandGuard.Assess("psql -c 'DROP TABLE t'", Probe, ShellDialect.Posix).Level);
     }
 
+    [Theory]
+    [InlineData("npm --prefix sub test")]
+    [InlineData("npm test -C other")]
+    [InlineData("npm run build --workspace pkg")]
+    [InlineData("npm run test -w pkg")]
+    [InlineData("npm test --workspaces --if-present")]
+    [InlineData("pnpm --filter app test")]
+    [InlineData("pnpm -r test")]
+    [InlineData("pnpm --dir other test")]
+    [InlineData("yarn --cwd other test")]
+    [InlineData("npm -g test")]
+    public void PackageManagerLocationFlags_AreUnsure(string command)
+    {
+        var assessment = CommandGuard.Assess(command, Probe, ShellDialect.Posix);
+        Assert.Equal(CommandSafety.NeedsApproval, assessment.Level);
+        Assert.Contains(assessment.Hits, h => h.Rule == "terminal-unsure");
+    }
+
     [Fact]
     public void ATestScriptThatDeletes_MakesEvenNpmTestAsk()
     {

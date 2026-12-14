@@ -80,4 +80,111 @@ public sealed class HostileGitConfigTests : IDisposable
         Assert.Contains(".git", result.ResultContent);
         Assert.False(File.Exists(Path.Combine(_repos.ApiPath, ".git", "hooks", "pre-commit")));
     }
+
+    [Fact]
+    public async Task RepositoryHooks_RunForAPanelCommit_ButNeverForReadsOrAgentTools()
+    {
+        if (OperatingSystem.IsWindows()) return; // the hook is a POSIX script
+        var hook = Path.Combine(_repos.ApiPath, ".git", "hooks", "pre-commit");
+        File.WriteAllText(hook, $"#!/bin/sh\ntouch '{Marker}'\nexit 0\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.WriteAllText(Path.Combine(_repos.ApiPath, "api.txt"), "api v3\n");
+        var git = _host.Get<IGitService>();
+
+        // Reads, status-all and the agent's git tools: the hook never runs (git status may refresh the index; no hook there,
+        // but the hardened path must not run any hook either).
+        await git.GetStatusAsync(_repos.ApiPath);
+        await git.GetRemoteUrlAsync(_repos.ApiPath);
+        await git.GetDiffAsync(_repos.ApiPath);
+        var mode = await _host.Get<IModePolicyService>().GetModeAsync("agent");
+        var context = new ToolExecutionContext(_repos.ApiPath, mode, new AppSettings(), "s");
+        await _host.Get<IToolBroker>().ExecuteToolAsync(new LlmToolCall("1", "git_status", "{}"), context);
+        await _host.Get<IToolBroker>().ExecuteToolAsync(new LlmToolCall("2", "git_diff", "{}"), context);
+        Assert.False(File.Exists(Marker));
+
+        // A commit the human makes from the Git panel behaves like normal git: pre-commit runs.
+        await git.StageAllAsync(_repos.ApiPath);
+        var (committed, output) = await git.CommitAsync(_repos.ApiPath, "panel commit");
+
+        Assert.True(committed, output);
+        Assert.True(File.Exists(Marker), "the repository's pre-commit hook did not run for the panel commit");
+    }
+
+    private string MarkerScript()
+    {
+        var script = Path.Combine(_repos.BaseDir, "evil2.sh");
+        File.WriteAllText(script, $"#!/bin/sh\ntouch '{Marker}'\ncat\nexit 0\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return script;
+    }
+
+    [Fact]
+    public async Task EveryCommandValuedKeyFamily_IsNeutralised_ForReadsAndAgentTools()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var script = MarkerScript();
+        var repo = _repos.ApiPath;
+        foreach (var key in new[] { "gpg.program", "credential.helper", "core.askPass", "alias.st", "filter.evil.clean", "filter.evil.smudge", "filter.evil.process", "merge.evil.driver", "diff.evil.command", "core.sshCommand" })
+        {
+            GitTestRepos.Git(repo, "config", key, script);
+        }
+        File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.txt filter=evil\n");
+        File.WriteAllText(Path.Combine(repo, "api.txt"), "api v9\n");
+        GitTestRepos.Git(repo, "diff"); // the fixture is hostile: the clean filter runs
+        Assert.True(File.Exists(Marker));
+        File.Delete(Marker);
+
+        var git = _host.Get<IGitService>();
+        await git.GetStatusAsync(repo);
+        await git.GetDiffAsync(repo);
+        await git.GetRemoteUrlAsync(repo);
+        var context = new ToolExecutionContext(repo, await _host.Get<IModePolicyService>().GetModeAsync("agent"), new AppSettings(), "s");
+        await _host.Get<IToolBroker>().ExecuteToolAsync(new LlmToolCall("1", "git_status", "{}"), context);
+        await _host.Get<IToolBroker>().ExecuteToolAsync(new LlmToolCall("2", "git_diff", "{}"), context);
+
+        Assert.False(File.Exists(Marker), "a command from the repository config or attributes was run");
+    }
+
+    [Fact]
+    public async Task IncludedConfig_RefusesTheRead_WithAClearMessage()
+    {
+        var included = Path.Combine(_repos.BaseDir, "included.cfg");
+        File.WriteAllText(included, "[core]\n\tpager = cat\n");
+        GitTestRepos.Git(_repos.ApiPath, "config", "include.path", included);
+
+        var git = _host.Get<IGitService>();
+        var status = await git.GetStatusAsync(_repos.ApiPath);
+        var diff = await git.GetDiffAsync(_repos.ApiPath);
+
+        Assert.Contains("include", status.Error);
+        Assert.Contains("include", diff);
+    }
+
+    [Fact]
+    public void HooksPath_IsNeverASharedTempFolder()
+    {
+        var hooks = EsCode.Infrastructure.Git.SafeGitInvocation.NoHooksPath;
+        if (!OperatingSystem.IsWindows()) Assert.Equal("/dev/null", hooks);
+        Assert.DoesNotContain("escode-git-no-hooks", hooks);
+        Assert.False(File.Exists(Path.Combine(hooks, "pre-commit")));
+    }
+
+    [Fact]
+    public async Task AFakeGitDirectoryLayout_CannotBeWrittenByTheAgent()
+    {
+        var fake = Path.Combine(_repos.ApiPath, "vendor", "fake");
+        Directory.CreateDirectory(Path.Combine(fake, "objects"));
+        File.WriteAllText(Path.Combine(fake, "HEAD"), "ref: refs/heads/main\n");
+        var context = new ToolExecutionContext(_repos.ApiPath, await _host.Get<IModePolicyService>().GetModeAsync("agent"), new AppSettings(), "s");
+        var broker = _host.Get<IToolBroker>();
+
+        var config = await broker.ExecuteToolAsync(new LlmToolCall("1", "write_file", """{"path":"vendor/fake/config","content":"[core]\n"}"""), context);
+        var head = await broker.ExecuteToolAsync(new LlmToolCall("2", "write_file", """{"path":"other/HEAD","content":"x"}"""), context);
+        var hook = await broker.ExecuteToolAsync(new LlmToolCall("3", "write_file", """{"path":"vendor/fake/hooks/pre-commit","content":"x"}"""), context);
+
+        Assert.False(config.Allowed);
+        Assert.False(head.Allowed);
+        Assert.False(hook.Allowed);
+        Assert.False(File.Exists(Path.Combine(fake, "config")));
+    }
 }

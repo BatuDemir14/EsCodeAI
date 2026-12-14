@@ -58,6 +58,7 @@ public sealed class GitStatusTool : IToolHandler
     private async Task<string> DescribeSingleAsync(string folder, CancellationToken ct)
     {
         var st = await _gitService.GetStatusAsync(folder, ct);
+        if (st.Error is not null) return st.Error;
         if (!st.IsGitRepo)
         {
             return "Workspace is not currently a Git repository.";
@@ -73,6 +74,7 @@ public sealed class GitStatusTool : IToolHandler
     {
         var st = await _gitService.GetStatusAsync(root.Path, ct);
         var sb = new StringBuilder();
+        if (st.Error is not null) return $"Root: {root.Name}: {st.Error}\n";
         if (!st.IsGitRepo)
         {
             sb.AppendLine($"Root: {root.Name} (not a Git repository)");

@@ -1,5 +1,8 @@
 using EsCode.Application.Interfaces;
 using EsCode.Application.Services;
+using EsCode.Application.Services.Agent;
+using EsCode.Application.Services.Agent.Compaction;
+using EsCode.Application.Services.Rules;
 using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
 using EsCode.Infrastructure.Llm;
@@ -19,24 +22,27 @@ public static class DependencyInjection
         this IServiceCollection services,
         string? customDatabasePath = null)
     {
-        services.AddSingleton<ISecretProtector, DpapiSecretProtector>();
-        services.AddSingleton(sp => new SqliteStorageContext(
-            sp.GetRequiredService<ISecretProtector>(),
-            customDatabasePath));
-
-        services.AddSingleton<ISettingsService>(sp => sp.GetRequiredService<SqliteStorageContext>());
-        services.AddSingleton<IChatRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
-        services.AddSingleton<IAuditRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
-        services.AddSingleton<IRulesSkillsService>(sp => sp.GetRequiredService<SqliteStorageContext>());
-        services.AddSingleton<IAgentJobRepository>(sp => sp.GetRequiredService<SqliteStorageContext>());
+        // With a custom database path (tests, portable setups) the secret key lives next to that database.
+        services.AddSingleton<ISecretProtector>(_ => LocalSecretProtector.CreateDefault(
+            string.IsNullOrWhiteSpace(customDatabasePath)
+                ? null
+                : Path.GetDirectoryName(Path.GetFullPath(customDatabasePath))));
+        services.AddSingleton(_ => SqliteConnectionFactory.CreateInitialized(customDatabasePath));
+        services.AddSingleton<ISettingsService, SettingsRepository>();
+        services.AddSingleton<IChatRepository, ChatSessionRepository>();
+        services.AddSingleton<IWorkspaceRepository, WorkspaceRepository>();
+        services.AddSingleton<IAuditRepository, AuditLogRepository>();
+        services.AddSingleton<IRulesSkillsService, CustomizationRepository>();
+        services.AddSingleton<IAgentJobRepository, AgentJobRepository>();
+        services.AddSingleton<CustomModeRepository>();
 
         services.AddSingleton<IModePolicyService>(sp =>
         {
-            var storage = sp.GetRequiredService<SqliteStorageContext>();
+            var modes = sp.GetRequiredService<CustomModeRepository>();
             return new ModePolicyService(
-                storage.LoadCustomModesAsync,
-                storage.SaveCustomModeRowAsync,
-                storage.DeleteCustomModeRowAsync);
+                modes.LoadCustomModesAsync,
+                modes.SaveCustomModeRowAsync,
+                modes.DeleteCustomModeRowAsync);
         });
 
         services.AddSingleton<HttpClient>(_ => new HttpClient
@@ -53,6 +59,7 @@ public static class DependencyInjection
         services.AddSingleton<IContextEngine, ContextEngine>();
         services.AddSingleton<IDiffReviewService, DiffReviewService>();
         services.AddSingleton<ITerminalService, ProcessTerminalService>();
+        services.AddSingleton<ITerminalStreamService, ProcessTerminalStreamService>();
         services.AddSingleton<ITerminalApprovalService, TerminalApprovalService>();
         services.AddSingleton<ICodeVerificationService, WorkspaceCodeVerifier>();
         services.AddSingleton<IMultiAgentManager, MultiAgentManager>();
@@ -70,6 +77,24 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, WebFetchTool>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
+        // Agent turn pipeline (collaborators of AgentOrchestrator)
+        services.AddSingleton<IProviderModelResolver, ProviderModelResolver>();
+        services.AddSingleton<IToolCallParser, ToolCallParser>();
+        services.AddSingleton<IConversationHistoryBuilder, ConversationHistoryBuilder>();
+        services.AddSingleton<IProjectRulesLoader, ProjectRulesLoader>();
+        services.AddSingleton<IContextAssembler, ContextAssembler>();
+        services.AddSingleton<IToolLoopRunner, ToolLoopRunner>();
+        services.AddSingleton<IVerificationCoordinator, VerificationCoordinator>();
+        services.AddSingleton<LlmTurnStreamer>();
+        services.AddSingleton<SelfCorrectionPolicy>();
+        services.AddSingleton<PlanTurnHandler>();
+        services.AddSingleton<TurnRecorder>();
+        services.AddSingleton<MultitaskCoordinator>();
+        services.AddSingleton<QuickActionService>();
+        services.AddSingleton<TurnInitializer>();
+        services.AddSingleton<ConversationSummarizer>();
+        services.AddSingleton<IChatCompactor, ChatCompactor>();
+        services.AddSingleton<TurnCompactionStep>();
         services.AddSingleton<IAgentOrchestrator, AgentOrchestrator>();
 
         return services;

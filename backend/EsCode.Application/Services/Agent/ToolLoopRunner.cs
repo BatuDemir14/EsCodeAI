@@ -1,0 +1,293 @@
+using System.Diagnostics;
+using System.Text.Json;
+using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
+using EsCode.Domain.Entities;
+
+namespace EsCode.Application.Services.Agent;
+
+/// <summary>
+/// Executes the tool calls of one model round: batches concurrency-safe calls, applies the plan write
+/// guard, captures proposed diffs, feeds results back into the conversation and consults the loop guard.
+/// </summary>
+public sealed class ToolLoopRunner : IToolLoopRunner
+{
+    private readonly IToolBroker _toolBroker;
+    private readonly IMultiAgentManager _multiAgentManager;
+    private readonly IChatRepository _chatRepository;
+
+    public ToolLoopRunner(IToolBroker toolBroker, IMultiAgentManager multiAgentManager, IChatRepository chatRepository)
+    {
+        _toolBroker = toolBroker;
+        _multiAgentManager = multiAgentManager;
+        _chatRepository = chatRepository;
+    }
+
+    public async IAsyncEnumerable<AgentStreamEvent> RunAsync(
+        AgentTurnState state,
+        string turnContent,
+        List<LlmToolCall> toolCalls,
+        int iteration)
+    {
+        state.LlmMessages.Add(new LlmChatMessage("assistant", turnContent, ToolCalls: toolCalls));
+
+        if (!state.UserMessagePersisted)
+        {
+            await _chatRepository.AppendMessageAsync(state.UserMessage, state.LinkedCt);
+            state.UserMessagePersisted = true;
+        }
+
+        var toolContext = state.CreateToolContext();
+        var outcomesForLoopGuard = new List<(string ToolName, string ArgumentsJson, bool Allowed, bool Success, string? ModifiedPath, string? ProposedSha256, string? ResultContent)>();
+
+        foreach (var batch in PartitionIntoExecutionBatches(toolCalls))
+        {
+            foreach (var call in batch)
+            {
+                yield return new AgentStreamEvent("tool_start", Tool: new ToolExecutionRecord
+                {
+                    CallId = call.Id,
+                    ToolName = call.Name,
+                    ArgumentsJson = call.ArgumentsJson
+                });
+            }
+
+            var batchSw = Stopwatch.StartNew();
+            (ToolExecutionRecord Record, List<PendingDiffChange> Diffs)[] batchResults;
+            if (batch.Count > 1)
+            {
+                batchResults = await Task.WhenAll(batch.Select(c =>
+                    ExecuteToolAsync(c, toolContext, state.IsApprovedPlanExecution, state.ApprovedPlanPath, state.LinkedCt)));
+            }
+            else
+            {
+                batchResults = new[]
+                {
+                    await ExecuteToolAsync(batch[0], toolContext, state.IsApprovedPlanExecution, state.ApprovedPlanPath, state.LinkedCt)
+                };
+            }
+            batchSw.Stop();
+            state.TotalToolMs += batchSw.ElapsedMilliseconds;
+
+            for (int idx = 0; idx < batch.Count; idx++)
+            {
+                var call = batch[idx];
+                var (execRecord, diffsFromCall) = batchResults[idx];
+                state.ExecutedTools.Add(execRecord);
+
+                _multiAgentManager.UpdateJob(state.MainJob.Id, j =>
+                {
+                    j.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Tool {call.Name} -> {(execRecord.Success ? "OK" : "ERR")} ({execRecord.DurationMs}ms)");
+                    foreach (var df in diffsFromCall)
+                    {
+                        if (!j.ModifiedFiles.Contains(df.RelativePath))
+                        {
+                            j.ModifiedFiles.Add(df.RelativePath);
+                        }
+                    }
+                });
+
+                yield return new AgentStreamEvent("tool_result", Tool: execRecord);
+                foreach (var createdDiff in diffsFromCall)
+                {
+                    var existingIdx = state.CreatedDiffs.FindIndex(d => d.Id == createdDiff.Id);
+                    if (existingIdx >= 0) state.CreatedDiffs[existingIdx] = createdDiff;
+                    else state.CreatedDiffs.Add(createdDiff);
+                    state.PendingUnverifiedDiffs = true;
+                    yield return new AgentStreamEvent("diff_created", Diff: createdDiff);
+                }
+
+                var firstDiff = diffsFromCall.FirstOrDefault();
+                outcomesForLoopGuard.Add((
+                    call.Name,
+                    call.ArgumentsJson,
+                    execRecord.Allowed,
+                    execRecord.Success,
+                    firstDiff?.RelativePath,
+                    firstDiff?.ProposedSha256,
+                    execRecord.ResultContent));
+
+                state.LlmMessages.Add(new LlmChatMessage(
+                    "tool",
+                    execRecord.ResultContent,
+                    ToolCallId: call.Id,
+                    Name: call.Name));
+            }
+        }
+
+        // Evaluate Stuck / Infinite Loop Guard!
+        state.LoopGuard.RecordIterationCalls(outcomesForLoopGuard);
+        if (state.LoopGuard.IsStuck)
+        {
+            state.StoppedByLoopGuard = true;
+            yield return state.AppendDelta(
+                $"\n\n> 🛑 **{state.LoopGuard.StuckReason}** Yapılan değişiklikler korunarak işlem güvenli şekilde durduruldu.");
+            yield break;
+        }
+
+        // Dynamic Productive Continuation: NEVER cut off an actively progressing Agent/Plan run at 10-18 turns!
+        // Keep extending up to the hard ceiling as long as ToolLoopGuard confirms genuine forward progress.
+        if (iteration == state.MaxIterations - 1)
+        {
+            if (state.LoopGuard.HasRecentForwardProgress && state.MaxIterations < AgentTurnState.HardMaxToolIterationsCeiling)
+            {
+                state.MaxIterations = Math.Min(AgentTurnState.HardMaxToolIterationsCeiling, state.MaxIterations + 25);
+            }
+            else
+            {
+                state.BudgetExhausted = true;
+            }
+        }
+    }
+
+    public List<List<LlmToolCall>> PartitionIntoExecutionBatches(List<LlmToolCall> calls)
+    {
+        var batches = new List<List<LlmToolCall>>();
+        List<LlmToolCall>? currentParallelBatch = null;
+
+        foreach (var call in calls)
+        {
+            if (_toolBroker.IsToolConcurrencySafe(call.Name))
+            {
+                currentParallelBatch ??= new List<LlmToolCall>();
+                currentParallelBatch.Add(call);
+            }
+            else
+            {
+                if (currentParallelBatch is { Count: > 0 })
+                {
+                    batches.Add(currentParallelBatch);
+                    currentParallelBatch = null;
+                }
+                batches.Add(new List<LlmToolCall> { call });
+            }
+        }
+
+        if (currentParallelBatch is { Count: > 0 })
+        {
+            batches.Add(currentParallelBatch);
+        }
+
+        return batches;
+    }
+
+    public async Task<(ToolExecutionRecord Record, List<PendingDiffChange> Diffs)> ExecuteToolAsync(
+        LlmToolCall call,
+        ToolExecutionContext context,
+        bool isApprovedPlanExecution,
+        string? approvedPlanPath,
+        CancellationToken ct = default)
+    {
+        if (!ModelCapabilityService.TryValidateToolArgumentsJson(call.ArgumentsJson, out var jsonError))
+        {
+            return Blocked(call, $"Invalid tool arguments for '{call.Name}': {jsonError} Re-send valid JSON object arguments.");
+        }
+
+        // Hard Write-Guard: Prevent Agent from creating another plan file under `plans/` during Approved Plan Execution!
+        if (isApprovedPlanExecution &&
+            (call.Name.Equals("write_file", StringComparison.OrdinalIgnoreCase) ||
+             call.Name.Equals("edit_file", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (TargetsPlansFolder(call.ArgumentsJson))
+            {
+                return Blocked(call, $"Plan Guard Blocked: The plan is ALREADY saved and approved at '{approvedPlanPath}'. Do NOT create or edit files inside 'plans/'! Immediately write the actual application source code files (e.g. package.json, src/..., etc.)!");
+            }
+        }
+        else if (isApprovedPlanExecution && call.Name.Equals("batch_write_files", StringComparison.OrdinalIgnoreCase))
+        {
+            if (AllBatchFilesTargetPlansFolder(call.ArgumentsJson))
+            {
+                return Blocked(call, $"Plan Guard Blocked: Do NOT write plan files under 'plans/'! The plan at '{approvedPlanPath}' is ALREADY approved — write actual project source files now!");
+            }
+        }
+
+        var record = await _toolBroker.ExecuteToolAsync(call, context, ct);
+        var diffs = new List<PendingDiffChange>();
+
+        if (record.ResultContent.Contains("\"__diffs\":", StringComparison.Ordinal) ||
+            record.ResultContent.Contains("\"__diff\":", StringComparison.Ordinal))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(record.ResultContent);
+                if (doc.RootElement.TryGetProperty("__diffs", out var diffsElem) && diffsElem.ValueKind == JsonValueKind.Array)
+                {
+                    var parsedList = JsonSerializer.Deserialize<List<PendingDiffChange>>(diffsElem.GetRawText());
+                    if (parsedList is not null) diffs.AddRange(parsedList);
+                }
+                else if (doc.RootElement.TryGetProperty("__diff", out var diffElem))
+                {
+                    var single = JsonSerializer.Deserialize<PendingDiffChange>(diffElem.GetRawText());
+                    if (single is not null) diffs.Add(single);
+                }
+
+                if (doc.RootElement.TryGetProperty("message", out var msgElem))
+                {
+                    record.ResultContent = msgElem.GetString() ?? record.ResultContent;
+                }
+            }
+            catch
+            {
+                // Keep raw tool output
+            }
+        }
+
+        return (record, diffs);
+    }
+
+    private static (ToolExecutionRecord Record, List<PendingDiffChange> Diffs) Blocked(LlmToolCall call, string reason) =>
+        (new ToolExecutionRecord
+        {
+            CallId = call.Id,
+            ToolName = call.Name,
+            ArgumentsJson = call.ArgumentsJson,
+            Allowed = false,
+            Success = false,
+            DurationMs = 1,
+            ResultContent = reason
+        }, new List<PendingDiffChange>());
+
+    private static bool TargetsPlansFolder(string argumentsJson)
+    {
+        if (string.IsNullOrWhiteSpace(argumentsJson)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(argumentsJson);
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Name is "path" or "file_path" or "filePath" or "filename" or "file" &&
+                    prop.Value.ValueKind == JsonValueKind.String)
+                {
+                    // "root:plans/x.md" targets the plans folder of that root just the same.
+                    WorkspaceAddress.TrySplit(prop.Value.GetString(), out _, out var addressPath);
+                    var p = addressPath.Replace('\\', '/').TrimStart('.', '/');
+                    if (p.StartsWith("plans/", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool AllBatchFilesTargetPlansFolder(string argumentsJson)
+    {
+        if (string.IsNullOrWhiteSpace(argumentsJson)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(argumentsJson);
+            if (!doc.RootElement.TryGetProperty("files", out var arr) || arr.ValueKind != JsonValueKind.Array)
+                return false;
+
+            int total = 0, inPlans = 0;
+            foreach (var item in arr.EnumerateArray())
+            {
+                total++;
+                if (TargetsPlansFolder(item.GetRawText())) inPlans++;
+            }
+            return total > 0 && total == inPlans;
+        }
+        catch { }
+        return false;
+    }
+}

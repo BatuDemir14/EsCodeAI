@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Agent;
 using EsCode.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
 
@@ -15,6 +16,7 @@ public sealed class ChatController : ControllerBase
     private readonly IAgentOrchestrator _orchestrator;
     private readonly IChatRepository _chatRepository;
     private readonly ITerminalApprovalService _terminalApprovalService;
+    private readonly IChatCompactor _chatCompactor;
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -25,16 +27,23 @@ public sealed class ChatController : ControllerBase
     public ChatController(
         IAgentOrchestrator orchestrator,
         IChatRepository chatRepository,
-        ITerminalApprovalService terminalApprovalService)
+        ITerminalApprovalService terminalApprovalService,
+        IChatCompactor chatCompactor)
     {
+        _chatCompactor = chatCompactor;
         _orchestrator = orchestrator;
         _chatRepository = chatRepository;
         _terminalApprovalService = terminalApprovalService;
     }
 
     [HttpGet("sessions")]
-    public async Task<ActionResult<List<ChatSession>>> GetSessions([FromQuery] string? workspacePath, CancellationToken ct)
-        => Ok(await _chatRepository.GetSessionsAsync(workspacePath, ct));
+    public async Task<ActionResult<List<ChatSession>>> GetSessions(
+        [FromQuery] string? workspacePath,
+        [FromQuery] string? workspaceId,
+        CancellationToken ct)
+        => Ok(string.IsNullOrWhiteSpace(workspaceId)
+            ? await _chatRepository.GetSessionsAsync(workspacePath, ct)
+            : await _chatRepository.GetSessionsForWorkspaceAsync(workspaceId, ct));
 
     [HttpGet("sessions/{id}")]
     public async Task<ActionResult<ChatSession>> GetSession(string id, CancellationToken ct)
@@ -58,6 +67,22 @@ public sealed class ChatController : ControllerBase
     {
         await _chatRepository.DeleteSessionAsync(id, ct);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Summarises the oldest messages of a session now. 200 carries the outcome (compacted, nothing to compact,
+    /// or failed with the session left unchanged); 404 for an unknown session, 409 while one is already running.
+    /// </summary>
+    [HttpPost("sessions/{id}/compact")]
+    public async Task<ActionResult<ChatCompactionResult>> CompactSession(string id, CancellationToken ct)
+    {
+        var result = await _chatCompactor.CompactSessionAsync(id, ct);
+        return result.Status switch
+        {
+            ChatCompactionStatus.SessionNotFound => NotFound(),
+            ChatCompactionStatus.Busy => Conflict(result),
+            _ => Ok(result)
+        };
     }
 
     [HttpPost("stream")]
@@ -204,7 +229,8 @@ public sealed class ChatController : ControllerBase
             try
             {
                 streamClosed = true;
-                var errEvt = new AgentStreamEvent("error", Text: ex.Message);
+                var error = LlmErrorPresenter.FromException(ex);
+                var errEvt = new AgentStreamEvent("error", Text: error.UserMessage, Error: error);
                 var json = JsonSerializer.Serialize(errEvt, JsonOpts);
                 await Response.WriteAsync($"data: {json}\n\n", CancellationToken.None);
                 await Response.Body.FlushAsync(CancellationToken.None);

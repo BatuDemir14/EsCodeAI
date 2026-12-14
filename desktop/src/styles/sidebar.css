@@ -1,0 +1,230 @@
+/* Left Sidebar */
+.sidebar-pane {
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.pane-header {
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  padding: 4px;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.sidebar-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 4px 10px 6px;
+  scroll-behavior: smooth;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  position: relative;
+  user-select: none;
+  font-size: 12.5px;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+.tree-row:hover {
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--text-primary);
+}
+.tree-row.selected {
+  background: rgba(10, 132, 255, 0.16);
+  color: #ffffff;
+}
+.tree-row.selected::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 4px;
+  bottom: 4px;
+  width: 2.5px;
+  border-radius: 99px;
+  background: #0a84ff;
+}
+
+.tree-children-group {
+  position: relative;
+}
+.tree-indent-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+  transition: background-color 0.12s;
+}
+.tree-children-group:hover > .tree-indent-guide {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.tree-hover-actions {
+  display: none;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.tree-row:hover .tree-hover-actions {
+  display: inline-flex;
+}
+.tree-action-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  padding: 2px 3px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tree-action-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.explorer-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+}
+.explorer-inline-input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(14, 17, 23, 0.95);
+  border: 1px solid #0a84ff;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.2);
+}
+
+.explorer-context-menu {
+  position: fixed;
+  min-width: 196px;
+  background: rgba(28, 30, 37, 0.92);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 10px;
+  padding: 5px;
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  z-index: 2500;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.explorer-ctx-item {
+  background: transparent;
+  border: none;
+  color: #e4e4e7;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition:
+    background 0.1s,
+    color 0.1s;
+}
+.explorer-ctx-item:hover {
+  background: #0a84ff;
+  color: #ffffff;
+}
+.explorer-ctx-item.danger:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+.explorer-ctx-sep {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 4px 6px;
+}
+.explorer-ctx-shortcut {
+  font-size: 10.5px;
+  opacity: 0.65;
+}
+
+.tree-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.git-badge {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 3px;
+}
+.git-badge.M {
+  color: var(--warning);
+}
+.git-badge.A,
+.git-badge.U,
+.git-badge.\?\? {
+  color: var(--success);
+}
+.git-badge.D {
+  color: var(--danger);
+}
+
+.diff-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}

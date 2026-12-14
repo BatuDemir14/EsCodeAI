@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  backend:
+    name: Backend (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # GitHub Actions sets CI=true, which turns warnings into errors (backend/Directory.Build.props).
+      - name: Build
+        run: dotnet build backend/EsCode.sln --nologo
+
+      # Line endings differ on a Windows checkout, so formatting is verified on one platform only.
+      - name: Verify formatting
+        if: matrix.os == 'ubuntu-latest'
+        run: dotnet format backend/EsCode.sln --verify-no-changes --no-restore
+
+      - name: Test
+        run: dotnet test backend/EsCode.sln --nologo --no-build --filter "FullyQualifiedName!~LiveLmStudio"
+
+  desktop:
+    name: Desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Build
+        run: npm run build
+
+      # ESCODE_REQUIRE_PTY: node-pty is an optional dependency (the app falls back to the single-command
+      # terminal without it), so here a native module that failed to build must fail instead of being skipped.
+      - name: Test
+        run: npm test
+        env:
+          ESCODE_REQUIRE_PTY: '1'

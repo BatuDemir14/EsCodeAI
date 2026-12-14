@@ -1,13 +1,11 @@
 using System.Text.Json;
+using EsCode.Api.Infrastructure;
 using EsCode.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")) &&
-    !args.Any(a => a.StartsWith("--urls", StringComparison.OrdinalIgnoreCase)))
-{
-    builder.WebHost.UseUrls("http://127.0.0.1:5188");
-}
+// Loopback only: an explicit --urls / ASPNETCORE_URLS is honoured, but never for a non-loopback address.
+builder.WebHost.UseUrls(LoopbackEndpoints.Resolve(builder.Configuration["urls"]));
 
 builder.Services.AddControllers()
     .AddJsonOptions(opts =>
@@ -20,17 +18,30 @@ builder.Services.AddCors(options =>
     options.AddDefaultPolicy(policy =>
     {
         policy
-            .SetIsOriginAllowed(_ => true)
-            .AllowAnyHeader()
+            .WithOrigins(LocalOrigins.AllowedOrigins)
+            .WithHeaders("Authorization", "Content-Type")
             .AllowAnyMethod();
     });
 });
 
+builder.Services.AddSingleton(ApiSessionToken.FromEnvironment());
+builder.Services.AddSingleton<WorkspaceRootResolver>();
 builder.Services.AddEsCodeCore();
 
 var app = builder.Build();
 
+if (!app.Services.GetRequiredService<ApiSessionToken>().WasSupplied)
+{
+    app.Logger.LogWarning(
+        "{Variable} was not set by the launcher. A random session token was generated that no client knows, " +
+        "so every API call except /api/health will be rejected with 401.",
+        ApiSessionToken.EnvironmentVariable);
+}
+
+app.UseMiddleware<UnhandledExceptionMiddleware>();
+app.UseMiddleware<LocalRequestGuardMiddleware>();
 app.UseCors();
+app.UseMiddleware<ApiTokenMiddleware>();
 app.MapControllers();
 
 app.Run();

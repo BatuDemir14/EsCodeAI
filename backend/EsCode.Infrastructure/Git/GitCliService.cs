@@ -39,8 +39,9 @@ public sealed class GitCliService : IGitService
                 if (line.StartsWith("## "))
                 {
                     var header = line[3..];
-                    var dotIdx = header.IndexOf("...", StringComparison.Ordinal);
-                    summary.CurrentBranch = dotIdx > 0 ? header[..dotIdx] : header.Split(' ')[0];
+                    summary.CurrentBranch = GitBranchHeader.BranchName(header);
+                    summary.Ahead = GitBranchHeader.Count(header, "ahead");
+                    summary.Behind = GitBranchHeader.Count(header, "behind");
                 }
                 else if (line.Length >= 4)
                 {

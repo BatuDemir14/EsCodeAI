@@ -9,16 +9,17 @@ internal static class MoveRules
 {
     private static readonly HashSet<string> CmdStylePrograms = new(StringComparer.OrdinalIgnoreCase)
     {
-        "move", "copy", "xcopy", "robocopy"
+        "move", "copy", "xcopy", "robocopy", "ren", "rename"
     };
 
     private static readonly HashSet<string> PowerShellPrograms = new(StringComparer.OrdinalIgnoreCase)
     {
-        "move-item", "mi", "copy-item", "cpi"
+        "move-item", "mi", "copy-item", "cpi", "rename-item", "rni"
     };
 
-    public static void Check(string program, List<ShellWord> args, string detail, PathProbe paths, DestructiveFindings findings, bool fromStdin)
+    public static void Check(string program, List<ShellWord> args, string detail, WalkState state)
     {
+        var findings = state.Findings;
         if (program == "robocopy" && args.Any(a => a.Text.Equals("/mir", StringComparison.OrdinalIgnoreCase) || a.Text.Equals("/purge", StringComparison.OrdinalIgnoreCase)))
         {
             findings.Add(DestructiveFindings.Delete, detail, recursive: true);
@@ -82,15 +83,15 @@ internal static class MoveRules
             operands.RemoveAt(operands.Count - 1);
         }
 
-        if (fromStdin || destination.IsUncertain)
+        if (state.FromStdin || destination.IsUncertain)
         {
             findings.Add(DestructiveFindings.Unsure, detail, recursive: destination.HasGlob);
             return;
         }
 
-        if (!paths.IsDirectory(destination.Text))
+        if (!state.IsDirectory(destination))
         {
-            if (paths.Exists(destination.Text)) findings.Add(DestructiveFindings.Move, detail);
+            if (state.Exists(destination)) findings.Add(DestructiveFindings.Move, detail);
             return;
         }
 
@@ -101,8 +102,7 @@ internal static class MoveRules
                 findings.Add(DestructiveFindings.Unsure, detail, recursive: source.HasGlob);
                 return;
             }
-            var landing = destination.Text.TrimEnd('/', '\\') + "/" + BaseName(source.Text);
-            if (paths.Exists(landing))
+            if (destination.Readings.Any(d => state.Paths.Exists(d.TrimEnd('/', '\\') + "/" + BaseName(source.Text))))
             {
                 findings.Add(DestructiveFindings.Move, detail);
                 return;

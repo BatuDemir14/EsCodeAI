@@ -10,6 +10,9 @@ internal sealed class DestructiveFindings
     public const string Move = "terminal-move";
     public const string GitDiscard = "terminal-git-discard";
     public const string Unsure = "terminal-unsure";
+    public const string SqlWrite = "sql-write";
+    public const string SqlUnbounded = "sql-unbounded-write";
+    public const string SqlForbidden = "sql-forbidden";
 
     private static readonly Dictionary<string, string> Texts = new(StringComparer.Ordinal)
     {
@@ -17,7 +20,10 @@ internal sealed class DestructiveFindings
         [Overwrite] = "Var olan bir dosyanın üzerine yazan ya da içeriğini silen komut veya yönlendirme (>)",
         [Move] = "Dosyaları var olan bir hedefin üzerine taşıyan veya kopyalayan komut",
         [GitDiscard] = "Git'teki kaydedilmemiş değişiklikleri ya da izlenmeyen dosyaları silen komut",
-        [Unsure] = "Komut güvenle çözümlenemedi; dosya silebileceği varsayıldı"
+        [Unsure] = "Komut tam olarak çözümlenemedi ya da ne yaptığı görülemiyor; dosya silebileceği varsayıldı",
+        [SqlWrite] = "Veritabanında veri değiştiren komut (UPDATE/INSERT/MERGE)",
+        [SqlUnbounded] = "Koşulsuz veri değişikliği: tablodaki tüm satırları değiştirir",
+        [SqlForbidden] = "Yıkıcı veritabanı komutu (DELETE/DROP/TRUNCATE/ALTER …): ajanın çalıştırması yasak"
     };
 
     private readonly Dictionary<string, List<string>> _details = new(StringComparer.Ordinal);
@@ -26,6 +32,8 @@ internal sealed class DestructiveFindings
     public bool Recursive { get; private set; }
 
     public bool Any => _order.Count > 0;
+
+    public IEnumerable<GuardRuleHit> Hits => _order.Select(r => new GuardRuleHit(r, Texts[r], _details[r]));
 
     public void Add(string rule, string detail, bool recursive = false)
     {
@@ -41,6 +49,6 @@ internal sealed class DestructiveFindings
 
     public DestructiveCommandVerdict? ToVerdict() =>
         Any
-            ? new DestructiveCommandVerdict(_order.Select(r => new GuardRuleHit(r, Texts[r], _details[r])).ToList(), Recursive)
+            ? new DestructiveCommandVerdict(Hits.ToList(), Recursive)
             : null;
 }

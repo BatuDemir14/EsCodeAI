@@ -1,27 +1,62 @@
+using System.Text;
+
 namespace EsCode.Application.Services.Guards;
 
 /// <summary>
-/// Shell wrappers of <see cref="DestructiveCommandClassifier"/>: finds the script a shell is asked to run
-/// (<c>bash -c "…"</c>, <c>powershell -Command …</c>, <c>cmd /c …</c>) and classifies it like a command line of its own.
-/// A shell that reads its script from stdin counts as unsure; one that runs a script file is a known gap.
+/// Shells given a script on the command line: <c>sh/bash/zsh/dash … -c "…"</c>, <c>powershell/pwsh -Command …</c>
+/// (and <c>-EncodedCommand</c>, decoded) and <c>cmd /c …</c>. The script is classified like a command line of its own,
+/// in that shell's dialect. Option values are skipped (<c>-o x</c>, <c>-O x</c>, <c>+o x</c>, <c>-ExecutionPolicy x</c> …).
+/// A shell that runs a script file (<c>bash x.sh</c>, <c>pwsh -File x.ps1</c>), an rc/init file, or reads its script
+/// from stdin (<c>curl … | sh</c>, here-documents) is unsure: what it runs is not visible here.
 /// </summary>
 internal static class InlineScripts
 {
-    private static readonly HashSet<string> PowerShellValueOptions = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> Shells = new(StringComparer.OrdinalIgnoreCase)
     {
-        "-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-workingdirectory", "-wd", "-configurationname",
-        "-outputformat", "-of", "-inputformat", "-if", "-version", "-v", "-psconsolefile", "-settingsfile"
+        "sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh", "busybox"
     };
 
-    public static void ShellScript(List<ShellWord> words, string raw, PathProbe paths, DestructiveFindings findings, int depth)
+    private static readonly HashSet<string> PowerShells = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "powershell", "pwsh", "powershell_ise"
+    };
+
+    private static readonly HashSet<string> PowerShellValueOptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-executionpolicy", "-ep", "-ex", "-exec", "-windowstyle", "-w", "-workingdirectory", "-wd", "-configurationname",
+        "-outputformat", "-of", "-o", "-inputformat", "-if", "-i", "-version", "-v", "-psconsolefile", "-settingsfile",
+        "-custompipename", "-configurationfile"
+    };
+
+    public static bool TryApply(string program, List<ShellWord> words, string raw, WalkState state)
+    {
+        if (Shells.Contains(program))
+        {
+            ShellScript(program, words, raw, state);
+            return true;
+        }
+        if (PowerShells.Contains(program))
+        {
+            PowerShellScript(words, raw, state);
+            return true;
+        }
+        if (program == "cmd")
+        {
+            CmdScript(words, raw, state);
+            return true;
+        }
+        return false;
+    }
+
+    private static void ShellScript(string program, List<ShellWord> words, string raw, WalkState state)
     {
         int i = 1;
-        if (DestructiveCommandClassifier.ProgramName(words[0]) == "busybox")
+        if (program == "busybox")
         {
-            // "busybox rm -rf x" runs the applet named by the next word.
-            if (words.Count > 1 && !DestructiveCommandClassifier.ProgramName(words[1]).EndsWith("sh", StringComparison.Ordinal))
+            if (words.Count < 2) return;
+            if (!DestructiveCommandClassifier.ProgramName(words[1]).EndsWith("sh", StringComparison.Ordinal))
             {
-                DestructiveCommandClassifier.CheckWords(words.GetRange(1, words.Count - 1), raw, paths, findings, depth);
+                DestructiveCommandClassifier.CheckWords(words.GetRange(1, words.Count - 1), raw, state);
                 return;
             }
             i = 2;
@@ -30,75 +65,111 @@ internal static class InlineScripts
         for (; i < words.Count; i++)
         {
             var t = words[i].Text;
-            if (t.StartsWith("--", StringComparison.Ordinal)) continue;
-            if (t.StartsWith('-') || t.StartsWith('+'))
+            if (t is "--rcfile" or "--init-file" || t.StartsWith("--rcfile=", StringComparison.Ordinal) || t.StartsWith("--init-file=", StringComparison.Ordinal))
             {
-                if (t.Contains('c') && i + 1 < words.Count)
+                state.Unsure("Kabuk bir başlangıç dosyası yüklüyor; içeriği görülemiyor", raw);
+                return;
+            }
+            if (t is "-o" or "+o" or "-O" or "+O") { i++; continue; }
+            if (t.StartsWith("--", StringComparison.Ordinal)) continue;
+            if (t.Length > 1 && (t[0] == '-' || t[0] == '+'))
+            {
+                if (t[0] == '-' && t.Contains('c'))
                 {
-                    DestructiveCommandClassifier.Walk(words[i + 1].Text, paths, findings, depth + 1);
+                    if (i + 1 >= words.Count) break;
+                    DestructiveCommandClassifier.Walk(words[i + 1].Text, state.Nested(ShellDialect.Posix));
                     return;
                 }
-                if (t.Contains('c')) break;
+                if (t.Contains('s')) break; // -s: the script comes from stdin (judged below)
                 continue;
             }
 
-            // A script file: what it does is not visible here (known gap).
+            state.Unsure("Kabuk bir betik dosyası çalıştırıyor; içeriği görülemiyor", raw);
             return;
         }
 
-        // No script on the command line: the shell runs whatever arrives on stdin ("curl … | sh").
-        findings.Add(DestructiveFindings.Unsure, DestructiveCommandClassifier.Shorten(raw));
+        WalkStdin(raw, state, ShellDialect.Posix, "Kabuk");
     }
 
-    public static void PowerShellScript(List<ShellWord> words, string raw, PathProbe paths, DestructiveFindings findings, int depth)
+    /// <summary>A shell reading its script from stdin: judged when the script is visible (here-document, echo, a readable file).</summary>
+    private static void WalkStdin(string raw, WalkState state, ShellDialect dialect, string shell)
+    {
+        var input = StdinSource.Resolve(state);
+        if (input.Visible && input.Text is not null) DestructiveCommandClassifier.Walk(input.Text, state.Nested(dialect));
+        else state.Unsure($"{shell} komutlarını standart girdiden okuyor; içerikleri görülemiyor", raw);
+    }
+
+    private static void PowerShellScript(List<ShellWord> words, string raw, WalkState state)
     {
         for (int i = 1; i < words.Count; i++)
         {
-            var t = words[i].Text;
-            var lower = t.ToLowerInvariant();
+            var lower = words[i].Text.ToLowerInvariant();
             if (lower.StartsWith('-') || lower.StartsWith('/'))
             {
                 var name = "-" + lower.TrimStart('-', '/');
                 if (name.Length >= 2 && "-command".StartsWith(name, StringComparison.Ordinal))
                 {
-                    DestructiveCommandClassifier.Walk(DestructiveCommandClassifier.Join(words, i + 1), paths, findings, depth + 1);
+                    DestructiveCommandClassifier.Walk(DestructiveCommandClassifier.Join(words.Skip(i + 1)), state.Nested(ShellDialect.PowerShell));
                     return;
                 }
-                if (name.Length >= 2 && ("-encodedcommand".StartsWith(name, StringComparison.Ordinal) || name == "-e" || name == "-ec"))
+                if (name.Length >= 2 && "-encodedcommand".StartsWith(name, StringComparison.Ordinal))
                 {
-                    findings.Add(DestructiveFindings.Unsure, DestructiveCommandClassifier.Shorten(raw));
+                    if (i + 1 < words.Count && TryDecode(words[i + 1].Text) is { } decoded)
+                    {
+                        DestructiveCommandClassifier.Walk(decoded, state.Nested(ShellDialect.PowerShell));
+                    }
+                    else
+                    {
+                        state.Unsure("-EncodedCommand çözülemedi", raw);
+                    }
                     return;
                 }
                 if (name.Length >= 2 && "-file".StartsWith(name, StringComparison.Ordinal))
                 {
-                    return; // A script file (known gap).
+                    state.Unsure("PowerShell bir betik dosyası çalıştırıyor; içeriği görülemiyor", raw);
+                    return;
                 }
                 if (PowerShellValueOptions.Contains(name)) i++;
                 continue;
             }
 
-            // The first plain word starts the command text (Windows PowerShell) or names a script file (pwsh);
-            // classifying it as a command covers both conservatively.
-            DestructiveCommandClassifier.Walk(DestructiveCommandClassifier.Join(words, i), paths, findings, depth + 1);
+            // Windows PowerShell reads the rest as a command, pwsh as a script file; a script path is an unknown program, so it stays unsure.
+            DestructiveCommandClassifier.Walk(DestructiveCommandClassifier.Join(words.Skip(i)), state.Nested(ShellDialect.PowerShell));
             return;
         }
 
-        findings.Add(DestructiveFindings.Unsure, DestructiveCommandClassifier.Shorten(raw));
+        WalkStdin(raw, state, ShellDialect.PowerShell, "PowerShell");
     }
 
-    public static void CmdScript(List<ShellWord> words, PathProbe paths, DestructiveFindings findings, int depth)
+    private static void CmdScript(List<ShellWord> words, string raw, WalkState state)
     {
         for (int i = 1; i < words.Count; i++)
         {
             var t = words[i].Text.ToLowerInvariant();
             if (t is "/c" or "/k" or "/r")
             {
-                DestructiveCommandClassifier.Walk(DestructiveCommandClassifier.Join(words, i + 1), paths, findings, depth + 1);
+                DestructiveCommandClassifier.Walk(DestructiveCommandClassifier.Join(words.Skip(i + 1)), state.Nested(ShellDialect.Cmd));
                 return;
             }
             if (t.StartsWith('/')) continue;
-            DestructiveCommandClassifier.Walk(DestructiveCommandClassifier.Join(words, i), paths, findings, depth + 1);
+            DestructiveCommandClassifier.Walk(DestructiveCommandClassifier.Join(words.Skip(i)), state.Nested(ShellDialect.Cmd));
             return;
+        }
+
+        WalkStdin(raw, state, ShellDialect.Cmd, "cmd");
+    }
+
+    /// <summary>PowerShell's <c>-EncodedCommand</c>: base64 of UTF-16LE text.</summary>
+    private static string? TryDecode(string base64)
+    {
+        try
+        {
+            var text = Encoding.Unicode.GetString(Convert.FromBase64String(base64));
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        }
+        catch (FormatException)
+        {
+            return null;
         }
     }
 }

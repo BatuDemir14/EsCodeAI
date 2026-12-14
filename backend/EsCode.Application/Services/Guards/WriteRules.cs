@@ -17,8 +17,9 @@ internal static class WriteRules
         "-force", "-nonewline", "-noclobber", "-passthru", "-whatif", "-confirm", "-asbytestream"
     };
 
-    public static void Check(string program, List<ShellWord> args, string detail, PathProbe paths, DestructiveFindings findings, bool fromStdin)
+    public static void Check(string program, List<ShellWord> args, string detail, WalkState state)
     {
+        var findings = state.Findings;
         var targets = new List<ShellWord>();
         switch (program)
         {
@@ -42,12 +43,12 @@ internal static class WriteRules
 
         foreach (var target in targets)
         {
-            if (fromStdin || target.IsUncertain)
+            if (state.FromStdin || target.IsUncertain)
             {
                 findings.Add(DestructiveFindings.Unsure, detail, recursive: target.HasGlob);
                 return;
             }
-            if (paths.Exists(target.Text))
+            if (state.Exists(target))
             {
                 findings.Add(DestructiveFindings.Overwrite, detail);
                 return;

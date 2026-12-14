@@ -12,11 +12,16 @@ public sealed class DestructiveCommandClassifierTests
 
     private static readonly HashSet<string> Dirs = new(StringComparer.Ordinal) { "src", "dist", "." };
 
-    private static readonly PathProbe Probe = new(
-        p => Files.Contains(Normalize(p)) || Dirs.Contains(Normalize(p)),
-        p => Dirs.Contains(Normalize(p)));
+    internal const string PackageJson = """
+        { "scripts": { "remove-unused": "grep -rl unused src", "clean": "rm -rf dist", "prebuild-docs": "echo pre", "build-docs": "echo docs" } }
+        """;
 
-    private static string Normalize(string p) => p.Replace('\\', '/').TrimStart('.', '/').TrimEnd('/') is { Length: > 0 } t ? t : ".";
+    internal static readonly PathProbe Probe = new(
+        p => Files.Contains(Normalize(p)) || Dirs.Contains(Normalize(p)),
+        p => Dirs.Contains(Normalize(p)),
+        p => Normalize(p) == "package.json" ? PackageJson : null);
+
+    internal static string Normalize(string p) => p.Replace('\\', '/').TrimStart('.', '/').TrimEnd('/') is { Length: > 0 } t ? t : ".";
 
     [Theory]
     // POSIX deletion
@@ -34,6 +39,10 @@ public sealed class DestructiveCommandClassifierTests
     [InlineData("find . -name '*.tmp' -exec rm {} \\;", "terminal-delete", true)]
     [InlineData("find . -type f | xargs rm", "terminal-delete", true)]
     [InlineData("npx rimraf dist", "terminal-delete", false)]
+    [InlineData("npm run clean", "terminal-delete", true)]
+    [InlineData("npm uninstall lodash", "terminal-delete", false)]
+    [InlineData("sed -i 's/a/b/' src/app.js", "terminal-overwrite", false)]
+    [InlineData("dotnet clean", "terminal-delete", true)]
     // git
     [InlineData("git clean -fdx", "terminal-git-discard", true)]
     [InlineData("git reset --hard HEAD~1", "terminal-git-discard", true)]
@@ -123,8 +132,6 @@ public sealed class DestructiveCommandClassifierTests
     [InlineData("python -m unittest")]
     [InlineData("git status")]
     [InlineData("git diff -- src/app.js")]
-    [InlineData("git checkout -b feature")]
-    [InlineData("git checkout main")]
     [InlineData("git restore --staged src/app.js")]
     [InlineData("git rm --cached notes.md")]
     [InlineData("git clean -n")]
@@ -146,10 +153,19 @@ public sealed class DestructiveCommandClassifierTests
     [InlineData("Get-ChildItem -Recurse")]
     [InlineData("Add-Content out.txt 'x'")]
     [InlineData("Out-File -Append out.txt")]
+    [InlineData("sed -n '1,20p' src/app.js")]
+    [InlineData("sed 's/foo/bar/g' src/app.js")]
+    [InlineData("awk '{print $1}' src/app.js")]
+    [InlineData("find . -name '*.js'")]
+    [InlineData("node --check src/app.js")]
+    [InlineData("pytest -q")]
+    [InlineData("npm run remove-unused")]
+    [InlineData("npm run build-docs > /dev/null")]
+    [InlineData("Get-Content notes.md | Select-String foo")]
+    [InlineData("curl -s http://localhost:3000/health")]
+    [InlineData("git add src/app.js")]
+    [InlineData("git -c color.ui=always log")]
     [InlineData("command -v rm")]
-    [InlineData("bash scripts/build.sh")]
-    [InlineData("python -c \"print('rm -rf')\"")]
-    [InlineData("# rm -rf src")]
     public void NotDestructive(string command)
     {
         Assert.Null(DestructiveCommandClassifier.Classify(command, Probe));

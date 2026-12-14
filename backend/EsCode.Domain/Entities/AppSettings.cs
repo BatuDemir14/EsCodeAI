@@ -58,6 +58,13 @@ public sealed class AppSettings
     /// (issue #52; 1-100, default 40). Applies from 5 removed lines up, so small fixes in tiny files stay quiet.
     /// </summary>
     public int LargeDeletionPercentThreshold { get; set; } = 40;
+
+    /// <summary>
+    /// "Ajanın DELETE/DROP gibi yıkıcı veritabanı komutları çalıştırmasına izin ver". Off by default: such commands
+    /// (DELETE, DROP, TRUNCATE, ALTER, dropdb, Mongo delete*/drop*, Redis DEL/FLUSH*, migration drop/reset/rollback …)
+    /// are refused outright. On: they are always asked about (never run automatically), whatever the terminal policy.
+    /// </summary>
+    public bool AllowDestructiveSql { get; set; }
     public int MaxParallelSubAgents { get; set; } = 3;
     public int AgentTimeoutSeconds { get; set; } = 180;
     public double DefaultTemperature { get; set; } = 0.2;

@@ -12,6 +12,9 @@ public sealed class ToolLoopGuardLimitTests
     private static (string, string, bool, bool, string?, string?, string?) Fail(string tool, string args, string output) =>
         (tool, args, true, false, null, null, output);
 
+    private static (string, string, bool, bool, string?, string?, string?) Denied(string tool, string args) =>
+        (tool, args, false, false, null, null, "ToolBroker Permission Denied");
+
     private static (string, string, bool, bool, string?, string?, string?) Write(string path, string sha) =>
         ("write_file", $"{{\"path\":\"{path}\",\"sha\":\"{sha}\"}}", true, true, path, sha, "written");
 
@@ -116,6 +119,34 @@ public sealed class ToolLoopGuardLimitTests
         Round(guard, Fail("read_file", "{\"path\":\"missing3\"}", "not found 3"));
 
         Assert.Equal(TurnStopReasons.ToolFailures, guard.StuckKind);
+    }
+
+    [Fact]
+    public void DeniedCallsAddUpOverTheTurn_EvenWhenEveryRoundAlsoHasASuccess()
+    {
+        var guard = new ToolLoopGuard();
+        for (int i = 0; i < 7; i++)
+        {
+            Round(guard, Denied("write_file", $"{{\"path\":\"plans/p.md\",\"content\":\"v{i}\"}}"), Ok("read_file", $"{{\"path\":\"f{i}\"}}"));
+            Assert.False(guard.IsStuck);
+        }
+
+        Round(guard, Denied("write_file", "{\"path\":\"plans/p.md\",\"content\":\"v7\"}"), Ok("read_file", "{\"path\":\"f7\"}"));
+
+        Assert.Equal(TurnStopReasons.DeniedTools, guard.StuckKind);
+        Assert.Contains("reddedildi", guard.StuckReason);
+    }
+
+    [Fact]
+    public void DeniedLimit_FollowsTheConfiguredValue()
+    {
+        var guard = new ToolLoopGuard(TurnLimits.Default with { MaxDeniedToolCalls = 2 });
+        Round(guard, Denied("write_file", "{\"path\":\"a\"}"), Ok("read_file", "{\"path\":\"a\"}"));
+        Assert.False(guard.IsStuck);
+
+        Round(guard, Ok("read_file", "{\"path\":\"b\"}"), Denied("write_file", "{\"path\":\"b\"}"));
+
+        Assert.Equal(TurnStopReasons.DeniedTools, guard.StuckKind);
     }
 
     [Fact]

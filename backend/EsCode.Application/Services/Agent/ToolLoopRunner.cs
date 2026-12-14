@@ -3,6 +3,7 @@ using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
+using EsCode.Domain.Enums;
 
 namespace EsCode.Application.Services.Agent;
 
@@ -13,6 +14,10 @@ namespace EsCode.Application.Services.Agent;
 /// </summary>
 public sealed class ToolLoopRunner : IToolLoopRunner
 {
+    private const string PlanModeWriteHint =
+        "\nPLAN MODE: file-writing tools are not available here and must not be called again. Do not save the plan yourself: " +
+        "write the complete plan as your normal chat answer and EsCode saves it under plans/ automatically.";
+
     private readonly IToolBroker _toolBroker;
     private readonly IMultiAgentManager _multiAgentManager;
     private readonly IChatRepository _chatRepository;
@@ -225,6 +230,13 @@ public sealed class ToolLoopRunner : IToolLoopRunner
         var record = await _toolBroker.ExecuteToolAsync(call, context, ct);
         var diffs = new List<PendingDiffChange>();
 
+        // A model in Plan mode that tries to save its plan with a write tool is told what to do instead;
+        // the bare "permission denied" gave it no way out and it kept trying.
+        if (!record.Allowed && context.ActiveMode.ModeType == AgentModeType.Plan && IsFileWriteTool(call.Name))
+        {
+            record.ResultContent += PlanModeWriteHint;
+        }
+
         if (record.ResultContent.Contains("\"__diffs\":", StringComparison.Ordinal) ||
             record.ResultContent.Contains("\"__diff\":", StringComparison.Ordinal))
         {
@@ -255,6 +267,11 @@ public sealed class ToolLoopRunner : IToolLoopRunner
 
         return (record, diffs);
     }
+
+    private static bool IsFileWriteTool(string toolName) =>
+        toolName.Equals("write_file", StringComparison.OrdinalIgnoreCase) ||
+        toolName.Equals("edit_file", StringComparison.OrdinalIgnoreCase) ||
+        toolName.Equals("batch_write_files", StringComparison.OrdinalIgnoreCase);
 
     private static (ToolExecutionRecord Record, List<PendingDiffChange> Diffs) Blocked(LlmToolCall call, string reason) =>
         (new ToolExecutionRecord

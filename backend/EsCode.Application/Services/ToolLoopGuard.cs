@@ -19,6 +19,7 @@ public sealed class ToolLoopGuard
     private readonly TurnLimits _limits;
     private int _workspaceRevision;
     private int _consecutiveFailures;
+    private int _deniedCalls;
     private int _iterationsSinceLastDistinctAction;
 
     public ToolLoopGuard(TurnLimits? limits = null) => _limits = limits ?? TurnLimits.Default;
@@ -115,6 +116,20 @@ public sealed class ToolLoopGuard
             else
             {
                 _consecutiveFailures = 0;
+            }
+
+            // Rule 2b: Denied calls add up over the whole turn. A successful read next to every denied write
+            // resets the streak above, so without this a model could keep asking for a forbidden tool forever.
+            if (!item.Allowed)
+            {
+                _deniedCalls++;
+                if (_deniedCalls >= _limits.MaxDeniedToolCalls)
+                {
+                    TriggerStuck(
+                        TurnStopReasons.DeniedTools,
+                        $"Kısır döngü koruması: Bu turda {_deniedCalls} araç çağrısı izin verilmediği için reddedildi ('{item.ToolName}').");
+                    return;
+                }
             }
 
             // Rule 3: File edit oscillation (A -> B -> A -> B) or excessive single-file thrashing

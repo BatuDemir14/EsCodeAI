@@ -189,7 +189,7 @@ public sealed class HostileGitConfigTests : IDisposable
     }
 
     [Fact]
-    public async Task MixedCaseSubsections_AreOverriddenExactly_AndFilterDriversRefuseTheRead()
+    public async Task MixedCaseSubsections_AreOverriddenExactly_IncludingFilterDrivers()
     {
         if (OperatingSystem.IsWindows()) return;
         var script = MarkerScript();
@@ -211,14 +211,20 @@ public sealed class HostileGitConfigTests : IDisposable
         Assert.False(File.Exists(Marker), "a mixed-case textconv driver ran");
         Assert.DoesNotContain("EsCode:", diff);
 
-        // A filter driver in the repository config (any case) refuses the read instead of relying on overrides.
+        // A mixed-case filter driver: plain git runs it, the app's reads neutralise it and still succeed.
         GitTestRepos.Git(repo, "config", "filter.Evil.clean", script);
         File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.txt filter=Evil\n");
+        File.WriteAllText(Path.Combine(repo, "api.txt"), "api v12\n");
+        GitTestRepos.Git(repo, "diff");
+        Assert.True(File.Exists(Marker));
+        File.Delete(Marker);
+
         var status = await git.GetStatusAsync(repo);
-        var refused = await git.GetDiffAsync(repo);
-        Assert.Contains("filter", status.Error);
-        Assert.Contains("filter", refused);
-        Assert.False(File.Exists(Marker));
+        var filtered = await git.GetDiffAsync(repo);
+        Assert.Null(status.Error);
+        Assert.True(status.IsGitRepo);
+        Assert.Contains("api v12", filtered);
+        Assert.False(File.Exists(Marker), "a mixed-case filter driver ran");
     }
 
     [Fact]
@@ -261,5 +267,61 @@ public sealed class HostileGitConfigTests : IDisposable
         var status = await _host.Get<IGitService>().GetStatusAsync(_repos.ApiPath);
 
         Assert.Contains(status.Changes, c => c.RelativePath == "çalışma.txt");
+    }
+
+    [Fact]
+    public async Task LfsStyleRepository_ReadsSucceedWithoutRunningTheFilter_PanelWritesUseIt()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        // A fake git-lfs (absolute path, so the test does not change PATH for tests running in parallel).
+        var fakeLfs = Path.Combine(_repos.BaseDir, "fake-bin", "git-lfs");
+        Directory.CreateDirectory(Path.GetDirectoryName(fakeLfs)!);
+        File.WriteAllText(fakeLfs, $"#!/bin/sh\ntouch '{Marker}'\ncat\n");
+        File.SetUnixFileMode(fakeLfs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var repo = _repos.ApiPath;
+        GitTestRepos.Git(repo, "config", "filter.lfs.clean", $"{fakeLfs} clean -- %f");
+        GitTestRepos.Git(repo, "config", "filter.lfs.smudge", $"{fakeLfs} smudge -- %f");
+        GitTestRepos.Git(repo, "config", "filter.lfs.required", "true");
+        File.WriteAllText(Path.Combine(repo, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+        File.WriteAllText(Path.Combine(repo, "data.bin"), "binary-ish\n");
+        // Plain git runs the filter (without the machine's global config, whose real git-lfs "process" would win).
+        GitWithoutGlobalConfig(repo, "add", "data.bin");
+        Assert.True(File.Exists(Marker));
+        File.Delete(Marker);
+        File.WriteAllText(Path.Combine(repo, "data.bin"), "changed\n");
+
+        var git = _host.Get<IGitService>();
+        var status = await git.GetStatusAsync(repo);
+        var diff = await git.GetDiffAsync(repo);
+        var context = new ToolExecutionContext(repo, await _host.Get<IModePolicyService>().GetModeAsync("agent"), new AppSettings(), "s");
+        var tool = await _host.Get<IToolBroker>().ExecuteToolAsync(new LlmToolCall("1", "git_status", "{}"), context);
+
+        Assert.Null(status.Error);
+        Assert.Contains(status.Changes, c => c.RelativePath == "data.bin");
+        Assert.DoesNotContain("EsCode:", diff);
+        Assert.True(tool.Success, tool.ResultContent);
+        Assert.False(File.Exists(Marker), "the LFS filter ran for a read");
+
+        // A write the human makes from the Git panel uses the normal config, so the real filter runs: the fake, or the
+        // machine's own git-lfs when it is installed globally (its filter.lfs.process wins over clean/smudge).
+        bool realLfs = GitTestRepos.TryGit(repo, "config", "--global", "--get", "filter.lfs.process") is { Length: > 0 };
+        await git.StageAllAsync(repo);
+        if (realLfs) Assert.True(Directory.Exists(Path.Combine(repo, ".git", "lfs")), "the panel's stage did not use git-lfs");
+        else Assert.True(File.Exists(Marker), "the panel's stage did not use the repository's LFS filter");
+    }
+
+    private void GitWithoutGlobalConfig(string folder, params string[] arguments)
+    {
+        var empty = Path.Combine(_repos.BaseDir, "empty-global");
+        File.WriteAllText(empty, string.Empty);
+        var psi = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = folder, RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var a in arguments) psi.ArgumentList.Add(a);
+        psi.Environment["GIT_CONFIG_GLOBAL"] = empty;
+        psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        using var process = System.Diagnostics.Process.Start(psi)!;
+        process.StandardOutput.ReadToEnd();
+        var error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(process.ExitCode == 0, error);
     }
 }

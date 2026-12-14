@@ -8,8 +8,9 @@ namespace EsCode.Infrastructure.Git;
 /// runs anything) and its attribute files, and returns the <c>-c key=</c> overrides that neutralise every command-valued
 /// key before a hardened git call (issue #52). Keys are matched with section and variable lower-cased and the
 /// subsection kept as written (git subsections are case-sensitive), and overridden exactly as git printed them.
-/// Includes (config the app cannot see), any <c>filter.*</c> definition, a command-valued key with an unusual subsection,
-/// or an unreadable config make the read refuse instead of run.
+/// Every <c>filter.&lt;name&gt;</c> subsection found in the config (git-lfs included) gets empty clean/smudge/process and
+/// <c>required=false</c>: reads never need filters. Includes (config the app cannot see), an unusual subsection name or
+/// an unreadable config make the read refuse instead of run.
 /// </summary>
 internal static class GitConfigScanner
 {
@@ -28,6 +29,7 @@ internal static class GitConfigScanner
     public static Result Scan(GitRepositoryLocation repo, string emptyConfigFile)
     {
         var overrides = new List<string>();
+        var filters = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in new[] { Path.Combine(repo.CommonDir, "config"), Path.Combine(repo.GitDir, "config.worktree") }.Distinct())
         {
             if (!File.Exists(file)) continue;
@@ -44,14 +46,17 @@ internal static class GitConfigScanner
                 }
                 if (lower.StartsWith("filter.", StringComparison.Ordinal))
                 {
-                    // Overriding by name is fragile (case-sensitive subsections, many keys): refuse instead.
-                    return new Result([], "EsCode: the repository config defines a filter driver (filter.*); for safety the app does not run git " +
-                                          "on it automatically. Run git yourself in a terminal.");
+                    // Reads never need filters (e.g. git-lfs): neutralise every filter subsection found here, spelled
+                    // exactly as git printed it (subsections are case-sensitive).
+                    var name = Subsection(key);
+                    if (name.Length == 0 || !IsPlainSubsection(name)) return new Result([], $"EsCode: unusual repository config key '{key}'; git was not run.");
+                    filters.Add(name);
+                    continue;
                 }
                 if (IsCommandValued(lower))
                 {
                     var subsection = Subsection(key);
-                    if (key.Any(c => c is '"' or '\\' or '\n' or '\0') || subsection.Any(c => c == '=' || char.IsWhiteSpace(c)))
+                    if (!IsPlainSubsection(key) || !IsPlainSubsection(subsection))
                     {
                         return new Result([], $"EsCode: unusual repository config key '{key}'; git was not run.");
                     }
@@ -60,9 +65,9 @@ internal static class GitConfigScanner
             }
         }
 
-        // Defense in depth: filter names used by the attribute files (exact case). No definition can exist for them: system
-        // and global config are off and a repository filter.* definition refuses the call above.
-        foreach (var name in FilterNames(repo))
+        // Every filter defined in the repository config, plus (defense in depth) every name the attribute files use.
+        filters.UnionWith(FilterNames(repo));
+        foreach (var name in filters)
         {
             overrides.Add($"filter.{name}.required=false");
             overrides.Add($"filter.{name}.clean=");
@@ -71,6 +76,10 @@ internal static class GitConfigScanner
         }
         return new Result(overrides, null);
     }
+
+    /// <summary>False for text that cannot be passed safely as a <c>-c</c> key: '=', whitespace, quotes, backslash, control characters.</summary>
+    private static bool IsPlainSubsection(string text) =>
+        !text.Any(c => c is '=' or '"' or '\'' or '\\' || char.IsWhiteSpace(c) || char.IsControl(c));
 
     /// <summary>The key with section and variable lower-cased and the subsection kept as written, for matching.</summary>
     private static string MatchForm(string key)

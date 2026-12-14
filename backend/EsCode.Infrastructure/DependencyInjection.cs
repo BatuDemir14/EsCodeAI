@@ -3,6 +3,7 @@ using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Application.Services.Rules;
+using EsCode.Infrastructure.CodeIndex;
 using EsCode.Infrastructure.Diff;
 using EsCode.Infrastructure.Git;
 using EsCode.Infrastructure.Llm;
@@ -63,6 +64,7 @@ public static class DependencyInjection
         services.AddSingleton<ILlmClient, AnthropicLlmClient>();
         services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
 
+        services.AddSingleton<ICodeIndexService, CodeIndexService>();
         services.AddSingleton<IWorkspaceService, WorkspaceService>();
         services.AddSingleton<IGitService, GitCliService>();
         services.AddSingleton<IContextEngine, ContextEngine>();
@@ -84,6 +86,11 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, GitStatusTool>();
         services.AddSingleton<IToolHandler, GitDiffTool>();
         services.AddSingleton<IToolHandler, WebFetchTool>();
+        services.AddSingleton<IToolHandler, CodeSearchSymbolsTool>();
+        services.AddSingleton<IToolHandler, CodeDefinitionTool>();
+        services.AddSingleton<IToolHandler, CodeReferencesTool>();
+        services.AddSingleton<IToolHandler, CodeFileOutlineTool>();
+        services.AddSingleton<IToolHandler, CodeDependentsTool>();
 
         services.AddSingleton<IToolBroker, DefaultDenyToolBroker>();
         // Agent turn pipeline (collaborators of AgentOrchestrator)

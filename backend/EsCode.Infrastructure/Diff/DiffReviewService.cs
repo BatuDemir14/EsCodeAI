@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
-using EsCode.Application.Services.Rules;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Rules;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure.Persistence;

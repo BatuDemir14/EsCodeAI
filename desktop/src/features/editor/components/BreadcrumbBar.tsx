@@ -2,6 +2,8 @@ import React from 'react';
 import { Check, CheckCheck, FileDiff, Play, Save, Wand2, X } from 'lucide-react';
 import { shortcutLabel } from '../../../shared/helpers/platform';
 import { useChatStore } from '../../chat/store';
+import { diffAddress } from '../../explorer/roots';
+import { useWorkspaceRoots } from '../../explorer/store';
 import { detectLanguage } from '../language';
 import { useEditorStore } from '../store';
 import type { EditorSelection, OpenEditorFile } from '../types';
@@ -48,6 +50,7 @@ export const BreadcrumbBar: React.FC<BreadcrumbBarProps> = ({
 }) => {
   const activeDiffView = useEditorStore((s) => s.activeDiffView);
   const pendingDiffs = useEditorStore((s) => s.pendingDiffs);
+  const roots = useWorkspaceRoots();
   const isStreaming = useChatStore((s) => s.isStreaming);
   const editor = useEditorStore.getState();
   const buildPlan = (path: string) => useChatStore.getState().buildPlan(path);
@@ -56,7 +59,7 @@ export const BreadcrumbBar: React.FC<BreadcrumbBarProps> = ({
   const activePlanPath = activeFile?.relativePath.replace(/\\/g, '/');
   const isPlanFile = Boolean(activePlanPath && PLAN_FILE_PATTERN.test(activePlanPath));
   const activePendingDiff = activeFile
-    ? pendingDiffs.find((d) => d.relativePath === activeFile.relativePath && d.status === 0)
+    ? pendingDiffs.find((d) => diffAddress(roots, d) === activeFile.relativePath && d.status === 0)
     : undefined;
 
   return (

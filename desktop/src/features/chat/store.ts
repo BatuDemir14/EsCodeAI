@@ -111,7 +111,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   newSession: () => set({ activeSession: null, streamError: null }),
   deleteSession: async (id) => {
     await apiClient.deleteChatSession(id);
-    const list = await apiClient.getChatSessions(useWorkspaceStore.getState().workspacePath);
+    const list = await useWorkspaceStore.getState().listChatSessions();
     set({ sessions: list });
     if (get().activeSession?.id === id) {
       set({ activeSession: list.length > 0 ? await apiClient.getChatSession(list[0].id) : null });
@@ -223,6 +223,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           providerId: selectedProviderId,
           modelId: selectedModelId,
           workspacePath,
+          // Several roots: the turn runs against the whole workspace and file paths are rootName:path addresses.
+          workspaceId: workspace.roots.length > 1 ? workspace.workspaceId : null,
           activeFilePath,
           activeFileContent: activeOpenFile?.content ?? null,
           selectedCode: selectedCode || null,
@@ -252,7 +254,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const fullSession = await apiClient.getChatSession(resolvedSessionId);
           // The reloaded session contains this turn's usage, so the live copy is dropped.
           set({ activeSession: fullSession, turnUsage: null });
-          set({ sessions: await apiClient.getChatSessions(workspacePath) });
+          set({ sessions: await workspace.listChatSessions() });
         } catch {
           // session reload is best-effort; the streamed turn stays on screen
         }

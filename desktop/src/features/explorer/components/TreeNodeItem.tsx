@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Folder, FolderOpen } from 'lucide-react';
 import type { WorkspaceNode } from '../../../types/api';
+import { isRootNode } from '../roots';
 import type { TreeController } from '../types';
 import { renderExplorerFileIcon } from './fileIcons';
 import { DirectoryRowActions, FileRowActions, InlineCreateRow, RenameInput } from './TreeRowParts';
@@ -29,7 +30,9 @@ export const TreeNodeItem: React.FC<TreeNodeItemProps> = ({ node, depth, ctl }) 
   const [expanded, setExpanded] = useState(depth < 2);
   const submitOnce = useSubmitOnce();
 
-  const isRenaming = ctl.renamingPath === node.relativePath && node.relativePath !== '';
+  // The node of a workspace root (or of the single opened folder) has no row: its children start at depth 0.
+  const isRoot = isRootNode(node);
+  const isRenaming = ctl.renamingPath === node.relativePath && !isRoot;
   const createHere =
     node.isDirectory && ctl.inlineCreate && ctl.inlineCreate.parentDirRel === node.relativePath
       ? ctl.inlineCreate
@@ -74,8 +77,8 @@ export const TreeNodeItem: React.FC<TreeNodeItemProps> = ({ node, depth, ctl }) 
 
   if (node.isDirectory) {
     const isAiFolder = node.name === '.ai';
-    const isDirSelected = ctl.selectedPath === node.relativePath && node.relativePath !== '';
-    const childDepth = node.relativePath === '' ? 0 : depth + 1;
+    const isDirSelected = ctl.selectedPath === node.relativePath && !isRoot;
+    const childDepth = isRoot ? 0 : depth + 1;
     const folderColor = isAiFolder ? '#a855f7' : '#e3b341';
     const activateDir = () => {
       ctl.onSelectNode(node);
@@ -84,7 +87,7 @@ export const TreeNodeItem: React.FC<TreeNodeItemProps> = ({ node, depth, ctl }) 
 
     return (
       <div>
-        {node.relativePath !== '' && (
+        {!isRoot && (
           <div
             className={`tree-row ${isDirSelected ? 'selected' : ''}`}
             style={{ paddingLeft: 6 + depth * 13 }}
@@ -119,9 +122,9 @@ export const TreeNodeItem: React.FC<TreeNodeItemProps> = ({ node, depth, ctl }) 
           </div>
         )}
 
-        {(expanded || node.relativePath === '') && (
+        {(expanded || isRoot) && (
           <div className="tree-children-group" role="group">
-            {node.relativePath !== '' && <span className="tree-indent-guide" style={{ left: 12 + depth * 13 }} />}
+            {!isRoot && <span className="tree-indent-guide" style={{ left: 12 + depth * 13 }} />}
 
             {createHere && (
               <InlineCreateRow

@@ -1,6 +1,8 @@
 import React from 'react';
 import { Code2, FileDiff, X } from 'lucide-react';
+import { useWorkspaceRoots } from '../../explorer/store';
 import { useEditorStore } from '../store';
+import { tabLabels } from '../tabLabels';
 
 /** Multi-tab bar of open files plus the transient diff tab. */
 export const EditorTabs: React.FC = () => {
@@ -8,6 +10,11 @@ export const EditorTabs: React.FC = () => {
   const activeFilePath = useEditorStore((s) => s.activeFilePath);
   const activeDiffView = useEditorStore((s) => s.activeDiffView);
   const editor = useEditorStore.getState();
+  const roots = useWorkspaceRoots();
+  const labels = tabLabels(
+    openFiles.map((f) => f.relativePath),
+    roots
+  );
   const selectTab = (path: string) => {
     editor.closeDiffView();
     editor.selectTab(path);
@@ -18,7 +25,8 @@ export const EditorTabs: React.FC = () => {
       {openFiles.map((f) => {
         const isDirty = f.content !== f.savedContent;
         const isActive = !activeDiffView && f.relativePath === activeFilePath;
-        const baseName = f.relativePath.split('/').pop() ?? f.relativePath;
+        const label = labels.get(f.relativePath);
+        const baseName = label?.name ?? f.relativePath;
         return (
           <div
             key={f.relativePath}
@@ -37,11 +45,12 @@ export const EditorTabs: React.FC = () => {
           >
             <Code2 size={13} color="#6cb6ff" />
             <span>{baseName}</span>
+            {label?.rootName && <span className="editor-tab-root">{label.rootName}</span>}
             {isDirty && <span style={{ color: 'var(--warning)', fontWeight: 700 }}>●</span>}
             <button
               className="icon-btn"
               style={{ padding: 1 }}
-              aria-label={`Close ${baseName}`}
+              aria-label={`Close ${label?.rootName ? `${baseName} (${label.rootName})` : baseName}`}
               onClick={(e) => {
                 e.stopPropagation();
                 editor.closeTab(f.relativePath);

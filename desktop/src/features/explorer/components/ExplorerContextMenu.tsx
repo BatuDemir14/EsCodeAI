@@ -1,6 +1,7 @@
 import React from 'react';
-import { Copy, FilePlus, FolderPlus, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
+import { Copy, FilePlus, FolderMinus, FolderPlus, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
 import { targetFolderForNode } from '../paths';
+import { isRootNode } from '../roots';
 import type { ContextMenuState, CreateKind } from '../types';
 
 interface ExplorerContextMenuProps {
@@ -10,6 +11,10 @@ interface ExplorerContextMenuProps {
   onAddPathToChat: (rel: string) => void;
   onRename: (rel: string) => void;
   onDeletePath: (rel: string) => void;
+  /** Paths are `rootName:relative/path` addresses (several roots are open). */
+  multiRoot?: boolean;
+  /** Offered on the node of a workspace root when more than one root is open. */
+  onRemoveRoot?: (rootId: string) => void;
 }
 
 const itemLabelStyle: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 7 };
@@ -20,13 +25,15 @@ export const ExplorerContextMenu: React.FC<ExplorerContextMenuProps> = ({
   onCreate,
   onAddPathToChat,
   onRename,
-  onDeletePath
+  onDeletePath,
+  multiRoot = false,
+  onRemoveRoot
 }) => {
   const { node } = menu;
   const rel = node.relativePath;
   const create = (kind: CreateKind) => {
     onClose();
-    onCreate(targetFolderForNode(node), kind);
+    onCreate(targetFolderForNode(node, multiRoot), kind);
   };
 
   return (
@@ -51,7 +58,25 @@ export const ExplorerContextMenu: React.FC<ExplorerContextMenuProps> = ({
         </span>
       </button>
 
-      {rel !== '' && (
+      {node.rootId && onRemoveRoot && (
+        <>
+          <div className="explorer-ctx-sep" />
+          <button
+            className="explorer-ctx-item danger"
+            role="menuitem"
+            onClick={() => {
+              onClose();
+              onRemoveRoot(node.rootId!);
+            }}
+          >
+            <span style={itemLabelStyle}>
+              <FolderMinus size={13} /> Klasörü workspace'ten çıkar
+            </span>
+          </button>
+        </>
+      )}
+
+      {!isRootNode(node) && (
         <>
           <div className="explorer-ctx-sep" />
           {!node.isDirectory && (

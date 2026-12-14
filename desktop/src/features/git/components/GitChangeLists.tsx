@@ -1,7 +1,7 @@
 import React from 'react';
 import { Plus, RotateCcw } from 'lucide-react';
 import { pressable } from '../../../shared/helpers/a11y';
-import type { GitStatusSummary } from '../../../types/api';
+import type { GitRootStatus } from '../../../types/api';
 import { useGitStore } from '../store';
 
 const sectionTitleStyle: React.CSSProperties = {
@@ -11,10 +11,11 @@ const sectionTitleStyle: React.CSSProperties = {
   marginBottom: 4
 };
 
-export const GitChangeLists: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
+export const GitChangeLists: React.FC<{ repo: GitRootStatus }> = ({ repo }) => {
   const git = useGitStore.getState();
-  const staged = gs.changes.filter((c) => c.isStaged);
-  const unstaged = gs.changes.filter((c) => !c.isStaged);
+  const root = repo.rootPath;
+  const staged = repo.changes.filter((c) => c.isStaged);
+  const unstaged = repo.changes.filter((c) => !c.isStaged);
 
   return (
     <>
@@ -25,7 +26,7 @@ export const GitChangeLists: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
             <div
               key={`st-${f.relativePath}`}
               className="tree-row"
-              {...pressable(() => void git.viewDiff(f.relativePath, true))}
+              {...pressable(() => void git.viewDiff(f.relativePath, true, root))}
             >
               <span className={`git-badge ${f.displayStatus}`}>{f.displayStatus}</span>
               <span className="tree-name">{f.relativePath}</span>
@@ -35,7 +36,7 @@ export const GitChangeLists: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
                 aria-label="Unstage"
                 onClick={(e) => {
                   e.stopPropagation();
-                  git.unstage(f.relativePath);
+                  git.unstage(f.relativePath, root);
                 }}
               >
                 -
@@ -52,7 +53,7 @@ export const GitChangeLists: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
           <div
             key={`un-${f.relativePath}`}
             className="tree-row"
-            {...pressable(() => void git.viewDiff(f.relativePath, false))}
+            {...pressable(() => void git.viewDiff(f.relativePath, false, root))}
           >
             <span className={`git-badge ${f.displayStatus}`}>{f.displayStatus}</span>
             <span className="tree-name">{f.relativePath}</span>
@@ -62,7 +63,7 @@ export const GitChangeLists: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
               aria-label="Stage"
               onClick={(e) => {
                 e.stopPropagation();
-                git.stage(f.relativePath);
+                git.stage(f.relativePath, root);
               }}
             >
               <Plus size={12} />
@@ -74,7 +75,7 @@ export const GitChangeLists: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
               onClick={(e) => {
                 e.stopPropagation();
                 if (window.confirm(`Discard uncommitted changes in '${f.relativePath}'?`)) {
-                  git.discard(f.relativePath);
+                  git.discard(f.relativePath, root);
                 }
               }}
             >
@@ -84,10 +85,10 @@ export const GitChangeLists: React.FC<{ gs: GitStatusSummary }> = ({ gs }) => {
         ))}
       </div>
 
-      {gs.recentCommits.length > 0 && (
+      {repo.recentCommits.length > 0 && (
         <div>
           <div style={sectionTitleStyle}>RECENT COMMITS</div>
-          {gs.recentCommits.slice(0, 6).map((c) => (
+          {repo.recentCommits.slice(0, 6).map((c) => (
             <div key={c.hash} className="tool-pill" style={{ padding: '4px 7px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--accent)' }}>
                 <span>{c.hash}</span>

@@ -18,6 +18,9 @@ import { useLayoutStore } from '../layoutStore';
 
 export const TopBar: React.FC = () => {
   const workspacePath = useWorkspaceStore((s) => s.workspacePath);
+  const workspaceName = useWorkspaceStore((s) => s.workspaceName);
+  const roots = useWorkspaceStore((s) => s.roots);
+  const multiRoot = roots.length > 1;
   const openFolderPicker = useWorkspaceStore((s) => s.openFolderPicker);
   const backendConnected = useSettingsStore((s) => s.backendConnected);
   const toastMsg = useToastStore((s) => s.message);
@@ -69,10 +72,14 @@ export const TopBar: React.FC = () => {
         <div
           className="workspace-pill"
           {...pressable(() => void openFolderPicker())}
-          title="Click to switch workspace folder"
+          title={multiRoot ? roots.map((r) => `${r.name}: ${r.path}`).join('\n') : 'Click to switch workspace folder'}
         >
           <FolderOpen size={13} color="#e3b341" />
-          <span>{workspacePath || 'Select Workspace Folder...'}</span>
+          <span>
+            {multiRoot
+              ? `${workspaceName || roots[0].name} (${roots.length} klasör: ${roots.map((r) => r.name).join(', ')})`
+              : workspacePath || 'Select Workspace Folder...'}
+          </span>
         </div>
       </div>
 

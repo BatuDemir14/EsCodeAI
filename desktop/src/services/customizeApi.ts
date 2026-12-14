@@ -11,6 +11,10 @@ export const customizeApi = {
   getProjectRules: (workspacePath: string) =>
     requestJson<ProjectRulesInfo>(`/customize/project-rules?workspacePath=${encodeURIComponent(workspacePath)}`),
 
+  /** The same for every root of a stored workspace. */
+  getProjectRulesForWorkspace: (workspaceId: string) =>
+    requestJson<ProjectRulesInfo>(`/customize/project-rules?workspaceId=${encodeURIComponent(workspaceId)}`),
+
   getSkills: (workspacePath?: string) =>
     requestJson<AgentSkill[]>(
       `/customize/skills${workspacePath ? `?workspacePath=${encodeURIComponent(workspacePath)}` : ''}`

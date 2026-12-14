@@ -45,7 +45,8 @@ export const TerminalPanel: React.FC<{ onSelectText: (text: string) => void }> =
           setSelectedTerminalText(sel);
         }}
       >
-        {activeTerm?.output || `${labels.banner} (${activeTerm?.name})\nWorkspace: ${workspacePath || '(none)'}\n`}
+        {activeTerm?.output ||
+          `${labels.banner} (${activeTerm?.name})\nWorkspace: ${activeTerm?.rootPath ?? (workspacePath || '(none)')}\n`}
       </div>
       <form className="terminal-input-row" onSubmit={handleTerminalSubmit}>
         <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent)', fontWeight: 700 }}>{labels.prompt}</span>

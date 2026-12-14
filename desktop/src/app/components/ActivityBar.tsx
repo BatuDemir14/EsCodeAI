@@ -17,7 +17,7 @@ export const ActivityBar: React.FC = () => {
   const sidebarTab = useLayoutStore((s) => s.sidebarTab);
   const activateSidebarTab = useLayoutStore((s) => s.activateSidebarTab);
   const openSettings = useLayoutStore((s) => s.openSettings);
-  const gitChangeCount = useGitStore((s) => s.gitStatus?.changes.length ?? 0);
+  const gitChangeCount = useGitStore((s) => s.repos.reduce((sum, r) => sum + r.changes.length, 0));
   const hasRunningAgent = useAgentsStore((s) => s.agentJobs.some((j) => j.status === 1));
 
   return (

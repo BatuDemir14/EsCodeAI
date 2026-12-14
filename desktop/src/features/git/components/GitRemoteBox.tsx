@@ -1,12 +1,13 @@
 import React from 'react';
+import type { GitRootStatus } from '../../../types/api';
 import { useGitStore } from '../store';
 import { useDraftState } from '../../../shared/hooks/useDraftState';
 
-export const GitRemoteBox: React.FC = () => {
+export const GitRemoteBox: React.FC<{ repo: GitRootStatus }> = ({ repo }) => {
   const git = useGitStore.getState();
-  const gitRemoteUrl = useGitStore((s) => s.gitRemoteUrl);
-  const [showRemoteBox, setShowRemoteBox] = useDraftState('git.showRemoteBox', false);
-  const [remoteUrlInput, setRemoteUrlInput] = useDraftState('git.remoteUrlInput', '');
+  const gitRemoteUrl = repo.remoteUrl;
+  const [showRemoteBox, setShowRemoteBox] = useDraftState(`git.showRemoteBox:${repo.rootId}`, false);
+  const [remoteUrlInput, setRemoteUrlInput] = useDraftState(`git.remoteUrlInput:${repo.rootId}`, '');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -41,6 +42,7 @@ export const GitRemoteBox: React.FC = () => {
           <input
             className="input-field"
             style={{ flex: 1, fontSize: 11.5 }}
+            aria-label={`Remote URL of ${repo.rootName}`}
             placeholder="https://github.com/user/repo.git"
             value={remoteUrlInput}
             onChange={(e) => setRemoteUrlInput(e.target.value)}
@@ -50,7 +52,7 @@ export const GitRemoteBox: React.FC = () => {
             style={{ padding: '3px 8px', fontSize: 11.5 }}
             onClick={async () => {
               if (!remoteUrlInput.trim()) return;
-              await git.setRemote(remoteUrlInput.trim());
+              await git.setRemote(remoteUrlInput.trim(), repo.rootPath);
               setShowRemoteBox(false);
             }}
           >

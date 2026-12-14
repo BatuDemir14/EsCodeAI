@@ -14,6 +14,9 @@ function describeFile(file: ProjectRuleFile, showRoot: boolean): string {
 /** Chat header badge listing the project rule files that are added to the system prompt. */
 export const ProjectRulesBadge: React.FC = () => {
   const workspacePath = useWorkspaceStore((s) => s.workspacePath);
+  // Several roots: the rule files of every root are loaded, so the badge asks for the whole workspace.
+  const multiRootWorkspaceId = useWorkspaceStore((s) => (s.roots.length > 1 ? s.workspaceId : ''));
+  const rootCount = useWorkspaceStore((s) => s.roots.length);
   const isStreaming = useChatStore((s) => s.isStreaming);
   const [rules, setRules] = useState<ProjectRulesInfo | null>(null);
 
@@ -25,14 +28,16 @@ export const ProjectRulesBadge: React.FC = () => {
     }
     if (isStreaming) return;
     let cancelled = false;
-    apiClient
-      .getProjectRules(workspacePath)
+    (multiRootWorkspaceId
+      ? apiClient.getProjectRulesForWorkspace(multiRootWorkspaceId)
+      : apiClient.getProjectRules(workspacePath)
+    )
       .then((r) => !cancelled && setRules(r))
       .catch(() => !cancelled && setRules(null));
     return () => {
       cancelled = true;
     };
-  }, [workspacePath, isStreaming]);
+  }, [workspacePath, multiRootWorkspaceId, rootCount, isStreaming]);
 
   if (!rules || rules.files.length === 0) return null;
   const loaded = rules.files.filter((f) => !f.omitted);

@@ -3,13 +3,20 @@ import { apiClient } from '../../services/apiClient';
 import { errorMessage } from '../../shared/helpers/errors';
 import { showToast } from '../../shared/stores/toastStore';
 import type { PendingDiffChange } from '../../types/api';
-import { useWorkspaceStore } from '../explorer/store';
+import { diffAddress, effectiveRoots, tryLocate } from '../explorer/roots';
+import { locateFile, useWorkspaceStore, workspaceRoots } from '../explorer/store';
 import { useSettingsStore } from '../settings/store';
 import { detectLanguage } from './language';
 import type { DiffView, InlineEditResult, JumpToLine, OpenEditorFile } from './types';
 
 const ws = () => useWorkspaceStore.getState().workspacePath;
 const refresh = () => useWorkspaceStore.getState().refresh();
+
+/** Runs a per-folder bulk action in every open root and adds up the counts. */
+async function forEachRoot(run: (rootPath: string) => Promise<{ count: number }>): Promise<number> {
+  const results = await Promise.all(workspaceRoots().map((root) => run(root.path)));
+  return results.reduce((sum, r) => sum + r.count, 0);
+}
 
 export interface EditorState {
   openFiles: OpenEditorFile[];
@@ -35,10 +42,12 @@ export interface EditorState {
   rejectAllDiffs: () => Promise<void>;
   applyCodeBlock: (code: string) => void;
   runInlineEdit: (instruction: string, snippet: string) => Promise<InlineEditResult | null>;
-  reloadCleanFilesFromDisk: (workspacePath: string) => Promise<void>;
+  reloadCleanFilesFromDisk: (workspacePath?: string) => Promise<void>;
   /** Drops tabs for a deleted path (file or everything under a folder). */
   forgetPath: (relativePath: string) => void;
   renameOpenFile: (oldRelativePath: string, newRelativePath: string) => void;
+  /** Re-keys every open tab (the address form changes when roots are added or removed); null closes the tab. */
+  remapOpenFiles: (map: (path: string) => string | null) => void;
   resetForWorkspace: () => void;
 }
 
@@ -51,8 +60,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   pendingDiffs: [],
 
   openFile: async (relativePath, lineNumber) => {
-    const workspacePath = ws();
-    if (!workspacePath) return;
+    if (!ws()) return;
     set({ activeDiffView: null });
     const jump = () => {
       if (lineNumber && lineNumber > 0) {
@@ -65,7 +73,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
     try {
-      const res = await apiClient.readFile(workspacePath, relativePath);
+      const { root, rel } = locateFile(relativePath);
+      const res = await apiClient.readFile(root.path, rel);
       set((s) => ({
         openFiles: [...s.openFiles, { relativePath, content: res.content, savedContent: res.content }],
         activeFilePath: relativePath
@@ -92,10 +101,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => ({ openFiles: s.openFiles.map((f) => (f.relativePath === path ? { ...f, content } : f)) })),
 
   saveFile: async (relativePath) => {
-    const workspacePath = ws();
     const file = get().openFiles.find((f) => f.relativePath === relativePath);
-    if (!file || !workspacePath) return;
-    await apiClient.writeFile(workspacePath, relativePath, file.content);
+    if (!file || !ws()) return;
+    const { root, rel } = locateFile(relativePath);
+    await apiClient.writeFile(root.path, rel, file.content);
     set((s) => ({
       openFiles: s.openFiles.map((f) => (f.relativePath === relativePath ? { ...f, savedContent: f.content } : f))
     }));
@@ -110,7 +119,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   inspectPendingDiff: (diff) =>
     set({
       activeDiffView: {
-        title: `${diff.relativePath} (+${diff.addedLines} / -${diff.removedLines})`,
+        title: `${diffAddress(workspaceRoots(), diff)} (+${diff.addedLines} / -${diff.removedLines})`,
         original: diff.originalContent,
         modified: diff.proposedContent,
         language: detectLanguage(diff.relativePath),
@@ -133,7 +142,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     try {
       const rejected = await apiClient.rejectDiff(id);
       if (get().activeDiffView?.pendingDiffId === id) set({ activeDiffView: null });
-      set((s) => ({ openFiles: s.openFiles.filter((f) => f.relativePath !== rejected.relativePath) }));
+      const rejectedPath = diffAddress(workspaceRoots(), rejected);
+      set((s) => ({ openFiles: s.openFiles.filter((f) => f.relativePath !== rejectedPath) }));
       await refresh();
       showToast(`Reverted ${rejected.relativePath} to checkpoint`);
     } catch (err: unknown) {
@@ -142,17 +152,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   acceptAllDiffs: async () => {
-    const res = await apiClient.acceptAllDiffs(ws());
+    const count = await forEachRoot((rootPath) => apiClient.acceptAllDiffs(rootPath));
     set({ activeDiffView: null });
     await refresh();
-    showToast(`Accepted ${res.count} file diff(s)`);
+    showToast(`Accepted ${count} file diff(s)`);
   },
 
   rejectAllDiffs: async () => {
-    const res = await apiClient.rejectAllDiffs(ws());
+    const count = await forEachRoot((rootPath) => apiClient.rejectAllDiffs(rootPath));
     set({ activeDiffView: null });
     await refresh();
-    showToast(`Reverted ${res.count} file diff(s)`);
+    showToast(`Reverted ${count} file diff(s)`);
   },
 
   applyCodeBlock: (code) => {
@@ -170,9 +180,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!activeFilePath) return null;
     const activeFile = openFiles.find((f) => f.relativePath === activeFilePath);
     const { selectedProviderId, selectedModelId } = useSettingsStore.getState();
+    const { root, rel } = locateFile(activeFilePath);
     const res = await apiClient.inlineEdit({
-      workspacePath: ws(),
-      relativeFilePath: activeFilePath,
+      workspacePath: root.path,
+      relativeFilePath: rel,
       selectedCode: snippet,
       fullFileContent: activeFile?.content ?? '',
       instruction,
@@ -190,11 +201,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   reloadCleanFilesFromDisk: async (workspacePath) => {
     const currentOpen = get().openFiles;
     if (currentOpen.length === 0) return;
+    // Every tab is read from the root its address names; `workspacePath` only serves a folder not in the store yet.
+    const state = useWorkspaceStore.getState();
+    const roots = effectiveRoots(state.roots, state.workspacePath || workspacePath || '');
     const refreshed = await Promise.all(
       currentOpen.map(async (f) => {
-        if (f.content !== f.savedContent) return f;
+        const loc = f.content === f.savedContent ? tryLocate(roots, f.relativePath) : null;
+        if (!loc) return f;
         try {
-          const disk = await apiClient.readFile(workspacePath, f.relativePath);
+          const disk = await apiClient.readFile(loc.root.path, loc.rel);
           return { ...f, content: disk.content, savedContent: disk.content };
         } catch {
           return f;
@@ -215,6 +230,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       openFiles: s.openFiles.map((f) => (f.relativePath === oldRel ? { ...f, relativePath: newRel } : f)),
       activeFilePath: s.activeFilePath === oldRel ? newRel : s.activeFilePath
     })),
+
+  remapOpenFiles: (map) =>
+    set((s) => {
+      const openFiles = s.openFiles.flatMap((f) => {
+        const next = map(f.relativePath);
+        return next === null ? [] : [{ ...f, relativePath: next }];
+      });
+      const active = s.activeFilePath === null ? null : map(s.activeFilePath);
+      return {
+        openFiles,
+        activeFilePath: active ?? (openFiles.length > 0 ? openFiles[openFiles.length - 1].relativePath : null)
+      };
+    }),
 
   resetForWorkspace: () => set({ openFiles: [], activeFilePath: null, activeDiffView: null })
 }));

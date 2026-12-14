@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, FileCode2, FileDiff } from 'lucide-react';
 import { pressable } from '../../../shared/helpers/a11y';
 import type { PendingDiffChange } from '../../../types/api';
+import { diffAddress } from '../../explorer/roots';
+import { workspaceRoots } from '../../explorer/store';
 
 /** Turn Summary Card: "1 file changed +480 -0 >   [Review]" (Images 1 & 4) */
 export const DiffCard: React.FC<{
@@ -71,7 +73,9 @@ export const DiffCard: React.FC<{
               >
                 <div
                   style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
-                  {...pressable(() => (isPending ? onInspectDiff(target) : onOpenFile(target.relativePath)))}
+                  {...pressable(() =>
+                    isPending ? onInspectDiff(target) : onOpenFile(diffAddress(workspaceRoots(), target))
+                  )}
                 >
                   <FileCode2 size={13} color="#f59e0b" />
                   <span style={{ color: '#e4e4e7', fontWeight: 500 }}>{target.relativePath}</span>

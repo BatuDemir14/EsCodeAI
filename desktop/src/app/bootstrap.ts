@@ -8,6 +8,7 @@ import {
   useSettingsStore
 } from '../features/settings/store';
 import { apiClient } from '../services/apiClient';
+import { workspacesApi } from '../services/workspacesApi';
 
 /** Loads settings, providers, modes and the last workspace when the app starts. */
 export async function bootstrapApp(): Promise<void> {
@@ -48,11 +49,17 @@ export async function bootstrapApp(): Promise<void> {
         .catch(() => undefined);
     }
 
-    if (st.activeWorkspacePath) {
-      const workspace = useWorkspaceStore.getState();
+    // The last open workspace comes back with all of its roots; a plain folder path is the fallback.
+    const workspace = useWorkspaceStore.getState();
+    const lastWorkspace = st.activeWorkspaceId ? await workspacesApi.get(st.activeWorkspaceId).catch(() => null) : null;
+    if (lastWorkspace && lastWorkspace.roots.length > 0) {
+      await workspace.openWorkspace(lastWorkspace);
+    } else if (st.activeWorkspacePath) {
       workspace.setWorkspacePath(st.activeWorkspacePath);
       await workspace.refresh(st.activeWorkspacePath);
-      const sessList = await apiClient.getChatSessions(st.activeWorkspacePath);
+    }
+    if (useWorkspaceStore.getState().workspacePath) {
+      const sessList = await workspace.listChatSessions();
       useChatStore.setState({ sessions: sessList });
       if (sessList.length > 0) {
         useChatStore.setState({ activeSession: await apiClient.getChatSession(sessList[0].id) });

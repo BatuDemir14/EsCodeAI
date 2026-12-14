@@ -31,7 +31,7 @@ public sealed class BackgroundJobTestHost : IDisposable
         Repo = Path.Combine(BaseDir, "repo");
         Directory.CreateDirectory(DataDir);
         InitRepo(Repo);
-        _llm = llm ?? WriterLlm();
+        _llm = llm ?? WriterLlm(Repo);
         _options = options ?? new BackgroundJobOptions();
         _provider = Build();
     }
@@ -43,6 +43,36 @@ public sealed class BackgroundJobTestHost : IDisposable
     public T Get<T>() where T : notnull => _provider.GetRequiredService<T>();
 
     public IBackgroundJobService Jobs => Get<IBackgroundJobService>();
+
+    /// <summary>
+    /// Stands in for the user and approves every question of every job once, until disposed: commands that are not
+    /// provably safe are asked even under auto_all (issue #52).
+    /// </summary>
+    public IDisposable ApproveEverything()
+    {
+        var cts = new CancellationTokenSource();
+        var manager = Get<IMultiAgentManager>();
+        var approvals = Get<ITerminalApprovalService>();
+        _ = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                foreach (var job in manager.GetJobs())
+                {
+                    if (job.PendingApproval is { } pending) approvals.ResolveApproval(pending.ApprovalId, TerminalApprovalDecision.ApproveOnce);
+                }
+                try
+                {
+                    await Task.Delay(50, cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        });
+        return cts;
+    }
 
     /// <summary>A new container over the same database and data directory (the app restarted).</summary>
     public void Restart()
@@ -143,9 +173,10 @@ public sealed class BackgroundJobTestHost : IDisposable
 
     /// <summary>
     /// A model that, for a prompt containing <c>WRITE &lt;path&gt; &lt;content&gt;</c>, writes that file on its first call and
-    /// then answers; any other prompt is answered at once.
+    /// then answers; any other prompt is answered at once. A file that already exists in <paramref name="repo"/> (and so
+    /// in the job's worktree) is changed with edit_file, since write_file only creates new files (issue #52).
     /// </summary>
-    public static FuncLlm WriterLlm()
+    public static FuncLlm WriterLlm(string? repo = null)
     {
         FuncLlm? llm = null;
         llm = new FuncLlm((_, request) =>
@@ -154,6 +185,16 @@ public sealed class BackgroundJobTestHost : IDisposable
             var write = Regex.Match(prompt, @"WRITE (\S+) (\S+)");
             var answered = request.Messages.Any(m => m.Role == "tool");
             if (!write.Success || answered) return FuncLlm.Text("Tamamlandı.");
+            var existing = repo is null ? null : Path.Combine(repo, write.Groups[1].Value);
+            if (existing is not null && File.Exists(existing))
+            {
+                return llm!.Calls(("edit_file", System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    path = write.Groups[1].Value,
+                    target = File.ReadAllText(existing).TrimEnd('\n', '\r'),
+                    replacement = write.Groups[2].Value
+                })));
+            }
             return llm!.Calls(("write_file", System.Text.Json.JsonSerializer.Serialize(new
             {
                 path = write.Groups[1].Value,

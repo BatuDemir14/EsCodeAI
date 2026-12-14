@@ -43,6 +43,7 @@ public sealed class BackgroundJobIsolationTests : IDisposable
     public async Task TheTerminalRunsInTheWorktree()
     {
         await AllowCommandsAsync();
+        using var user = _host.ApproveEverything(); // a redirection is not provably safe: asked even under auto_all
         var workspace = await _host.CreateWorkspaceAsync();
 
         var job = await _host.RunToEndAsync("Komutu çalıştır", workspace);
@@ -98,6 +99,7 @@ public sealed class BackgroundJobIsolationTests : IDisposable
             s.AgentTimeoutSeconds = 180;
         });
         _command = "echo $$ > pid.txt; exec sleep 120";
+        using var user = _host.ApproveEverything();
         var workspace = await _host.CreateWorkspaceAsync();
         var job = await _host.StartAsync("Uzun komut", workspace);
         var pidFile = Path.Combine(job.WorktreePath!, "pid.txt");

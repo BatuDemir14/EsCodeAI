@@ -4,6 +4,8 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 
+using Pricing = EsCode.Application.Services.Pricing;
+
 namespace EsCode.Application.Services.Agent;
 
 /// <summary>
@@ -28,6 +30,7 @@ public sealed class AgentTurnState
     public required int AvailableInputBudget { get; init; }
     public required int MaxOutputTokens { get; init; }
     public required ChatSession Session { get; init; }
+    public Domain.Enums.ThinkingLevel ThinkingLevel { get; init; }
     public Stopwatch TurnStopwatch { get; init; } = Stopwatch.StartNew();
 
     // ---- Approved plan execution ----
@@ -40,6 +43,9 @@ public sealed class AgentTurnState
     // ---- Prompt / context ----
     public string EnrichedContext { get; set; } = string.Empty;
     public string SystemPrompt { get; set; } = string.Empty;
+    /// <summary>Length of the leading part of <see cref="SystemPrompt"/> that is identical on every turn (cacheable prefix).</summary>
+    public int SystemPromptStableLength { get; set; }
+    public ProjectRules ProjectRules { get; set; } = ProjectRules.Empty;
     public ChatMessage UserMessage { get; set; } = new();
     public List<LlmChatMessage> LlmMessages { get; set; } = new();
     public int InitialMessageCount { get; set; }
@@ -60,6 +66,8 @@ public sealed class AgentTurnState
     // ---- Counters and telemetry ----
     public int TotalPromptTokens { get; set; }
     public int TotalCompletionTokens { get; set; }
+    public int TotalCacheReadTokens { get; set; }
+    public int TotalCacheCreationTokens { get; set; }
     public long SetupMs { get; set; }
     public long ContextBuildMs { get; set; }
     public long TotalLlmMs { get; set; }
@@ -86,6 +94,14 @@ public sealed class AgentTurnState
     // ---- Persistence flags ----
     public bool UserMessagePersisted { get; set; }
     public bool AssistantMessagePersisted { get; set; }
+
+    /// <summary>Estimated USD cost of the model calls counted so far; null when the model's price is unknown.</summary>
+    public decimal? EstimatedCostUsd => Pricing.UsageCostCalculator.Calculate(
+        Pricing.UsageCostCalculator.ResolvePricing(Provider, ModelId),
+        TotalPromptTokens,
+        TotalCompletionTokens,
+        TotalCacheReadTokens,
+        TotalCacheCreationTokens);
 
     public bool CanWriteFiles =>
         Mode.Permissions.HasFlag(Domain.Enums.ToolPermissionFlags.WriteFiles) && Settings.AllowAgentFileWrite;

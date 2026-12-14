@@ -5,7 +5,7 @@ using EsCode.Domain.Models;
 namespace EsCode.Application.Models;
 
 public sealed record AgentStreamEvent(
-    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, retrying, notice, error, done
+    string Type, // session, reasoning, delta, tool_start, tool_result, diff_created, terminal_approval, subagent, usage, retrying, notice, thinking_unsupported, error, done
     string? Text = null,
     ToolExecutionRecord? Tool = null,
     PendingDiffChange? Diff = null,
@@ -15,4 +15,9 @@ public sealed record AgentStreamEvent(
     string? MessageId = null,
     PendingTerminalApprovalDto? Approval = null,
     AgentErrorInfo? Error = null,
-    AgentRetryInfo? Retry = null);
+    AgentRetryInfo? Retry = null,
+    // usage: parts of PromptTokens served from / written to the provider's prompt cache.
+    int? CacheReadTokens = null,
+    int? CacheCreationTokens = null,
+    // usage: estimated USD cost of the turn; null when the model's price is unknown.
+    decimal? EstimatedCostUsd = null);

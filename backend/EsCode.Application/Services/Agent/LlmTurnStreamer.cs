@@ -11,11 +11,15 @@ public sealed class LlmTurnStreamer
     public const string TextToolProtocolNotice =
         "Bu model yerel araç çağrısını desteklemiyor, metin protokolü kullanılıyor.";
 
+    public const string ThinkingUnsupportedNotice =
+        "Bu model düşünme (thinking / reasoning) parametresini desteklemiyor; istek parametresiz gönderildi.";
+
     private const int MaxTrackedSessions = 2000;
 
     private readonly IConversationHistoryBuilder _historyBuilder;
     private readonly IContextEngine _contextEngine;
     private readonly HashSet<string> _sessionsToldAboutTextProtocol = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _modelsWithoutThinking = new(StringComparer.OrdinalIgnoreCase);
 
     public LlmTurnStreamer(IConversationHistoryBuilder historyBuilder, IContextEngine contextEngine)
     {
@@ -37,6 +41,8 @@ public sealed class LlmTurnStreamer
         var toolCallFilter = new ToolCallStreamFilter();
         int? turnPromptTok = null;
         int? turnCompletionTok = null;
+        int turnCacheReadTok = 0;
+        int turnCacheCreationTok = 0;
 
         var completionReq = new LlmCompletionRequest(
             state.Provider,
@@ -45,7 +51,8 @@ public sealed class LlmTurnStreamer
             state.LlmMessages,
             state.PermittedTools.Count > 0 ? state.PermittedTools : null,
             state.Settings.DefaultTemperature,
-            state.MaxOutputTokens);
+            state.MaxOutputTokens,
+            EffectiveThinkingLevel(state));
 
         var llmCallSw = Stopwatch.StartNew();
         var enumerator = state.LlmClient.StreamChatAsync(completionReq, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);
@@ -82,6 +89,11 @@ public sealed class LlmTurnStreamer
                     yield return new AgentStreamEvent("notice", Text: TextToolProtocolNotice);
                 }
 
+                if (chunk.Notice == LlmStreamNotice.ThinkingUnsupported && MarkThinkingUnsupported(state))
+                {
+                    yield return new AgentStreamEvent("thinking_unsupported", Text: ThinkingUnsupportedNotice);
+                }
+
                 if (!string.IsNullOrEmpty(chunk.ReasoningDelta))
                 {
                     turnReasoning.Append(chunk.ReasoningDelta);
@@ -112,6 +124,14 @@ public sealed class LlmTurnStreamer
                 {
                     turnCompletionTok = chunk.CompletionTokens.Value;
                 }
+                if (chunk.CacheReadTokens is > 0)
+                {
+                    turnCacheReadTok = chunk.CacheReadTokens.Value;
+                }
+                if (chunk.CacheCreationTokens is > 0)
+                {
+                    turnCacheCreationTok = chunk.CacheCreationTokens.Value;
+                }
             }
         }
         finally
@@ -132,7 +152,34 @@ public sealed class LlmTurnStreamer
         state.TotalCompletionTokens += turnCompletionTok ?? _contextEngine.EstimateTokens(
             turnReasoning.ToString() + result.Content +
             string.Join("", result.ToolCalls.Select(t => t.ArgumentsJson)));
+        state.TotalCacheReadTokens += turnCacheReadTok;
+        state.TotalCacheCreationTokens += turnCacheCreationTok;
     }
+
+    /// <summary>The level the user picked, or off once this model has rejected the thinking parameter.</summary>
+    private Domain.Enums.ThinkingLevel EffectiveThinkingLevel(AgentTurnState state)
+    {
+        if (state.ThinkingLevel == Domain.Enums.ThinkingLevel.Off) return Domain.Enums.ThinkingLevel.Off;
+        lock (_modelsWithoutThinking)
+        {
+            return _modelsWithoutThinking.Contains(ThinkingKey(state)) ? Domain.Enums.ThinkingLevel.Off : state.ThinkingLevel;
+        }
+    }
+
+    /// <summary>Remembers (for this process) that the model rejects thinking; true the first time.</summary>
+    private bool MarkThinkingUnsupported(AgentTurnState state)
+    {
+        lock (_modelsWithoutThinking)
+        {
+            if (_modelsWithoutThinking.Count >= MaxTrackedSessions)
+            {
+                _modelsWithoutThinking.Clear();
+            }
+            return _modelsWithoutThinking.Add(ThinkingKey(state));
+        }
+    }
+
+    private static string ThinkingKey(AgentTurnState state) => state.Provider.Id + "\n" + state.ModelId;
 
     /// <summary>A tool-less follow-up call (delivery summary, wrap-up) whose text goes straight to the answer.</summary>
     public async IAsyncEnumerable<AgentStreamEvent> StreamFollowUpAsync(AgentTurnState state, int maxTokens)

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Domain.Models;
@@ -28,15 +29,18 @@ public sealed class ContextAssembler : IContextAssembler
     private readonly IContextEngine _contextEngine;
     private readonly IWorkspaceService _workspaceService;
     private readonly IRulesSkillsService _rulesSkillsService;
+    private readonly IProjectRulesLoader _projectRulesLoader;
 
     public ContextAssembler(
         IContextEngine contextEngine,
         IWorkspaceService workspaceService,
-        IRulesSkillsService rulesSkillsService)
+        IRulesSkillsService rulesSkillsService,
+        IProjectRulesLoader projectRulesLoader)
     {
         _contextEngine = contextEngine;
         _workspaceService = workspaceService;
         _rulesSkillsService = rulesSkillsService;
+        _projectRulesLoader = projectRulesLoader;
     }
 
     public async Task<List<string>> BuildWorkspaceContextAsync(AgentTurnState state, CancellationToken ct = default)
@@ -95,8 +99,17 @@ public sealed class ContextAssembler : IContextAssembler
         ModeProfile mode,
         string workspace,
         string userPrompt,
+        CancellationToken ct = default) =>
+        (await BuildSystemPromptPartsAsync(mode, workspace, userPrompt, ct)).Full;
+
+    public async Task<SystemPromptParts> BuildSystemPromptPartsAsync(
+        ModeProfile mode,
+        string workspace,
+        string userPrompt,
         CancellationToken ct = default)
     {
+        // Everything appended to `sb` must be identical on every turn of a session: it is the cached prefix.
+        // Text that depends on the current prompt goes to `perTurn`.
         var sb = new StringBuilder();
         sb.AppendLine(mode.SystemPrompt.Trim());
         sb.AppendLine();
@@ -114,6 +127,16 @@ public sealed class ContextAssembler : IContextAssembler
             }
         }
 
+        var projectRules = string.IsNullOrWhiteSpace(workspace)
+            ? ProjectRules.Empty
+            : _projectRulesLoader.Load([workspace]);
+        if (projectRules.PromptSection.Length > 0)
+        {
+            sb.AppendLine();
+            sb.Append(projectRules.PromptSection);
+        }
+
+        var perTurn = new StringBuilder();
         var skills = (await _rulesSkillsService.GetSkillsAsync(workspace, ct)).Where(s => s.IsEnabled).ToList();
         var invokedSkills = skills.Where(s =>
             !string.IsNullOrWhiteSpace(s.SlashCommand) &&
@@ -121,15 +144,15 @@ public sealed class ContextAssembler : IContextAssembler
 
         if (invokedSkills.Count > 0)
         {
-            sb.AppendLine("\n## Activated Skills (SKILL.md)");
+            perTurn.AppendLine("\n## Activated Skills (SKILL.md)");
             foreach (var skill in invokedSkills)
             {
-                sb.AppendLine($"### /{skill.SlashCommand} - {skill.Name}");
-                sb.AppendLine(skill.InstructionsMarkdown);
+                perTurn.AppendLine($"### /{skill.SlashCommand} - {skill.Name}");
+                perTurn.AppendLine(skill.InstructionsMarkdown);
             }
         }
 
-        return sb.ToString();
+        return new SystemPromptParts(sb.ToString(), perTurn.ToString(), projectRules);
     }
 
     public async Task<string> BuildPlanningDiscoveryContextAsync(

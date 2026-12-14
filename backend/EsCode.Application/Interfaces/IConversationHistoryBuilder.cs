@@ -8,7 +8,9 @@ public interface IConversationHistoryBuilder
 {
     /// <summary>
     /// Returns system prompt + selected prior messages + the final user prompt. The last message of
-    /// <paramref name="session"/> is treated as the current user message and is always kept.
+    /// <paramref name="session"/> is treated as the current user message and is always kept. The first
+    /// <paramref name="systemPromptStableLength"/> characters of the system prompt are marked as the part that
+    /// does not change between turns.
     /// </summary>
     Task<List<LlmChatMessage>> BuildAsync(
         ChatSession session,
@@ -18,6 +20,7 @@ public interface IConversationHistoryBuilder
         string multitaskSynthesisContext,
         int availableInputBudget,
         bool isApprovedPlanExecution,
+        int systemPromptStableLength = 0,
         CancellationToken ct = default);
 
     /// <summary>Shrinks tool outputs and drops old messages in place until the list fits the input budget.</summary>

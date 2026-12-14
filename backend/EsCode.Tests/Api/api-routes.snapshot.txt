@@ -9,6 +9,7 @@ POST /api/chat/stream
 GET /api/customize/mcp
 POST /api/customize/mcp
 DELETE /api/customize/mcp/{id}
+GET /api/customize/project-rules
 GET /api/customize/rules
 POST /api/customize/rules
 DELETE /api/customize/rules/{id}

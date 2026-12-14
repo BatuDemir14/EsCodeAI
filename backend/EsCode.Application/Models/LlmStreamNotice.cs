@@ -4,5 +4,8 @@ namespace EsCode.Application.Models;
 public enum LlmStreamNotice
 {
     /// <summary>The endpoint rejected native tool calling; this request runs on the &lt;tool_call&gt; text protocol.</summary>
-    TextToolProtocolFallback
+    TextToolProtocolFallback,
+
+    /// <summary>The endpoint rejected the thinking / reasoning parameter; this request was re-sent without it.</summary>
+    ThinkingUnsupported
 }

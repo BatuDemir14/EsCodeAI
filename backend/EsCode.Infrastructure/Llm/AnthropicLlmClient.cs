@@ -30,105 +30,59 @@ public sealed class AnthropicLlmClient : ILlmClient
         }
         var endpoint = baseUrl + "/v1/messages";
 
-        var systemPrompt = string.Join("\n\n", request.Messages.Where(m => m.Role == "system").Select(m => m.Content));
-        var anthropicMessages = new List<object>();
-
-        foreach (var m in request.Messages.Where(m => m.Role != "system"))
-        {
-            if (m.Role == "assistant" && m.ToolCalls is { Count: > 0 })
-            {
-                var blocks = new List<object>();
-                if (!string.IsNullOrWhiteSpace(m.Content))
-                {
-                    blocks.Add(new { type = "text", text = m.Content });
-                }
-                foreach (var tc in m.ToolCalls)
-                {
-                    object parsedInput;
-                    try
-                    {
-                        parsedInput = JsonSerializer.Deserialize<JsonElement>(tc.ArgumentsJson);
-                    }
-                    catch
-                    {
-                        parsedInput = new { };
-                    }
-                    blocks.Add(new { type = "tool_use", id = tc.Id, name = tc.Name, input = parsedInput });
-                }
-                anthropicMessages.Add(new { role = "assistant", content = blocks });
-            }
-            else if (m.Role == "tool")
-            {
-                anthropicMessages.Add(new
-                {
-                    role = "user",
-                    content = new object[]
-                    {
-                        new { type = "tool_result", tool_use_id = m.ToolCallId ?? string.Empty, content = m.Content }
-                    }
-                });
-            }
-            else
-            {
-                anthropicMessages.Add(new { role = m.Role == "assistant" ? "assistant" : "user", content = m.Content });
-            }
-        }
-
-        var payload = new Dictionary<string, object?>
-        {
-            ["model"] = request.ModelId,
-            ["max_tokens"] = request.MaxTokens,
-            ["temperature"] = request.Temperature,
-            ["system"] = systemPrompt,
-            ["messages"] = anthropicMessages,
-            ["stream"] = true
-        };
-
-        if (request.Tools is { Count: > 0 })
-        {
-            payload["tools"] = request.Tools.Select(t => new
-            {
-                name = t.Name,
-                description = t.Description,
-                input_schema = t.ParametersSchema
-            }).ToArray();
-        }
-
-        var body = JsonSerializer.Serialize(payload);
-        HttpRequestMessage CreateRequest()
-        {
-            var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint)
-            {
-                Content = new StringContent(body, Encoding.UTF8, "application/json")
-            };
-            httpReq.Headers.Add("x-api-key", request.ApiKeyPlaintext);
-            httpReq.Headers.Add("anthropic-version", "2023-06-01");
-            return httpReq;
-        }
-
+        // First attempt carries the thinking parameters; a 400 answer gets one retry without them.
+        bool includeThinking = request.Thinking != ThinkingLevel.Off;
+        bool thinkingDropped = false;
         HttpResponseMessage? response = null;
-        await foreach (var step in _sender.SendAsync(CreateRequest, ct))
+
+        while (response is null)
         {
-            if (step.Retry is not null)
+            var body = AnthropicRequestBuilder.BuildBody(request, includeThinking);
+            HttpRequestMessage CreateRequest()
             {
-                yield return new LlmStreamChunk(Retry: step.Retry);
+                var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json")
+                };
+                httpReq.Headers.Add("x-api-key", request.ApiKeyPlaintext);
+                httpReq.Headers.Add("anthropic-version", "2023-06-01");
+                return httpReq;
             }
-            if (step.Error is not null)
+
+            LlmApiException? error = null;
+            await foreach (var step in _sender.SendAsync(CreateRequest, ct))
             {
-                throw step.Error;
+                if (step.Retry is not null)
+                {
+                    yield return new LlmStreamChunk(Retry: step.Retry);
+                }
+                response = step.Response ?? response;
+                error = step.Error ?? error;
             }
-            response = step.Response ?? response;
+
+            if (response is not null) break;
+            if (error is null) throw new InvalidOperationException("LLM request finished without a response or an error.");
+
+            // Only a plain 400 can mean "this model does not take the thinking parameter". If the retry fails
+            // too, its own error surfaces, so an unrelated bad request is never hidden.
+            if (!includeThinking || error.StatusCode != 400 || error.Kind != LlmErrorKind.BadRequest)
+            {
+                throw error;
+            }
+
+            includeThinking = false;
+            thinkingDropped = true;
         }
 
-        using var resp = response ?? throw new InvalidOperationException("LLM request finished without a response or an error.");
+        if (thinkingDropped)
+        {
+            yield return new LlmStreamChunk(Notice: LlmStreamNotice.ThinkingUnsupported);
+        }
+
+        using var resp = response;
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream, Encoding.UTF8);
-
-        string? currentToolId = null;
-        string? currentToolName = null;
-        var currentToolArgs = new StringBuilder();
-        int? inputTokens = null;
-        int? outputTokens = null;
+        var parser = new AnthropicStreamParser();
 
         while (!ct.IsCancellationRequested)
         {
@@ -138,69 +92,15 @@ public sealed class AnthropicLlmClient : ILlmClient
             var data = line["data:".Length..].Trim();
             if (string.IsNullOrWhiteSpace(data)) continue;
 
-            JsonDocument? doc = null;
-            try { doc = JsonDocument.Parse(data); } catch { continue; }
-
-            using (doc)
+            foreach (var chunk in parser.ParseData(data))
             {
-                var root = doc.RootElement;
-                var type = root.TryGetProperty("type", out var tp) ? tp.GetString() : null;
-                if (type == "message_start" &&
-                    root.TryGetProperty("message", out var msgObj) &&
-                    msgObj.TryGetProperty("usage", out var startUsage))
-                {
-                    if (startUsage.TryGetProperty("input_tokens", out var it) && it.TryGetInt32(out var itv))
-                        inputTokens = itv;
-                    if (startUsage.TryGetProperty("output_tokens", out var ot) && ot.TryGetInt32(out var otv))
-                        outputTokens = otv;
-                }
-                else if (type == "message_delta" && root.TryGetProperty("usage", out var deltaUsage))
-                {
-                    if (deltaUsage.TryGetProperty("output_tokens", out var ot) && ot.TryGetInt32(out var otv))
-                        outputTokens = otv;
-                }
-                else if (type == "content_block_start" &&
-                    root.TryGetProperty("content_block", out var cb) &&
-                    cb.TryGetProperty("type", out var cbt) &&
-                    cbt.GetString() == "tool_use")
-                {
-                    currentToolId = cb.GetProperty("id").GetString();
-                    currentToolName = cb.GetProperty("name").GetString();
-                    currentToolArgs.Clear();
-                }
-                else if (type == "content_block_delta" && root.TryGetProperty("delta", out var delta))
-                {
-                    var dtype = delta.TryGetProperty("type", out var dtp) ? dtp.GetString() : null;
-                    if (dtype == "text_delta" && delta.TryGetProperty("text", out var txt))
-                    {
-                        yield return new LlmStreamChunk(ContentDelta: txt.GetString());
-                    }
-                    else if (dtype == "thinking_delta" && delta.TryGetProperty("thinking", out var thk))
-                    {
-                        yield return new LlmStreamChunk(ReasoningDelta: thk.GetString());
-                    }
-                    else if (dtype == "input_json_delta" && delta.TryGetProperty("partial_json", out var pj))
-                    {
-                        currentToolArgs.Append(pj.GetString());
-                    }
-                }
-                else if (type == "content_block_stop" && !string.IsNullOrWhiteSpace(currentToolName))
-                {
-                    var argsJson = currentToolArgs.Length == 0 ? "{}" : currentToolArgs.ToString();
-                    yield return new LlmStreamChunk(CompletedToolCall: new LlmToolCall(
-                        currentToolId ?? Guid.NewGuid().ToString("N")[..12],
-                        currentToolName!,
-                        argsJson));
-                    currentToolId = null;
-                    currentToolName = null;
-                    currentToolArgs.Clear();
-                }
+                yield return chunk;
             }
         }
 
-        if (inputTokens.HasValue || outputTokens.HasValue)
+        foreach (var chunk in parser.Complete())
         {
-            yield return new LlmStreamChunk(PromptTokens: inputTokens, CompletionTokens: outputTokens);
+            yield return chunk;
         }
     }
 

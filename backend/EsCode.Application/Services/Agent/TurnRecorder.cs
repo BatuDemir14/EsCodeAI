@@ -71,7 +71,7 @@ public sealed class TurnRecorder
         await PersistTurnPairAsync(state, assistantMsg);
 
         var telemetryLine =
-            $"setup={state.SetupMs}ms ctx={state.ContextBuildMs}ms llm={state.TotalLlmMs}ms tools={state.TotalToolMs}ms({state.ExecutedTools.Count}) verify={state.VerificationOutcome}({state.TotalVerifyMs}ms,cycles={state.VerificationFixCycles}) loopStuck={state.StoppedByLoopGuard} tok={state.TotalPromptTokens}+{state.TotalCompletionTokens}";
+            $"setup={state.SetupMs}ms ctx={state.ContextBuildMs}ms llm={state.TotalLlmMs}ms tools={state.TotalToolMs}ms({state.ExecutedTools.Count}) verify={state.VerificationOutcome}({state.TotalVerifyMs}ms,cycles={state.VerificationFixCycles}) loopStuck={state.StoppedByLoopGuard} tok={state.TotalPromptTokens}+{state.TotalCompletionTokens} cache={state.TotalCacheReadTokens}r/{state.TotalCacheCreationTokens}w";
 
         var finalJobStatus = (state.BudgetExhausted || state.StoppedByLoopGuard)
             ? AgentTaskStatus.Paused
@@ -159,6 +159,9 @@ public sealed class TurnRecorder
         CreatedDiffs = state.CreatedDiffs,
         PromptTokens = state.TotalPromptTokens,
         CompletionTokens = state.TotalCompletionTokens,
+        CacheReadTokens = state.TotalCacheReadTokens,
+        CacheCreationTokens = state.TotalCacheCreationTokens,
+        EstimatedCostUsd = state.EstimatedCostUsd,
         DurationSeconds = Math.Max(1, (int)Math.Round(state.TurnStopwatch.Elapsed.TotalSeconds)),
         CreatedAtUtc = DateTime.UtcNow
     };

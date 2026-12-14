@@ -56,12 +56,14 @@ public sealed class AgentTestHost : IDisposable
         string modeId = "agent",
         string prompt = "Do the task",
         string? approvedPlanPath = null,
-        string? sessionId = null)
+        string? sessionId = null,
+        string? thinkingLevel = null)
     {
         var initializer = Get<TurnInitializer>();
         var state = await initializer.CreateStateAsync(new ChatTurnRequest(
             sessionId ?? "sess-" + Guid.NewGuid().ToString("N")[..8],
-            prompt, modeId, "local-lmstudio", "mock-model", Workspace, ApprovedPlanPath: approvedPlanPath));
+            prompt, modeId, "local-lmstudio", "mock-model", Workspace, ApprovedPlanPath: approvedPlanPath,
+            ThinkingLevel: thinkingLevel));
         await initializer.PrepareContextAndJobAsync(state);
         await initializer.PrepareConversationAsync(state, string.Empty);
         return state;

@@ -12,4 +12,7 @@ public sealed record LlmStreamChunk(
     int? CompletionTokens = null,
     string? FinishReason = null,
     LlmRetryNotice? Retry = null,
-    LlmStreamNotice? Notice = null);
+    LlmStreamNotice? Notice = null,
+    // Both are parts of PromptTokens (which always counts the whole input, cached or not).
+    int? CacheReadTokens = null,
+    int? CacheCreationTokens = null);

@@ -67,6 +67,8 @@ public sealed class TurnInitializer
             ct);
 
         var (availableInputBudget, maxOutputTokens) = TokenBudgetCalculator.Resolve(provider, modelId, settings);
+        var thinkingLevel = ThinkingLevels.Parse(request.ThinkingLevel);
+        availableInputBudget = TokenBudgetCalculator.ReserveForThinking(availableInputBudget, thinkingLevel);
 
         var session = await _chatRepository.GetSessionAsync(request.SessionId, ct);
         if (session is null)
@@ -115,6 +117,7 @@ public sealed class TurnInitializer
             AvailableInputBudget = availableInputBudget,
             MaxOutputTokens = maxOutputTokens,
             Session = session,
+            ThinkingLevel = thinkingLevel,
             TurnStopwatch = turnStopwatch,
             ApprovedPlanPath = approvedPlanPath,
             ApprovedPlanContent = approvedPlanContent,
@@ -140,8 +143,10 @@ public sealed class TurnInitializer
         };
         state.Session.Messages.Add(state.UserMessage);
 
-        state.SystemPrompt = await _contextAssembler.BuildSystemPromptAsync(state.Mode, state.Workspace, state.UserPromptText, ct);
-        state.SystemPrompt += await _planTurnHandler.BeginApprovedPlanExecutionAsync(state, ct);
+        var promptParts = await _contextAssembler.BuildSystemPromptPartsAsync(state.Mode, state.Workspace, state.UserPromptText, ct);
+        state.ProjectRules = promptParts.ProjectRules;
+        state.SystemPromptStableLength = promptParts.Stable.Length;
+        state.SystemPrompt = promptParts.Full + await _planTurnHandler.BeginApprovedPlanExecutionAsync(state, ct);
 
         state.MainJob = _multiAgentManager.CreateJob(
             $"{state.Mode.Name}: {AgentText.BuildTitle(state.UserPromptText)}",
@@ -164,6 +169,7 @@ public sealed class TurnInitializer
             multitaskSynthesisContext,
             state.AvailableInputBudget,
             state.IsApprovedPlanExecution,
+            state.SystemPromptStableLength,
             state.LinkedCt);
         state.InitialMessageCount = state.LlmMessages.Count;
 

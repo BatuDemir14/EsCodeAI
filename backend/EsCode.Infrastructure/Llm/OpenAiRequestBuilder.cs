@@ -14,7 +14,8 @@ internal static class OpenAiRequestBuilder
         LlmCompletionRequest request,
         bool includeTools,
         bool includeStreamOptions,
-        IOpenAiDialect dialect)
+        IOpenAiDialect dialect,
+        bool includeReasoning = true)
     {
         var payload = new Dictionary<string, object?>
         {
@@ -28,6 +29,13 @@ internal static class OpenAiRequestBuilder
         if (includeStreamOptions && dialect.SupportsStreamOptions)
         {
             payload["stream_options"] = new { include_usage = true };
+        }
+
+        // OpenAI chat completions `reasoning_effort` ("low" | "medium" | "high"); Gemini's OpenAI-compatible
+        // endpoint maps the same values to its thinking levels. Off sends nothing: the model's default applies.
+        if (includeReasoning && ThinkingLevels.EffortName(request.Thinking) is { } effort)
+        {
+            payload["reasoning_effort"] = effort;
         }
 
         if (includeTools && request.Tools is { Count: > 0 })

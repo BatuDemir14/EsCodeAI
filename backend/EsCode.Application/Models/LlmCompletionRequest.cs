@@ -11,4 +11,5 @@ public sealed record LlmCompletionRequest(
     List<LlmChatMessage> Messages,
     List<LlmToolDefinition>? Tools,
     double Temperature = 0.2,
-    int MaxTokens = 4096);
+    int MaxTokens = 4096,
+    ThinkingLevel Thinking = ThinkingLevel.Off);

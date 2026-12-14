@@ -2,6 +2,7 @@ using EsCode.Api.Contracts;
 using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Rules;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Domain.Models;
@@ -14,11 +15,31 @@ namespace EsCode.Api.Controllers;
 public sealed class CustomizationController : ControllerBase
 {
     private readonly IRulesSkillsService _rulesSkillsService;
+    private readonly IProjectRulesLoader _projectRulesLoader;
+    private readonly ISettingsService _settingsService;
 
     public CustomizationController(
-        IRulesSkillsService rulesSkillsService)
+        IRulesSkillsService rulesSkillsService,
+        IProjectRulesLoader projectRulesLoader,
+        ISettingsService settingsService)
     {
         _rulesSkillsService = rulesSkillsService;
+        _projectRulesLoader = projectRulesLoader;
+        _settingsService = settingsService;
+    }
+
+    /// <summary>
+    /// The project rule files (AGENTS.md, CLAUDE.md, .cursorrules, .escode/rules/*.md) that are loaded into the
+    /// system prompt for this workspace. Only names and sizes are returned, never file contents.
+    /// </summary>
+    [HttpGet("customize/project-rules")]
+    public async Task<ActionResult<ProjectRulesDto>> GetProjectRules([FromQuery] string? workspacePath, CancellationToken ct)
+    {
+        var workspace = !string.IsNullOrWhiteSpace(workspacePath)
+            ? workspacePath
+            : (await _settingsService.GetSettingsAsync(ct)).ActiveWorkspacePath;
+        var rules = string.IsNullOrWhiteSpace(workspace) ? ProjectRules.Empty : _projectRulesLoader.Load([workspace]);
+        return Ok(new ProjectRulesDto(rules.Files, rules.Truncated, ProjectRulesLoader.MaxTotalTokens));
     }
 
     [HttpGet("customize/rules")]

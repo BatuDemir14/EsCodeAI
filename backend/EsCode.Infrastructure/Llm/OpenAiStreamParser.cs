@@ -13,6 +13,7 @@ internal sealed class OpenAiStreamParser
     private readonly SortedDictionary<int, ToolCallAccumulator> _toolCalls = new();
     private int? _promptTokens;
     private int? _completionTokens;
+    private int? _cachedPromptTokens;
 
     private sealed class ToolCallAccumulator
     {
@@ -47,6 +48,15 @@ internal sealed class OpenAiStreamParser
                     _promptTokens = ptv;
                 if (usageElem.TryGetProperty("completion_tokens", out var cpt) && cpt.TryGetInt32(out var cptv))
                     _completionTokens = cptv;
+                // prompt_tokens_details.cached_tokens: the part of prompt_tokens served from the provider's cache.
+                if (usageElem.TryGetProperty("prompt_tokens_details", out var details) &&
+                    details.ValueKind == JsonValueKind.Object &&
+                    details.TryGetProperty("cached_tokens", out var cached) &&
+                    cached.ValueKind == JsonValueKind.Number &&
+                    cached.TryGetInt32(out var cachedValue))
+                {
+                    _cachedPromptTokens = cachedValue;
+                }
             }
 
             if (!root.TryGetProperty("choices", out var choices) ||
@@ -100,7 +110,10 @@ internal sealed class OpenAiStreamParser
 
         if (_promptTokens.HasValue || _completionTokens.HasValue)
         {
-            chunks.Add(new LlmStreamChunk(PromptTokens: _promptTokens, CompletionTokens: _completionTokens));
+            chunks.Add(new LlmStreamChunk(
+                PromptTokens: _promptTokens,
+                CompletionTokens: _completionTokens,
+                CacheReadTokens: _cachedPromptTokens));
         }
         return chunks;
     }

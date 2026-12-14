@@ -43,14 +43,17 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         var endpoint = dialect.ResolveApiRoot(request.Provider.BaseUrl) + "/chat/completions";
         var attempt = new RequestShape(request, IncludeTools: true, IncludeStreamOptions: true);
         var fallbackUsed = false;
+        var includeReasoning = request.Thinking != ThinkingLevel.Off;
+        var reasoningDropped = false;
         HttpResponseMessage? response = null;
 
         while (response is null)
         {
             LlmApiException? error = null;
             var shape = attempt;
+            var withReasoning = includeReasoning;
             await foreach (var step in _sender.SendAsync(
-                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect), ct))
+                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect, withReasoning), ct))
             {
                 if (step.Retry is not null)
                 {
@@ -70,6 +73,19 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
 
             // A 400 is never swallowed silently: the body says which part of the request was rejected.
             LogBadRequest(endpoint, dialect, request, shape, error);
+
+            bool namesOtherFallback =
+                OpenAiFallbackRules.IsStreamOptionsRejection(error.ProviderMessage) ||
+                (request.Tools is { Count: > 0 } && OpenAiFallbackRules.IsToolsUnsupported(error.ProviderMessage));
+            if (includeReasoning && error.Kind == LlmErrorKind.BadRequest && (fallbackUsed || !namesOtherFallback))
+            {
+                // Fallback 0: the model may not take `reasoning_effort`; retry once without it. If that request
+                // fails as well, its own error surfaces, so an unrelated bad request is never hidden.
+                LogFallback("request with reasoning_effort rejected; retrying without it", endpoint, request.ModelId);
+                includeReasoning = false;
+                reasoningDropped = true;
+                continue;
+            }
 
             if (fallbackUsed)
             {
@@ -98,6 +114,11 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             {
                 throw error;
             }
+        }
+
+        if (reasoningDropped)
+        {
+            yield return new LlmStreamChunk(Notice: LlmStreamNotice.ThinkingUnsupported);
         }
 
         using (response)

@@ -28,6 +28,7 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
         string multitaskSynthesisContext,
         int availableInputBudget,
         bool isApprovedPlanExecution,
+        int systemPromptStableLength = 0,
         CancellationToken ct = default)
     {
         int usedTokens = _contextEngine.EstimateTokens(systemPrompt)
@@ -47,7 +48,7 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
 
         var list = new List<LlmChatMessage>
         {
-            new("system", systemPrompt)
+            new("system", systemPrompt, CacheablePrefixLength: Math.Clamp(systemPromptStableLength, 0, systemPrompt.Length))
         };
 
         if (omittedCount > 0)
@@ -60,6 +61,12 @@ public sealed class ConversationHistoryBuilder : IConversationHistoryBuilder
                 $"[Earlier conversation summary: {omittedCount} older message(s) compacted to fit token budget.{touchedNote}]"));
         }
 
+        // Prior messages are sent identically on the next turn, so the last one closes a cacheable prefix.
+        // The final user message below carries per-turn workspace context and is never part of it.
+        if (selectedHistory.Count > 0)
+        {
+            selectedHistory[^1] = selectedHistory[^1] with { CacheBreakpoint = true };
+        }
         list.AddRange(selectedHistory);
 
         var finalUserPrompt = new StringBuilder();

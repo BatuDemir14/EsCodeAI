@@ -1,6 +1,7 @@
 using System.Text.Json;
 using EsCode.Api.Infrastructure;
 using EsCode.Infrastructure;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,12 +14,15 @@ builder.Services.AddControllers()
         opts.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
     });
 
-builder.Services.AddCors(options =>
+// Packaged desktop builds allow only their file:// page; a source checkout also allows the Vite dev server.
+builder.Services.AddSingleton(LocalOriginPolicy.FromEnvironment());
+builder.Services.AddCors();
+builder.Services.AddOptions<CorsOptions>().Configure<LocalOriginPolicy>((options, origins) =>
 {
     options.AddDefaultPolicy(policy =>
     {
         policy
-            .WithOrigins(LocalOrigins.AllowedOrigins)
+            .WithOrigins([.. origins.AllowedOrigins])
             .WithHeaders("Authorization", "Content-Type")
             .AllowAnyMethod();
     });
@@ -29,6 +33,7 @@ builder.Services.AddSingleton<WorkspaceRootResolver>();
 builder.Services.AddEsCodeCore();
 builder.Services.AddHostedService<CodeIndexWorker>();
 builder.Services.AddHostedService<McpStartupWorker>();
+builder.Services.AddHostedService<ParentProcessWatcher>();
 
 var app = builder.Build();
 

@@ -183,28 +183,59 @@ public sealed class LlmTurnStreamer
 
     private static string ThinkingKey(AgentTurnState state) => state.Provider.Id + "\n" + state.ModelId;
 
-    /// <summary>A tool-less follow-up call (delivery summary, wrap-up) whose text goes straight to the answer.</summary>
+    /// <summary>
+    /// A tool-less follow-up call (delivery summary, wrap-up) whose text goes straight to the answer. It is
+    /// best effort and never throws: a provider error ends it with the text received so far, and a cancelled
+    /// turn sets <see cref="AgentTurnState.WasCancelled"/>.
+    /// </summary>
     public async IAsyncEnumerable<AgentStreamEvent> StreamFollowUpAsync(AgentTurnState state, int maxTokens)
     {
         var request = new LlmCompletionRequest(
             state.Provider, state.ApiKey, state.ModelId, state.LlmMessages, Tools: null, 0.2, maxTokens);
 
         var toolCallFilter = new ToolCallStreamFilter();
-        await foreach (var chunk in state.LlmClient.StreamChatAsync(request, state.LinkedCt))
+        var enumerator = state.LlmClient.StreamChatAsync(request, state.LinkedCt).GetAsyncEnumerator(state.LinkedCt);
+        try
         {
-            if (chunk.Retry is not null)
+            while (true)
             {
-                yield return RetryingEvent(chunk.Retry);
-            }
-
-            if (!string.IsNullOrEmpty(chunk.ContentDelta))
-            {
-                var visible = toolCallFilter.Append(chunk.ContentDelta);
-                if (visible.Length > 0)
+                bool moved;
+                try
                 {
-                    yield return state.AppendDelta(visible);
+                    moved = await enumerator.MoveNextAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                    state.WasCancelled = true;
+                    break;
+                }
+                catch (Exception)
+                {
+                    // The turn's work is done; a failed closing call must not turn it into an error.
+                    break;
+                }
+
+                if (!moved) break;
+                var chunk = enumerator.Current;
+
+                if (chunk.Retry is not null)
+                {
+                    yield return RetryingEvent(chunk.Retry);
+                }
+
+                if (!string.IsNullOrEmpty(chunk.ContentDelta))
+                {
+                    var visible = toolCallFilter.Append(chunk.ContentDelta);
+                    if (visible.Length > 0)
+                    {
+                        yield return state.AppendDelta(visible);
+                    }
                 }
             }
+        }
+        finally
+        {
+            await enumerator.DisposeAsync();
         }
 
         var heldText = toolCallFilter.Flush();
@@ -231,23 +262,44 @@ public sealed class LlmTurnStreamer
         "retrying",
         Retry: new AgentRetryInfo(notice.Attempt, notice.MaxAttempts, notice.DelaySeconds, notice.Kind.ToString()));
 
-    /// <summary>When the iteration budget ran out, asks the model for a short status and appends the budget note.</summary>
+    /// <summary>
+    /// Closes a turn that was stopped early. A mode that can write files gets a short status from the model and
+    /// the budget note. A read-only turn (see <see cref="TurnClosingText"/>) gets its answer instead: the model
+    /// is asked once, without tools, to write the plan or answer from what it gathered.
+    /// </summary>
     public async IAsyncEnumerable<AgentStreamEvent> StreamBudgetWrapUpAsync(AgentTurnState state)
     {
-        if (!state.BudgetExhausted || state.StoppedByLoopGuard)
+        bool stoppedEarly = state.BudgetExhausted || state.StoppedByLoopGuard;
+        if (stoppedEarly && state.IsReadOnlyMode)
         {
-            yield break;
+            // The loop guard already wrote its own notice; a spent budget is announced before the answer so
+            // that the answer (which Plan mode saves as the plan file) stays free of notices.
+            if (!state.StoppedByLoopGuard)
+            {
+                yield return state.AppendDelta(
+                    (state.FullAssistantText.Length > 0 ? "\n\n" : string.Empty) + TurnClosingText.ReadOnlyBudgetNotice(state));
+            }
+            yield return state.AppendDelta("\n\n");
+
+            state.LlmMessages.Add(new LlmChatMessage("user", TurnClosingText.ReadOnlyClosingPrompt(state)));
+            state.ClosingAnswerStart = state.FullAssistantText.Length;
+            await foreach (var evt in StreamFollowUpAsync(state, state.MaxOutputTokens))
+            {
+                yield return evt;
+            }
         }
-
-        state.LlmMessages.Add(new LlmChatMessage(
-            "user",
-            "MAXIMUM SAFETY ROUND CEILING REACHED: Stop calling tools. Summarize concisely in 2-3 sentences what was completed and what remains."));
-
-        await foreach (var evt in StreamFollowUpAsync(state, 768))
+        else if (state.BudgetExhausted && !state.StoppedByLoopGuard)
         {
-            yield return evt;
-        }
+            state.LlmMessages.Add(new LlmChatMessage(
+                "user",
+                "MAXIMUM SAFETY ROUND CEILING REACHED: Stop calling tools. Summarize concisely in 2-3 sentences what was completed and what remains."));
 
-        yield return state.AppendDelta("\n\n> ⚠️ **Maksimum güvenlik tur sınırına ulaşıldı:** Kalan adımlar için devam butonunu kullanabilirsiniz.");
+            await foreach (var evt in StreamFollowUpAsync(state, 768))
+            {
+                yield return evt;
+            }
+
+            yield return state.AppendDelta(TurnClosingText.BudgetNotice(state));
+        }
     }
 }

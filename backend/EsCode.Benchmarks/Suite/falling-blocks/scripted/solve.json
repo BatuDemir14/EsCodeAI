@@ -1,0 +1,9 @@
+{
+  "name": "solve",
+  "expect": ["success"],
+  "steps": [
+    { "toolCalls": [ { "tool": "write_file", "args": { "path": "blocks.js", "content": { "$file": "files/blocks.js" } } } ] },
+    { "toolCalls": [ { "tool": "run_terminal", "args": { "command": "node --check blocks.js" } } ] },
+    { "text": "blocks.js implements spawning, movement, rotation, settling, row clearing and scoring." }
+  ]
+}

@@ -108,22 +108,33 @@ APPROVED PLAN TO IMPLEMENT ({state.ApprovedPlanPath}):
 """;
     }
 
-    /// <summary>Plan mode: saves the answer as a cleaned plan Markdown file (no hallucinated "Plan saved under..." lines).</summary>
+    /// <summary>
+    /// Plan mode: saves the answer as a cleaned plan Markdown file (no hallucinated "Plan saved under..." lines).
+    /// A turn that was stopped early saves only the closing answer the model wrote without tools; a plan file
+    /// that cannot be written is reported in the answer instead of failing the turn.
+    /// </summary>
     public async IAsyncEnumerable<AgentStreamEvent> SaveGeneratedPlanAsync(AgentTurnState state)
     {
+        bool stoppedEarly = state.BudgetExhausted || state.StoppedByLoopGuard;
+        bool hasClosingAnswer = stoppedEarly && state.ClosingAnswerStart >= 0;
         if (state.Mode.ModeType != AgentModeType.Plan ||
-            state.BudgetExhausted ||
-            state.StoppedByLoopGuard ||
+            (stoppedEarly && !hasClosingAnswer) ||
+            state.StopReason == TurnStopReasons.EmptyResponse ||
             state.WasCancelled ||
-            state.FullAssistantText.Length <= 100 ||
             string.IsNullOrWhiteSpace(state.Workspace))
         {
             yield break;
         }
 
+        var answer = state.FullAssistantText.ToString();
+        var planSource = hasClosingAnswer ? answer[Math.Min(state.ClosingAnswerStart, answer.Length)..] : answer;
+        if (planSource.Length <= 100)
+        {
+            yield break;
+        }
+
         var generatedPlanPath = $"plans/plan-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..8]}.md";
-        state.GeneratedPlanPath = generatedPlanPath;
-        var cleanedPlanBody = PlanExecutionService.CleanHallucinatedPlanLines(state.FullAssistantText.ToString());
+        var cleanedPlanBody = PlanExecutionService.CleanHallucinatedPlanLines(planSource);
 
         var planMarkdown = $"# Implementation Plan: {AgentText.BuildTitle(state.UserPromptText)}\n\n" +
                            $"Status: Draft - awaiting approval\n\n" +
@@ -133,7 +144,25 @@ APPROVED PLAN TO IMPLEMENT ({state.ApprovedPlanPath}):
                            cleanedPlanBody +
                            "\n\n## Execution tracking\n\n- [ ] Complete the approved tasks\n- [ ] Run the listed verification steps\n- [ ] Review the final changes\n";
 
-        await _workspaceService.WriteFileDirectAsync(state.Workspace, generatedPlanPath, planMarkdown, state.LinkedCt);
+        string? saveError = null;
+        try
+        {
+            await _workspaceService.WriteFileDirectAsync(state.Workspace, generatedPlanPath, planMarkdown, state.LinkedCt);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            saveError = ex.Message;
+        }
+
+        if (saveError is not null)
+        {
+            // The plan is still in the answer, and "Build Plan" can run it from there.
+            yield return state.AppendDelta(
+                $"\n\n> ⚠️ **Plan dosyası kaydedilemedi:** `plans/` klasörüne yazılamadı ({AgentText.TruncateShort(saveError, 160)}). Plan metni yukarıdadır.");
+            yield break;
+        }
+
+        state.GeneratedPlanPath = generatedPlanPath;
         var savePlanRecord = new ToolExecutionRecord
         {
             CallId = "save-plan-" + Guid.NewGuid().ToString("N")[..12],
@@ -149,8 +178,12 @@ APPROVED PLAN TO IMPLEMENT ({state.ApprovedPlanPath}):
         yield return new AgentStreamEvent("tool_result", Tool: savePlanRecord);
 
         // Replace the answer with the cleaned version + single authoritative plan file link!
-        state.FullAssistantText.Clear();
-        state.FullAssistantText.Append(cleanedPlanBody);
+        // (A turn that was stopped early keeps its notices in front of the plan.)
+        if (!hasClosingAnswer)
+        {
+            state.FullAssistantText.Clear();
+            state.FullAssistantText.Append(cleanedPlanBody);
+        }
         yield return state.AppendDelta($"\n\nPlan dosyası: `{generatedPlanPath}`");
 
         await _auditRepository.LogAsync(new AuditLogEntry
@@ -183,7 +216,19 @@ APPROVED PLAN TO IMPLEMENT ({state.ApprovedPlanPath}):
         }
 
         var completedPlan = PlanExecutionService.SetPlanComplete(state.ApprovedPlanContent);
-        await _workspaceService.WriteFileDirectAsync(state.Workspace, state.ApprovedPlanPath, completedPlan, state.LinkedCt);
+        try
+        {
+            await _workspaceService.WriteFileDirectAsync(state.Workspace, state.ApprovedPlanPath, completedPlan, state.LinkedCt);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The code is written; a plan file that cannot be updated must not fail the finished turn.
+            completedPlan = null;
+        }
+        if (completedPlan is null)
+        {
+            yield break;
+        }
         var completionRecord = new ToolExecutionRecord
         {
             CallId = "complete-plan-" + Guid.NewGuid().ToString("N")[..12],

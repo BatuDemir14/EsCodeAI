@@ -1,6 +1,7 @@
 import React from 'react';
-import { Cpu, Files, GitBranch, Layers, Search, Settings, Sliders, type LucideIcon } from 'lucide-react';
+import { Cpu, Files, GitBranch, Layers, Search, Settings, Sliders, Waypoints, type LucideIcon } from 'lucide-react';
 import { useAgentsStore } from '../../features/agents/store';
+import { useCodeGraphStore } from '../../features/codeGraph/store';
 import { useGitStore } from '../../features/git/store';
 import { useLayoutStore, type SidebarTab } from '../layoutStore';
 
@@ -40,6 +41,15 @@ export const ActivityBar: React.FC = () => {
             </button>
           );
         })}
+        <button
+          className="activity-icon"
+          title="Kod Grafiği"
+          aria-label="Kod Grafiği"
+          aria-haspopup="dialog"
+          onClick={() => useCodeGraphStore.getState().openView()}
+        >
+          <Waypoints size={18} />
+        </button>
       </div>
 
       <div className="activity-group">

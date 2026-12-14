@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { indexApi } from '../../../services/indexApi';
 import { makeIndexStatus, makeWorkspace } from '../../../test/factories';
 import { resetStores } from '../../../test/resetStores';
+import { useCodeGraphStore } from '../../codeGraph/store';
 import { useWorkspaceStore } from '../../explorer/store';
 import { CodeIndexPanel } from './CodeIndexPanel';
 
@@ -99,5 +100,15 @@ describe('CodeIndexPanel', () => {
     const { container } = render(<CodeIndexPanel />);
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('opens the code graph view from the index strip', async () => {
+    useWorkspaceStore.setState({ workspacePath: '/ws/api' });
+    vi.spyOn(indexApi, 'status').mockResolvedValue(makeIndexStatus({ exists: true, state: 'ready' }));
+
+    render(<CodeIndexPanel />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Kod Grafiğini aç' }));
+
+    expect(useCodeGraphStore.getState().isOpen).toBe(true);
   });
 });

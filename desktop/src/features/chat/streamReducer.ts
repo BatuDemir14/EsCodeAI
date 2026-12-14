@@ -58,6 +58,8 @@ export interface ChatStreamState {
   /** Reported by the latest `usage` event or manual compaction; null until then (stored messages are used instead). */
   contextUsage: ContextUsage | null;
   streamDone: boolean;
+  /** Why the backend stopped the last turn early (from `done`); null when it ended on its own. */
+  stopReason: string | null;
 }
 
 export const initialStreamState: ChatStreamState = {
@@ -73,7 +75,8 @@ export const initialStreamState: ChatStreamState = {
   retryStatus: null,
   isCompacting: false,
   contextUsage: null,
-  streamDone: false
+  streamDone: false,
+  stopReason: null
 };
 
 /** Resets the per-turn fields before a new turn starts; the token total carries over. */
@@ -90,7 +93,8 @@ export function beginStream<S extends ChatStreamState>(state: S, sessionId: stri
     streamError: null,
     retryStatus: null,
     isCompacting: false,
-    streamDone: false
+    streamDone: false,
+    stopReason: null
   };
 }
 
@@ -169,7 +173,7 @@ function reduceTurnEvent<S extends ChatStreamState>(state: S, evt: AgentStreamEv
       if (evt.error) return { ...state, streamError: evt.error };
       return evt.text ? { ...state, streamError: toErrorInfo(evt.text) } : state;
     case 'done':
-      return { ...state, streamDone: true };
+      return { ...state, streamDone: true, stopReason: evt.stopReason ?? null };
     case 'subagent':
     default:
       // Sub-agent jobs live in the agents store (see upsertAgentJob); nothing to change here.

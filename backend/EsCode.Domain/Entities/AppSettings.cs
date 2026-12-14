@@ -22,7 +22,30 @@ public sealed class AppSettings
     public bool RequireApprovalForMutatingCommands { get; set; } = true;
     public List<string> CommandAllowlist { get; set; } = new();
     public bool ApplyChangesImmediatelyWithCheckpoint { get; set; } = true;
+    /// <summary>
+    /// Initial model round budget of a turn (effective range 18-40). Modes that can write files extend it by 25
+    /// rounds at a time while the turn makes progress, up to <see cref="MaxModelRoundsPerTurn"/>; read-only
+    /// modes (Plan, Ask, read-only custom modes) never extend it.
+    /// </summary>
     public int MaxToolIterations { get; set; } = 10;
+
+    /// <summary>Hard cap on model round-trips in one turn, whatever progress is made (1-500, default 120).</summary>
+    public int MaxModelRoundsPerTurn { get; set; } = 120;
+
+    /// <summary>Hard cap on tool calls the model may run in one turn (1-5000, default 300).</summary>
+    public int MaxToolCallsPerTurn { get; set; } = 300;
+
+    /// <summary>
+    /// A turn stops when the same tool call (name + normalised arguments) is seen this many times with no file
+    /// change in between; this also catches A/B/A/B alternation (2-20, default 3).
+    /// </summary>
+    public int MaxRepeatedToolCalls { get; set; } = 3;
+
+    /// <summary>A turn stops after this many tool rounds in a row that produced nothing new (2-50, default 5).</summary>
+    public int MaxNoProgressRounds { get; set; } = 5;
+
+    /// <summary>A turn stops after this many tool calls were denied by the mode or the user (1-100, default 8).</summary>
+    public int MaxDeniedToolCalls { get; set; } = 8;
     public int MaxParallelSubAgents { get; set; } = 3;
     public int AgentTimeoutSeconds { get; set; } = 180;
     public double DefaultTemperature { get; set; } = 0.2;

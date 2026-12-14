@@ -25,7 +25,7 @@ public sealed class SelfCorrectionPolicy
     /// </summary>
     public (TurnLoopAction Action, string? Notice) Apply(AgentTurnState state, string turnText, int iteration)
     {
-        bool belowCeiling = iteration + 1 < AgentTurnState.HardMaxToolIterationsCeiling;
+        bool belowCeiling = iteration + 1 < state.HardMaxIterations;
 
         // Self-correction 1: Model dumped raw code fence in Agent/Debug mode instead of calling write_file
         if (!state.RetriedMissingWriteTool &&
@@ -54,6 +54,7 @@ public sealed class SelfCorrectionPolicy
             }
 
             state.BudgetExhausted = true;
+            state.StopReason = TurnStopReasons.PlanNotExecuted;
             return (TurnLoopAction.Stop,
                 "\n\n> ⚠️ **Plan duraklatıldı:** Model onaylanan plan için kaynak kod dosyası yazma aracı (`write_file` / `batch_write_files`) çağırmadı.");
         }

@@ -10,6 +10,7 @@ import { MessageItem } from './MessageItem';
 import { RestoreCheckpointDialog } from './RestoreCheckpointDialog';
 import { RestoreUndoBar } from './RestoreUndoBar';
 import { StreamErrorCard } from './StreamErrorCard';
+import { TurnStopNotice } from './TurnStopNotice';
 
 const NO_MESSAGES: ChatMessage[] = [];
 
@@ -27,13 +28,15 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
   const approvalCount = useChatStore((s) => s.pendingTerminalApprovals.length);
   const queuedPrompts = useChatStore((s) => s.queuedPrompts);
   const streamError = useChatStore((s) => s.streamError);
+  const stopReason = useChatStore((s) => s.stopReason);
+  const selectedModeId = useChatStore((s) => s.selectedModeId);
   const sessionId = useChatStore((s) => s.activeSession?.id ?? '');
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' });
-  }, [messages.length, isStreaming, streamingToolCount, streamingDiffCount, approvalCount, streamError]);
+  }, [messages.length, isStreaming, streamingToolCount, streamingDiffCount, approvalCount, streamError, stopReason]);
 
   // Which user messages have a checkpoint: asked again whenever the session changes or a turn has ended.
   useEffect(() => {
@@ -79,6 +82,13 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
           <StreamErrorCard error={streamError} onRetry={() => useChatStore.getState().retryLastTurn()} />
         )}
 
+        {!isStreaming && !streamError && stopReason && messages.length > 0 && (
+          <TurnStopNotice
+            stopReason={stopReason}
+            modeId={selectedModeId}
+            onContinue={() => useChatStore.getState().sendMessage('Devam et', [])}
+          />
+        )}
         <RestoreUndoBar sessionId={sessionId} />
 
         {queuedPrompts.length > 0 && (

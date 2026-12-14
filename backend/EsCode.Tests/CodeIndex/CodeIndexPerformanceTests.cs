@@ -12,6 +12,7 @@ namespace EsCode.Tests.CodeIndex;
 /// index goes to the host's temp data directory) and a generated 500-file project is timed. Numbers are
 /// written to the test output.
 /// </summary>
+[Collection(TimingSensitiveCollection.Name)]
 public sealed class CodeIndexPerformanceTests : IDisposable
 {
     private readonly AgentTestHost _host = new();

@@ -1,0 +1,8 @@
+{
+  "name": "solve",
+  "expect": ["success"],
+  "steps": [
+    { "toolCalls": [ { "tool": "write_file", "args": { "path": "tictactoe.py", "content": { "$file": "files/tictactoe.py" } } } ] },
+    { "text": "tictactoe.py implements the board helpers and validated moves." }
+  ]
+}

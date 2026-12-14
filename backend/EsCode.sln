@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EsCode.Api", "EsCode.Api\Es
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EsCode.Tests", "EsCode.Tests\EsCode.Tests.csproj", "{8F021EA9-8C6C-4A38-8E29-E2EF9EB47A41}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EsCode.Benchmarks", "EsCode.Benchmarks\EsCode.Benchmarks.csproj", "{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -83,6 +85,18 @@ Global
 		{8F021EA9-8C6C-4A38-8E29-E2EF9EB47A41}.Release|x64.Build.0 = Release|Any CPU
 		{8F021EA9-8C6C-4A38-8E29-E2EF9EB47A41}.Release|x86.ActiveCfg = Release|Any CPU
 		{8F021EA9-8C6C-4A38-8E29-E2EF9EB47A41}.Release|x86.Build.0 = Release|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Debug|x64.Build.0 = Debug|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Debug|x86.Build.0 = Debug|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Release|x64.ActiveCfg = Release|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Release|x64.Build.0 = Release|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Release|x86.ActiveCfg = Release|Any CPU
+		{0E8D4E0D-46DF-47B0-A0B0-B8DD161A581F}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -2,8 +2,11 @@ using System.Collections.Concurrent;
 using System.Threading.Channels;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.CodeIndex;
 using EsCode.Application.Services.Rules;
+using EsCode.Domain.Entities;
 using EsCode.Infrastructure.CodeIndex.Extraction;
+using EsCode.Infrastructure.CodeIndex.Graph;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -262,6 +265,56 @@ public sealed class CodeIndexService : ICodeIndexService
 
     public IReadOnlyList<CodeMapFile> GetMap(string rootPath, int maxFiles) =>
         Query(rootPath, reader => reader.GetMap(Math.Clamp(maxFiles, 1, 100), maxSymbolsPerFile: 8));
+
+    public CodeGraphResult QueryGraph(IReadOnlyList<WorkspaceRoot> roots, CodeGraphQuery query)
+    {
+        var label = (string.IsNullOrWhiteSpace(query.NodeId) ? query.Text : query.NodeId)?.Trim() ?? string.Empty;
+        var opened = new List<GraphRoot>();
+        var unindexed = new List<string>();
+        try
+        {
+            foreach (var root in roots)
+            {
+                var state = StateFor(root.Path);
+                if (state is not null && opened.Exists(o => o.RealPath == state.Database.RealRoot)) continue;
+                if (state is null || !state.Database.Exists || TryOpen(state) is not { } connection)
+                {
+                    unindexed.Add(root.Name);
+                    continue;
+                }
+
+                opened.Add(new GraphRoot(opened.Count, root.Name, state.Database.RealRoot, connection));
+            }
+
+            if (opened.Count == 0)
+            {
+                return CodeGraphResult.Empty(label, false, unindexed, query.EffectiveDepth, query.EffectiveMaxNodes);
+            }
+
+            return new WorkspaceGraphBuilder(opened, query, CodeLayerClassifier.Default).Build(label, unindexed);
+        }
+        catch (SqliteException)
+        {
+            // An index was deleted or replaced while it was read.
+            return CodeGraphResult.Empty(label, false, roots.Select(r => r.Name).ToList(), query.EffectiveDepth, query.EffectiveMaxNodes);
+        }
+        finally
+        {
+            foreach (var root in opened) root.Dispose();
+        }
+    }
+
+    private static SqliteConnection? TryOpen(CodeIndexRootState state)
+    {
+        try
+        {
+            return state.Database.Open();
+        }
+        catch (SqliteException)
+        {
+            return null;
+        }
+    }
 
     private static int Cap(int limit) => Math.Clamp(limit, 1, MaxResults);
 

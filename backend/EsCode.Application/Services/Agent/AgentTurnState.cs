@@ -15,7 +15,8 @@ namespace EsCode.Application.Services.Agent;
 /// </summary>
 public sealed class AgentTurnState
 {
-    public const int HardMaxToolIterationsCeiling = 120;
+    /// <summary>Default of <see cref="AppSettings.MaxModelRoundsPerTurn"/>; the turn uses <see cref="HardMaxIterations"/>.</summary>
+    public const int HardMaxToolIterationsCeiling = TurnLimits.DefaultMaxModelRounds;
     public const int MaxVerificationFixCycles = 4;
 
     // ---- Resolved inputs (set once during initialisation) ----
@@ -58,7 +59,18 @@ public sealed class AgentTurnState
     public AgentJob MainJob { get; set; } = null!;
     public CancellationToken LinkedCt { get; set; }
     public ILlmClient LlmClient { get; set; } = null!;
-    public ToolLoopGuard LoopGuard { get; } = new();
+    private TurnLimits? _limits;
+    private ToolLoopGuard? _loopGuard;
+
+    /// <summary>Loop limits of this turn, read from the settings the turn started with.</summary>
+    public TurnLimits Limits => _limits ??= TurnLimits.FromSettings(Settings);
+    public ToolLoopGuard LoopGuard => _loopGuard ??= new ToolLoopGuard(Limits);
+
+    /// <summary>The most model rounds this turn may ever take, however productive it is.</summary>
+    public int HardMaxIterations => Limits.MaxModelRounds;
+
+    /// <summary>True when the mode cannot write files (Plan, Ask, read-only custom modes): the answer is the deliverable.</summary>
+    public bool IsReadOnlyMode => !Mode.Permissions.HasFlag(Domain.Enums.ToolPermissionFlags.WriteFiles);
 
     // ---- Accumulated output ----
     public StringBuilder FullAssistantText { get; } = new();
@@ -91,6 +103,15 @@ public sealed class AgentTurnState
     /// <summary>Set by verification when it failed and asked the model for a repair round.</summary>
     public bool VerificationRepairRequested { get; set; }
     public bool WasCancelled { get; set; }
+    /// <summary>One of <see cref="TurnStopReasons"/> once the turn was stopped early; null otherwise.</summary>
+    public string? StopReason { get; set; }
+    /// <summary>Tool calls requested by the model and run in this turn (internal records such as save_plan excluded).</summary>
+    public int ModelToolCallCount { get; set; }
+    /// <summary>
+    /// Start of the answer the model wrote in the tool-less closing call of a stopped read-only turn; -1 when
+    /// there was no such call. Text before it is exploration narration and stop notices.
+    /// </summary>
+    public int ClosingAnswerStart { get; set; } = -1;
     public int PlanNoCodeWriteAttempts { get; set; }
     public int PrematurePauseContinuations { get; set; }
     public int DiffsCountAtLastContinuation { get; set; }
@@ -122,7 +143,7 @@ public sealed class AgentTurnState
     {
         if (iteration + 1 >= MaxIterations)
         {
-            MaxIterations = Math.Min(HardMaxToolIterationsCeiling, MaxIterations + extraIterations);
+            MaxIterations = Math.Min(HardMaxIterations, MaxIterations + extraIterations);
         }
     }
 

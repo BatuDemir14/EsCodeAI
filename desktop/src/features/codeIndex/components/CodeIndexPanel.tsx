@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { DatabaseZap, RefreshCw, Trash2 } from 'lucide-react';
+import { DatabaseZap, RefreshCw, Trash2, Waypoints } from 'lucide-react';
+import { useCodeGraphStore } from '../../codeGraph/store';
 import { useWorkspaceRoots } from '../../explorer/store';
 import { describeIndex } from '../statusText';
 import { stopCodeIndexPolling, useCodeIndexStore } from '../store';
@@ -27,6 +28,16 @@ export const CodeIndexPanel: React.FC = () => {
     <div className="code-index-panel" role="group" aria-label="Kod indeksi">
       <div className="code-index-title">
         <DatabaseZap size={12} aria-hidden="true" /> Kod indeksi
+        <button
+          type="button"
+          className="icon-btn code-index-graph"
+          title="Kod Grafiği: bir kavrama bağlı dosyaları katman katman gör"
+          aria-label="Kod Grafiğini aç"
+          aria-haspopup="dialog"
+          onClick={() => useCodeGraphStore.getState().openView()}
+        >
+          <Waypoints size={13} />
+        </button>
       </div>
       {roots.map((root) => {
         const status = byRoot[root.path];

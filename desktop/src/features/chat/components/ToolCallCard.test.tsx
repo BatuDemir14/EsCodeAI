@@ -57,4 +57,17 @@ describe('ToolCallCard', () => {
 
     expect(onToggle).toHaveBeenCalledTimes(2);
   });
+
+  it('describes a code_graph call by its query', () => {
+    render(
+      <ToolCallCard
+        tool={makeTool({ toolName: 'code_graph', argumentsJson: '{"query":"payment","depth":3}' })}
+        expanded={false}
+        onToggle={() => undefined}
+      />
+    );
+
+    expect(screen.getByText('Graphing')).toBeInTheDocument();
+    expect(screen.getByText('payment')).toBeInTheDocument();
+  });
 });

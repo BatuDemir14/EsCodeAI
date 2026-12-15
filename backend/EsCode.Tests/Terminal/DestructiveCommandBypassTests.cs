@@ -341,4 +341,66 @@ public sealed class DestructiveCommandBypassTests
     [InlineData("dir C:")]
     public void WindowsReadCommands_OutsideTheAllowlist_AreNotSafe(string command) =>
         Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, ShellDialect.PowerShell).Level);
+
+    [Theory]
+    [InlineData("cat .en*")]
+    [InlineData("cat .e?v")]
+    [InlineData("head .[e]nv")]
+    [InlineData("cat .env{,.local}")]
+    [InlineData("grep x *")]
+    [InlineData("grep x .en*")]
+    [InlineData("wc -l .env*")]
+    [InlineData("ls .en*")]
+    [InlineData("cat .env./x")]
+    [InlineData("cat src/.env./x")]
+    [InlineData("cat .env /x")]
+    [InlineData("type .en*")]
+    [InlineData("type .e?v")]
+    [InlineData("findstr x *")]
+    [InlineData("findstr x .en*")]
+    [InlineData("Get-Content .env*")]
+    [InlineData("gc -Path .e?v")]
+    [InlineData("Select-String x -Path *")]
+    [InlineData("sls x .en*")]
+    [InlineData("dir .en*")]
+    [InlineData("gci .en*")]
+    public void WildcardAndNormalisedSecretOperands_AreNeverSafe(string command)
+    {
+        foreach (var dialect in Enum.GetValues<ShellDialect>())
+        {
+            Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, dialect).Level);
+        }
+    }
+
+    [Theory]
+    [InlineData("type notes.md,.env")]
+    [InlineData("Get-Content notes.md,.env")]
+    [InlineData("type a;.env")]
+    [InlineData("type notes.md;type .env")]
+    [InlineData("cat notes.md=.env")]
+    [InlineData("type notes.md+.env")]
+    [InlineData("gc notes.md+.env")]
+    [InlineData("cat notes.md,.env")]
+    [InlineData("grep x notes.md,.env")]
+    [InlineData("findstr x notes.md,.env")]
+    [InlineData("Select-String x -Path notes.md,.env")]
+    [InlineData("dir src,.git")]
+    public void SeparatorsInOperands_AreNeverSafe(string command)
+    {
+        foreach (var dialect in Enum.GetValues<ShellDialect>())
+        {
+            Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, dialect).Level);
+        }
+    }
+
+    [Fact]
+    public void ATurkishFileName_StaysSafe()
+    {
+        const string name = "notlar_ğüş.md";
+        var probe = Probe with { IsInsideWorkspace = p => p == name || Probe.IsInsideWorkspace!(p) };
+
+        Assert.Equal(CommandSafety.Safe, CommandGuard.Assess($"cat {name}", probe, ShellDialect.Posix).Level);
+        Assert.Equal(CommandSafety.Safe, CommandGuard.Assess($"type {name}", probe, ShellDialect.Cmd).Level);
+        Assert.Equal(CommandSafety.Safe, CommandGuard.Assess($"Get-Content {name}", probe, ShellDialect.PowerShell).Level);
+    }
 }

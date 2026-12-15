@@ -3,6 +3,7 @@ import { GitBranch, X } from 'lucide-react';
 import { backgroundJobsApi } from '../../../services/backgroundJobsApi';
 import type { WorkspaceRoot } from '../../../types/api';
 import type { BackgroundRootCheck } from '../../../types/backgroundJobs';
+import type { PermissionMode } from '../../../types/permissions';
 import { useBackgroundJobsStore } from '../backgroundJobsStore';
 
 export interface StartBackgroundJobDialogProps {
@@ -10,6 +11,8 @@ export interface StartBackgroundJobDialogProps {
   workspaceId: string;
   roots: WorkspaceRoot[];
   modeId: string;
+  /** Permission mode of the chat (issue #55): the job runs in it. */
+  permissionMode?: PermissionMode;
   providerId: string;
   modelId: string;
   onClose: (started: boolean) => void;
@@ -25,6 +28,7 @@ export const StartBackgroundJobDialog: React.FC<StartBackgroundJobDialogProps> =
   workspaceId,
   roots,
   modeId,
+  permissionMode,
   providerId,
   modelId,
   onClose
@@ -62,7 +66,8 @@ export const StartBackgroundJobDialog: React.FC<StartBackgroundJobDialogProps> =
       model: modelId,
       workspaceId,
       rootId: rootId || null,
-      isolation: 'worktree'
+      isolation: 'worktree',
+      permissionMode
     });
     setStarting(false);
     if (result.ok) onClose(true);

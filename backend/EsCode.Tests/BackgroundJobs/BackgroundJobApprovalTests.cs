@@ -9,6 +9,7 @@ using EsCode.Tests.Agent.Regression;
 namespace EsCode.Tests.BackgroundJobs;
 
 /// <summary>A background job asks through the normal approval flow, names itself, and is rejected when nobody answers.</summary>
+[Collection(TimingSensitiveCollection.Name)]
 public sealed class BackgroundJobApprovalTests : IDisposable
 {
     private readonly BackgroundJobTestHost _host;

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import React, { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { makeMode, makeModel, makeProvider, makeSkill } from '../../../test/factories';
+import type { PermissionPickerValue } from '../permissionModes';
 import { buildCommandList } from '../slashCommands/registry';
 import { ChatComposer, type ChatComposerProps } from './ChatComposer';
 
@@ -12,6 +13,7 @@ function setup(overrides: Partial<ChatComposerProps> = {}) {
   const onSend = vi.fn();
   const onStop = vi.fn();
   const onRunAction = vi.fn();
+  const onSelectPermission = vi.fn();
   const skills = [makeSkill({ slashCommand: 'review', name: 'Code Review' })];
   const commands = buildCommandList(
     [
@@ -23,12 +25,18 @@ function setup(overrides: Partial<ChatComposerProps> = {}) {
   const Harness: React.FC = () => {
     const [prompt, setPrompt] = useState('');
     const [showMenu, setShowMenu] = useState(false);
+    const [permission, setPermission] = useState<PermissionPickerValue>('ask');
     return (
       <ChatComposer
         prompt={prompt}
         onPromptChange={setPrompt}
         showMenu={showMenu}
         onShowMenuChange={setShowMenu}
+        permissionValue={permission}
+        onSelectPermission={(value) => {
+          onSelectPermission(value);
+          setPermission(value);
+        }}
         activeFilePath="src/app.ts"
         skills={skills}
         commands={commands}
@@ -53,7 +61,7 @@ function setup(overrides: Partial<ChatComposerProps> = {}) {
   };
   render(<Harness />);
   const textarea = screen.getByRole('textbox', { name: "Agent'a mesaj yaz" });
-  return { onSend, onStop, onRunAction, textarea, user: userEvent.setup() };
+  return { onSend, onStop, onRunAction, onSelectPermission, textarea, user: userEvent.setup() };
 }
 
 describe('ChatComposer', () => {
@@ -130,5 +138,46 @@ describe('ChatComposer', () => {
 
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Gönder (Enter)' })).not.toBeInTheDocument();
+  });
+
+  it('always shows the permission mode, and Shift+Tab cycles Sor → Düzenlemeleri kabul et → Otomatik → Plan → Sor', async () => {
+    const { textarea, onSelectPermission, onSend, user } = setup();
+    const picker = screen.getByRole('combobox', { name: 'İzin kipi' });
+    expect(picker).toHaveValue('ask');
+    expect(screen.getByRole('option', { name: 'Sor', selected: true })).toBeInTheDocument();
+
+    await user.click(textarea);
+    await user.type(textarea, 'merhaba');
+    for (const expected of ['accept_edits', 'auto', 'plan', 'ask']) {
+      await user.keyboard('{Shift>}{Tab}{/Shift}');
+      expect(picker).toHaveValue(expected);
+    }
+
+    expect(onSelectPermission.mock.calls.map((c) => c[0])).toEqual(['accept_edits', 'auto', 'plan', 'ask']);
+    // The draft stays as typed, focus stays in the composer and nothing is sent.
+    expect(textarea).toHaveValue('merhaba');
+    expect(textarea).toHaveFocus();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('the permission picker can also be set directly', async () => {
+    const { onSelectPermission, user } = setup();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'İzin kipi' }), 'Otomatik');
+
+    expect(onSelectPermission).toHaveBeenCalledExactlyOnceWith('auto');
+    expect(screen.getByRole('combobox', { name: 'İzin kipi' }).closest('[data-permission-mode]')).toHaveAttribute(
+      'data-permission-mode',
+      'auto'
+    );
+  });
+
+  it('plain Tab is left alone', async () => {
+    const { textarea, onSelectPermission, user } = setup();
+    await user.click(textarea);
+
+    await user.keyboard('{Tab}');
+
+    expect(onSelectPermission).not.toHaveBeenCalled();
   });
 });

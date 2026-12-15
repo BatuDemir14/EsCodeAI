@@ -6,6 +6,8 @@ import { useEditorStore } from '../../editor/store';
 import { useWorkspaceStore } from '../../explorer/store';
 import { useSettingsStore } from '../../settings/store';
 import { mergePromptInsert } from '../composerText';
+import { selectPermissionPickerValue } from '../permissionModeActions';
+import { pickerValueFor } from '../permissionModes';
 import { useChatStore } from '../store';
 import { buildCommandList } from '../slashCommands/registry';
 import { runActionCommand } from '../slashCommands/runAction';
@@ -25,6 +27,7 @@ export const AgentChatPane: React.FC = () => {
   const externalPromptInsert = useChatStore((s) => s.externalPromptInsert);
   const isStreaming = useChatStore((s) => s.isStreaming);
   const selectedModeId = useChatStore((s) => s.selectedModeId);
+  const permissionMode = useChatStore((s) => s.permissionMode);
   const providers = useSettingsStore((s) => s.providers);
   const modes = useSettingsStore((s) => s.modes);
   const selectedProviderId = useSettingsStore((s) => s.selectedProviderId);
@@ -105,6 +108,8 @@ export const AgentChatPane: React.FC = () => {
         modes={modes}
         selectedModeId={selectedModeId}
         onSelectMode={(modeId) => useChatStore.getState().setSelectedModeId(modeId)}
+        permissionValue={pickerValueFor(selectedModeId, permissionMode)}
+        onSelectPermission={selectPermissionPickerValue}
         thinkingLevel={thinkingLevel}
         onSelectThinking={(level) => useChatStore.getState().setThinkingLevel(level)}
         thinkingUnsupported={thinkingUnsupported}
@@ -120,6 +125,7 @@ export const AgentChatPane: React.FC = () => {
           workspaceId={workspaceId}
           roots={roots}
           modeId={selectedModeId}
+          permissionMode={permissionMode}
           providerId={selectedProviderId}
           modelId={selectedModelId}
           onClose={(started) => {

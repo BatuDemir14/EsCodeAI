@@ -4,6 +4,7 @@ import type { HookRunInfo } from './hooks';
 import type { WebFetchSettingsFields } from './webSearch';
 import type { UpdatesBridge } from './desktopUpdates';
 import type { ExportBridge, TraceSettingsFields } from './traces';
+import type { PermissionSessionFields, PermissionSettingsFields } from './permissions';
 import type { ErrorModelRef, LlmTimeoutSettingsFields, ModelStatusFields, ProviderOptionFields } from './modelStudio';
 
 export interface LlmModelInfo extends ModelStatusFields {
@@ -66,7 +67,12 @@ export interface Workspace {
 }
 
 export interface AppSettings
-  extends InlineCompletionSettingsFields, WebFetchSettingsFields, LlmTimeoutSettingsFields, TraceSettingsFields {
+  extends
+    InlineCompletionSettingsFields,
+    WebFetchSettingsFields,
+    LlmTimeoutSettingsFields,
+    TraceSettingsFields,
+    PermissionSettingsFields {
   activeWorkspacePath: string;
   activeWorkspaceId?: string | null;
   defaultProviderId: string;
@@ -254,7 +260,7 @@ export interface ChatCompactionResult {
   contextLimitTokens?: number | null;
 }
 
-export interface ChatSession {
+export interface ChatSession extends PermissionSessionFields {
   id: string;
   title: string;
   workspacePath: string;

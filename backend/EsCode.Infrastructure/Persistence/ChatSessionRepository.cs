@@ -9,7 +9,7 @@ namespace EsCode.Infrastructure.Persistence;
 /// <summary>Chat sessions and their messages (chat_sessions, chat_messages).</summary>
 public sealed class ChatSessionRepository : IChatRepository
 {
-    private const string Columns = "id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id";
+    private const string Columns = "id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id, permission_mode";
 
     private readonly SqliteConnectionFactory _db;
 
@@ -66,7 +66,8 @@ public sealed class ChatSessionRepository : IChatRepository
         ModelId = reader.IsDBNull(5) ? null : reader.GetString(5),
         CreatedAtUtc = DateTime.Parse(reader.GetString(6)).ToUniversalTime(),
         UpdatedAtUtc = DateTime.Parse(reader.GetString(7)).ToUniversalTime(),
-        WorkspaceId = reader.IsDBNull(8) ? null : reader.GetString(8)
+        WorkspaceId = reader.IsDBNull(8) ? null : reader.GetString(8),
+        PermissionMode = reader.IsDBNull(9) ? null : PermissionModes.Parse(reader.GetString(9))
     };
 
     public Task<ChatSession?> GetSessionAsync(string sessionId, CancellationToken ct = default)
@@ -101,13 +102,14 @@ public sealed class ChatSessionRepository : IChatRepository
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO chat_sessions (id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id)
-            VALUES ($id, $ws, $title, $mode, $prov, $model, $created, $updated, $wid)
+            INSERT INTO chat_sessions (id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id, permission_mode)
+            VALUES ($id, $ws, $title, $mode, $prov, $model, $created, $updated, $wid, $perm)
             ON CONFLICT(id) DO UPDATE SET
                 workspace_path = $ws,
                 workspace_id = $wid,
                 title = $title,
                 active_mode_id = $mode,
+                permission_mode = $perm,
                 provider_id = $prov,
                 model_id = $model,
                 updated_at = $updated;
@@ -117,6 +119,7 @@ public sealed class ChatSessionRepository : IChatRepository
         cmd.Parameters.AddWithValue("$wid", (object?)session.WorkspaceId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$title", session.Title);
         cmd.Parameters.AddWithValue("$mode", session.ActiveModeId);
+        cmd.Parameters.AddWithValue("$perm", (object?)PermissionModes.Parse(session.PermissionMode) ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$prov", (object?)session.ProviderId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$model", (object?)session.ModelId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$created", session.CreatedAtUtc.ToString("O"));

@@ -12,6 +12,7 @@ import { ComposerAttachments } from './ComposerAttachments';
 import { ComposerResizeHandle } from './ComposerResizeHandle';
 import { ComposerToolbar, type ComposerToolbarProps } from './ComposerToolbar';
 import { MentionMenu } from './MentionMenu';
+import { nextPickerValue } from '../permissionModes';
 import { findActionCommand, type ActionCommandName, type ComposerCommand } from '../slashCommands/registry';
 import { SlashCommandMenu } from '../slashCommands/SlashCommandMenu';
 import { useSlashMenu } from '../slashCommands/useSlashMenu';
@@ -121,6 +122,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           onPaste={onPaste}
           onKeyDown={(e) => {
             if (slashMenu.handleKeyDown(e)) return;
+            if (e.key === 'Tab' && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+              // Claude Code style: Shift+Tab cycles Sor → Düzenlemeleri kabul et → Otomatik → Plan.
+              e.preventDefault();
+              toolbar.onSelectPermission(nextPickerValue(toolbar.permissionValue));
+              return;
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               handleSend();

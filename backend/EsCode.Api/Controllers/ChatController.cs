@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using EsCode.Api.Contracts;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Agent;
 using EsCode.Domain.Entities;
+using EsCode.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EsCode.Api.Controllers;
@@ -75,6 +77,22 @@ public sealed class ChatController : ControllerBase
         await _chatRepository.DeleteSessionAsync(id, ct);
         _webDomainApprovals.ForgetSession(id);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Stores the permission mode of a session (issue #55) without running a turn, so the picker's choice survives a
+    /// reload. 400 for an unknown mode, 404 for an unknown session.
+    /// </summary>
+    [HttpPut("sessions/{id}/permission-mode")]
+    public async Task<IActionResult> SetPermissionMode(string id, [FromBody] SessionPermissionModeDto body, CancellationToken ct)
+    {
+        var mode = PermissionModes.Parse(body?.Mode);
+        if (mode is null) return BadRequest(new { error = "Bilinmeyen izin kipi; ask, accept_edits ya da auto olmalı." });
+        var session = await _chatRepository.GetSessionAsync(id, ct);
+        if (session is null) return NotFound();
+        session.PermissionMode = mode;
+        await _chatRepository.CreateOrUpdateSessionAsync(session, ct);
+        return Ok(new { id, permissionMode = mode });
     }
 
     /// <summary>

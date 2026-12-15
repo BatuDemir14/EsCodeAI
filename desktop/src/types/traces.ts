@@ -1,4 +1,5 @@
 import type { HookRunInfo } from './hooks';
+import type { PermissionDecisionTrace } from './permissions';
 
 /** Settings of turn traces (issue #59); part of `AppSettings`. */
 export interface TraceSettingsFields {
@@ -84,6 +85,8 @@ export interface ToolCallTrace {
   argumentsPreview: string;
   resultPreview: string;
   hooks: HookRunInfo[];
+  /** Decisions of the permission layer about this call (issue #55); absent in older traces. */
+  permissions?: PermissionDecisionTrace[];
 }
 
 export interface TurnTraceEvent {
@@ -101,6 +104,8 @@ export interface TurnTraceRecord {
   startedAtUtc: string;
   durationMs: number;
   modeId: string;
+  /** Permission mode the turn ran in (issue #55); absent in older traces. */
+  permissionMode?: string | null;
   providerId: string;
   providerKind: string;
   modelId: string;

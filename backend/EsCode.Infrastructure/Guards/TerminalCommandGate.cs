@@ -4,6 +4,7 @@ using EsCode.Application.Services;
 using EsCode.Application.Services.Guards;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
+using EsCode.Domain.Models;
 
 namespace EsCode.Infrastructure.Guards;
 
@@ -50,6 +51,7 @@ public sealed class TerminalCommandGate
 
         if (level == CommandSafety.Forbidden)
         {
+            RecordInAuto(context, command, PermissionDecisionInfo.Refused, "Veritabanı güvenlik kuralı: yıkıcı veritabanı komutları hiçbir kipte çalıştırılmaz.");
             var statements = string.Join("; ", assessment.Hits.Where(h => h.Rule == "sql-forbidden").SelectMany(h => h.Details).Take(5));
             return new Decision(assessment,
                 $"Refused by the database safety rule: destructive database commands (DELETE, DROP, TRUNCATE, ALTER, RENAME, GRANT/REVOKE, " +
@@ -62,11 +64,13 @@ public sealed class TerminalCommandGate
 
         if (!_modes.IsPermissionGranted(context.ActiveMode, ToolPermissionFlags.RunMutatingTerminal, context.Settings))
         {
+            RecordInAuto(context, command, PermissionDecisionInfo.Refused, $"Salt okunur kipte silen/taşıyan/üzerine yazan komut reddedildi ({assessment.RuleCodes}).");
             return new Decision(assessment,
                 $"Mode '{context.ActiveMode.Name}' is read-only; the command '{command}' deletes, moves or overwrites data ({assessment.RuleCodes}) and was refused.",
                 false);
         }
 
+        RecordInAuto(context, command, PermissionDecisionInfo.Asked, $"Silen, taşıyan ya da üzerine yazan komut ({assessment.RuleCodes}); her kipte her seferinde sorulur.");
         var guard = new ApprovalGuardInfo(assessment.Hits, [], null, assessment.Warning);
         var decision = await _approvals.RequestGuardedApprovalAsync(
             context.SessionId,
@@ -83,6 +87,15 @@ public sealed class TerminalCommandGate
                 "continue without deleting or overwriting, or explain to the user why it is needed.",
                 false)
             : new Decision(assessment, null, true);
+    }
+
+    /// <summary>Auto mode shows every decision in the turn trace (issue #55); these are the guards' hard floor.</summary>
+    private static void RecordInAuto(ToolExecutionContext context, string command, string verdict, string reason)
+    {
+        if (context.Permissions is { IsAuto: true } scope)
+        {
+            scope.Record("terminal", command, verdict, PermissionDecisionInfo.ByRules, reason);
+        }
     }
 
     /// <summary>Looks at paths relative to the working directory; reads small files inside the workspace only.</summary>

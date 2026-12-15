@@ -155,7 +155,7 @@ internal sealed class McpManagerHarness : IAsyncDisposable
     private readonly TempDatabase _temp = new();
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "escode-mcp-test-" + Guid.NewGuid().ToString("N")[..10]);
 
-    public McpManagerHarness(IMcpTransportFactory? factory = null, McpRuntimeOptions? options = null)
+    public McpManagerHarness(IMcpTransportFactory? factory = null, McpRuntimeOptions? options = null, Application.Services.Permissions.AutoModeApprover? auto = null)
     {
         Directory.CreateDirectory(_dataDir);
         Db = _temp.CreateInitialized();
@@ -169,7 +169,7 @@ internal sealed class McpManagerHarness : IAsyncDisposable
             factory ?? new McpTransportFactory(Options),
             Options,
             new AppDataPaths(_dataDir, isOverridden: true),
-            new McpApprovalGate(ApprovalService),
+            new McpApprovalGate(ApprovalService, auto),
             Audit);
     }
 

@@ -20,6 +20,8 @@ import {
   type ChatStreamState
 } from './streamReducer';
 import { effectiveThinkingLevel, readThinkingLevel, thinkingModelKey, writeThinkingLevel } from './thinking';
+import { defaultPermissionMode, normalizePermissionMode } from './permissionModes';
+import type { PermissionMode } from '../../types/permissions';
 import type { TerminalApprovalDecision, ThinkingLevel } from './types';
 
 const PLAN_PATH_PATTERN = /^plans\/.+\.md$/i;
@@ -39,6 +41,8 @@ export interface ChatState extends ChatStreamState {
   sessions: ChatSession[];
   activeSession: ChatSession | null;
   selectedModeId: string;
+  /** Permission mode of the open session, or of the next new one (issue #55). */
+  permissionMode: PermissionMode;
   isStreaming: boolean;
   queuedPrompts: string[];
   externalPromptInsert: string;
@@ -51,6 +55,8 @@ export interface ChatState extends ChatStreamState {
 
   setThinkingLevel: (level: ThinkingLevel) => void;
   setSelectedModeId: (modeId: string) => void;
+  /** Changes the permission mode; an open session stores it right away. */
+  setPermissionMode: (mode: PermissionMode) => void;
   /** Reveals the chat pane and hands a snippet / @reference / slash command to the composer. */
   insertIntoPrompt: (text: string) => void;
   clearExternalPromptInsert: () => void;
@@ -90,6 +96,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   sessions: [],
   activeSession: null,
   selectedModeId: 'agent',
+  permissionMode: 'ask',
   isStreaming: false,
   queuedPrompts: [],
   externalPromptInsert: '',
@@ -102,6 +109,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ thinkingLevel });
   },
   setSelectedModeId: (selectedModeId) => set({ selectedModeId }),
+  setPermissionMode: (permissionMode) => {
+    set({ permissionMode });
+    const id = get().activeSession?.id;
+    if (id) void apiClient.setSessionPermissionMode(id, permissionMode).catch(() => undefined);
+  },
   insertIntoPrompt: (text) => {
     useLayoutStore.getState().setShowChatPane(true);
     set({ externalPromptInsert: text });
@@ -113,6 +125,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({
       activeSession: full,
       selectedModeId: full.activeModeId || 'agent',
+      permissionMode: normalizePermissionMode(full.permissionMode ?? defaultPermissionMode()),
       streamError: null,
       stopReason: null,
       contextUsage: null,
@@ -120,7 +133,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
   },
   newSession: () =>
-    set({ activeSession: null, streamError: null, stopReason: null, contextUsage: null, liveTodos: null }),
+    set({
+      activeSession: null,
+      permissionMode: defaultPermissionMode(),
+      streamError: null,
+      stopReason: null,
+      contextUsage: null,
+      liveTodos: null
+    }),
   deleteSession: async (id) => {
     await apiClient.deleteChatSession(id);
     const list = await useWorkspaceStore.getState().listChatSessions();
@@ -257,7 +277,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           attachedFiles,
           planToExecute,
           approvedPlanPath,
-          thinkingLevel
+          thinkingLevel,
+          permissionMode: get().permissionMode
         },
         onEvent,
         controller.signal

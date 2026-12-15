@@ -103,7 +103,8 @@ public sealed class TurnTrace
             ResultPreview = record.ContainsSecretsHint
                 ? SecretRedactor.EnvFileOmitted
                 : SecretRedactor.PatternsOnly.RedactPreview(record.ResultContent, TraceText.PreviewChars),
-            Hooks = record.HookRuns?.ToList() ?? []
+            Hooks = record.HookRuns?.ToList() ?? [],
+            Permissions = record.PermissionDecisions?.ToList() ?? []
         };
         lock (_gate)
         {
@@ -170,6 +171,7 @@ public sealed class TurnTrace
                 StartedAtUtc = StartedAtUtc,
                 DurationMs = ElapsedMs,
                 ModeId = state.Mode.Id,
+                PermissionMode = state.PermissionMode,
                 ProviderId = state.Provider.Id,
                 ProviderKind = state.Provider.Kind.ToString(),
                 ModelId = state.ModelId,

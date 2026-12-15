@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import type { ModelCallTrace, ToolCallTrace, TurnTraceEvent, TurnTraceRecord } from '../../../types/traces';
 import { describeTurnStop } from '../turnStop';
+import { PERMISSION_MODE_LABEL, PERMISSION_VERDICT_LABEL, normalizePermissionMode } from '../permissionModes';
+import { PermissionDecisions } from './PermissionDecisions';
 import {
   CALL_OUTCOME_LABEL,
   DECIDED_BY_LABEL,
@@ -57,31 +59,42 @@ const ModelRow: React.FC<{ call: ModelCallTrace }> = ({ call }) => (
   </div>
 );
 
-const ToolRow: React.FC<{ tool: ToolCallTrace }> = ({ tool }) => (
-  <details>
-    <summary>
-      <strong>{tool.name}</strong> · {formatMs(tool.durationMs)} ·{' '}
-      <span data-outcome={tool.outcome} style={tool.outcome === 'ok' ? undefined : { color: 'var(--danger, #f87171)' }}>
-        {CALL_OUTCOME_LABEL[tool.outcome] ?? tool.outcome}
-      </span>
-      {tool.decidedBy && <span> · karar: {DECIDED_BY_LABEL[tool.decidedBy] ?? tool.decidedBy}</span>}
-      {tool.hooks.length > 0 && <span style={muted}> · {tool.hooks.length} hook</span>}
-    </summary>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
-      <div>
-        <span style={muted}>Argümanlar:</span> <code style={{ overflowWrap: 'anywhere' }}>{tool.argumentsPreview}</code>
-      </div>
-      <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-        <span style={muted}>Sonuç:</span> {tool.resultPreview}
-      </div>
-      {tool.hooks.map((h, i) => (
-        <div key={`${h.hookKey}-${i}`} style={muted}>
-          {h.event} · {h.name}: {h.outcome} ({formatMs(h.durationMs)})
+const ToolRow: React.FC<{ tool: ToolCallTrace }> = ({ tool }) => {
+  const lastPermission = tool.permissions?.[tool.permissions.length - 1];
+  return (
+    <details>
+      <summary>
+        <strong>{tool.name}</strong> · {formatMs(tool.durationMs)} ·{' '}
+        <span
+          data-outcome={tool.outcome}
+          style={tool.outcome === 'ok' ? undefined : { color: 'var(--danger, #f87171)' }}
+        >
+          {CALL_OUTCOME_LABEL[tool.outcome] ?? tool.outcome}
+        </span>
+        {tool.decidedBy && <span> · karar: {DECIDED_BY_LABEL[tool.decidedBy] ?? tool.decidedBy}</span>}
+        {lastPermission && (
+          <span> · izin: {PERMISSION_VERDICT_LABEL[lastPermission.verdict] ?? lastPermission.verdict}</span>
+        )}
+        {tool.hooks.length > 0 && <span style={muted}> · {tool.hooks.length} hook</span>}
+      </summary>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+        <PermissionDecisions decisions={tool.permissions} />
+        <div>
+          <span style={muted}>Argümanlar:</span>{' '}
+          <code style={{ overflowWrap: 'anywhere' }}>{tool.argumentsPreview}</code>
         </div>
-      ))}
-    </div>
-  </details>
-);
+        <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          <span style={muted}>Sonuç:</span> {tool.resultPreview}
+        </div>
+        {tool.hooks.map((h, i) => (
+          <div key={`${h.hookKey}-${i}`} style={muted}>
+            {h.event} · {h.name}: {h.outcome} ({formatMs(h.durationMs)})
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+};
 
 const EventRow: React.FC<{ event: TurnTraceEvent }> = ({ event }) => (
   <div style={event.type === 'error' ? { color: 'var(--danger, #f87171)' } : muted}>
@@ -105,6 +118,11 @@ export const TraceTimeline: React.FC<{ trace: TurnTraceRecord }> = ({ trace }) =
           {trace.stopReason ? ` · ${describeTurnStop(trace.stopReason)?.title ?? trace.stopReason}` : ''}
         </span>
         <span>{formatMs(trace.durationMs)}</span>
+        {trace.permissionMode && (
+          <span data-testid="trace-permission-mode">
+            İzin kipi: {PERMISSION_MODE_LABEL[normalizePermissionMode(trace.permissionMode)]}
+          </span>
+        )}
         <span>
           {trace.modelCalls.length} model · {trace.toolCalls.length} araç
           {denied > 0 ? ` (${denied} reddedildi)` : ''}

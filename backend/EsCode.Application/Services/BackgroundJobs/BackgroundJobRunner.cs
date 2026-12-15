@@ -72,7 +72,8 @@ public sealed class BackgroundJobRunner
         workspace.Roots[0].Name = job.RootName ?? workspace.Roots[0].Name;
         var tokenBudget = Math.Clamp(settings.BackgroundJobTokenBudget, 10_000, 10_000_000);
         var request = new ChatTurnRequest(
-            job.SessionId!, job.TaskPrompt, job.ModeId, launch.ProviderId, string.IsNullOrEmpty(job.ModelId) ? null : job.ModelId, null)
+            job.SessionId!, job.TaskPrompt, job.ModeId, launch.ProviderId, string.IsNullOrEmpty(job.ModelId) ? null : job.ModelId, null,
+            PermissionMode: job.PermissionMode ?? PermissionModes.Ask)
         {
             Background = new BackgroundTurnOptions(job.Id, workspace, tokenBudget)
         };

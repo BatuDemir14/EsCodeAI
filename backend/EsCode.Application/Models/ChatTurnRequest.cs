@@ -20,7 +20,10 @@ public sealed record ChatTurnRequest(
     string? ApprovedPlanPath = null,
     // "off" | "low" | "medium" | "high"; anything else (or null) means off.
     string? ThinkingLevel = null,
-    string? WorkspaceId = null)
+    string? WorkspaceId = null,
+    // Permission mode of the session ("ask" | "accept_edits" | "auto", issue #55); null keeps the stored one
+    // (a new session takes the settings default). Unknown values are treated as null.
+    string? PermissionMode = null)
 {
     /// <summary>Background job turn (issue #18); never bound from JSON, so a client cannot redirect a chat turn.</summary>
     [JsonIgnore]

@@ -22,6 +22,7 @@ public static class TurnHarness
         string? thinkingLevel = null,
         string? workspaceId = null,
         Action<AgentStreamEvent>? onEvent = null,
+        string? permissionMode = null,
         CancellationToken ct = default)
     {
         sessionId ??= "sess-" + Guid.NewGuid().ToString("N")[..10];
@@ -39,7 +40,8 @@ public static class TurnHarness
                     PlanToExecute: planToExecute,
                     ApprovedPlanPath: approvedPlanPath,
                     ThinkingLevel: thinkingLevel,
-                    WorkspaceId: workspaceId),
+                    WorkspaceId: workspaceId,
+                    PermissionMode: permissionMode),
                 ct))
             {
                 events.Add(evt);

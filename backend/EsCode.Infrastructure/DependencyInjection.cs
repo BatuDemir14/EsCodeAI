@@ -4,6 +4,7 @@ using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Application.Services.BackgroundJobs;
+using EsCode.Application.Services.CodeIndex.Ask;
 using EsCode.Application.Services.Commands;
 using EsCode.Application.Services.Completion;
 using EsCode.Application.Services.Diagnostics;
@@ -78,11 +79,13 @@ public static class DependencyInjection
 
         services.AddSingleton<ILlmClient, OpenAiCompatibleLlmClient>();
         services.AddSingleton<ILlmClient, AnthropicLlmClient>();
+        services.AddSingleton<ILlmClient, LcwGptLlmClient>();
         services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
 
         services.AddSingleton<ICodeIndexService, CodeIndexService>();
         services.AddSingleton<IWorkspaceService, WorkspaceService>();
         services.AddSingleton<IGitService, GitCliService>();
+        services.AddSingleton<IGitBatchService, GitBatchCliService>();
         services.AddSingleton<IContextEngine, ContextEngine>();
         services.AddSingleton<IDiffReviewService, DiffReviewService>();
         services.AddSingleton<ITerminalService, ProcessTerminalService>();
@@ -138,6 +141,13 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, CodeGraphTool>();
         services.AddSingleton<IToolHandler, UpdateTodosTool>();
         services.AddSingleton<IToolHandler, GetDiagnosticsTool>();
+        // IDE customisations (skills, slash commands, rules, hooks): the same write path and approvals as write_file.
+        services.AddSingleton<EsCode.Infrastructure.Tools.Customization.CustomizationFileWriter>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.ListCustomizationsTool>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.SaveSkillTool>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.SaveSlashCommandTool>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.SaveProjectRuleTool>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.SaveHookTool>();
 
         // MCP client (issue #15): servers' tools join the broker as mcp__<server>__<tool>
         services.AddSingleton(new McpRuntimeOptions());
@@ -153,6 +163,7 @@ public static class DependencyInjection
         services.AddSingleton(HookOptions.Default);
         services.AddSingleton<IHookStateStore, JsonHookStateStore>();
         services.AddSingleton<IHookCatalogService, HookCatalogService>();
+        services.AddSingleton<IHookConfigEditor, HookConfigEditor>();
         services.AddSingleton<IHookProcessRunner, HookProcessRunner>();
         services.AddSingleton<IHookDispatcher, HookDispatcher>();
         services.AddSingleton<HookTurnStep>();
@@ -194,6 +205,10 @@ public static class DependencyInjection
         services.AddSingleton(_ => new InlineCompletionBackoff(TimeProvider.System));
         services.AddSingleton<InlineCompletionUsageTracker>();
         services.AddSingleton<IInlineCompletionService, InlineCompletionService>();
+
+        // "Ask the graph" in the code graph view: read-only, one model call per question
+        services.AddSingleton<CodeGraphAskContextBuilder>();
+        services.AddSingleton<ICodeGraphAskService, CodeGraphAskService>();
 
         // Observability (issue #59): turn traces written in the background, redacted session exports
         services.AddSingleton<ITurnTraceRepository, TurnTraceRepository>();

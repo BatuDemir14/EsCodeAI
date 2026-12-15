@@ -8,6 +8,7 @@ import { useEditorStore } from '../editor/store';
 import { addressOf } from '../explorer/roots';
 import { useWorkspaceStore, workspaceRoots } from '../explorer/store';
 import { useSettingsStore } from '../settings/store';
+import { blockingFiles, isBlockedByLocalChanges, useBranchSwitchStore } from './branchSwitch';
 
 const ws = () => useWorkspaceStore.getState().workspacePath;
 const refresh = () => useWorkspaceStore.getState().refresh();
@@ -43,6 +44,8 @@ export interface GitState {
   commit: (message: string, rootPath?: string) => Promise<void>;
   generateCommitMessage: (rootPath?: string) => Promise<string>;
   checkout: (branch: string, createNew: boolean, rootPath?: string) => Promise<void>;
+  /** Stashes the local changes under `stashName`, then switches to `branch` (the user accepted the dialog). */
+  stashAndCheckout: (stashName: string, branch: string, createNew: boolean, rootPath?: string) => Promise<boolean>;
   push: (rootPath?: string) => Promise<void>;
   pull: (rootPath?: string) => Promise<void>;
   fetch: (rootPath?: string) => Promise<void>;
@@ -84,8 +87,42 @@ export const useGitStore = create<GitState>(() => ({
     const res = await apiClient.gitGenerateCommitMessage(rootPath, selectedProviderId, selectedModelId);
     return res.message;
   },
-  checkout: (branch, createNew, rootPath = ws()) =>
-    runGitCommand((w) => apiClient.gitCheckout(w, branch, createNew), `Switched to ${branch}`, 'Branch', rootPath),
+  checkout: async (branch, createNew, rootPath = ws()) => {
+    try {
+      const res = await apiClient.gitCheckout(rootPath, branch, createNew);
+      showToast(res.output || `Switched to ${branch}`);
+      await refresh();
+    } catch (err: unknown) {
+      const message = errorMessage(err);
+      if (isBlockedByLocalChanges(message)) {
+        // Git refused because of local changes: offer to stash them instead of showing git's raw error.
+        const from = useGitStore.getState().repos.find((r) => r.rootPath === rootPath)?.branch ?? '';
+        useBranchSwitchStore
+          .getState()
+          .setBlocked({ rootPath, from, to: branch, createNew, files: blockingFiles(message) });
+        return;
+      }
+      showToast(`Branch hatası: ${message}`);
+    }
+  },
+  stashAndCheckout: async (stashName, branch, createNew, rootPath = ws()) => {
+    try {
+      await apiClient.gitStash(rootPath, stashName);
+    } catch (err: unknown) {
+      showToast(`Stash hatası: ${errorMessage(err)}`);
+      return false;
+    }
+    try {
+      await apiClient.gitCheckout(rootPath, branch, createNew);
+      showToast(`Değişiklikler “${stashName}” adıyla stash'lendi, ${branch} dalına geçildi`);
+      return true;
+    } catch (err: unknown) {
+      showToast(`Değişiklikler stash'lendi ama ${branch} dalına geçilemedi: ${errorMessage(err)}`);
+      return false;
+    } finally {
+      await refresh();
+    }
+  },
   push: (rootPath = ws()) => runGitCommand((w) => apiClient.gitPush(w), 'Pushed to remote', 'Push', rootPath),
   pull: (rootPath = ws()) => runGitCommand((w) => apiClient.gitPull(w), 'Pulled from remote', 'Pull', rootPath),
   fetch: (rootPath = ws()) => runGitCommand((w) => apiClient.gitFetch(w), 'Fetched remote', 'Fetch', rootPath),
@@ -99,16 +136,20 @@ export const useGitStore = create<GitState>(() => ({
     showToast('Initialized Git repository');
   },
   viewDiff: async (path, staged, rootPath = ws()) => {
-    const [{ diff }, currentFile] = await Promise.all([
-      apiClient.getGitDiff(rootPath, path, staged),
-      apiClient.readFile(rootPath, path).catch(() => ({ content: '' }))
+    // Left: the file as git has it (index for unstaged changes, HEAD for staged ones). Right: the newer version.
+    // Comparing two versions of the file (not the patch text with the file) shows only the lines that changed.
+    const [base, current] = await Promise.all([
+      apiClient.getGitBaseFile(rootPath, path, staged).catch(() => ({ content: '' })),
+      staged
+        ? apiClient.getGitBaseFile(rootPath, path, false).catch(() => ({ content: '' }))
+        : apiClient.readFile(rootPath, path).catch(() => ({ content: '' }))
     ]);
     const roots = workspaceRoots();
     const root = roots.find((r) => r.path === rootPath);
     useEditorStore.getState().showDiffView({
       title: `Git Diff: ${root ? addressOf(roots, root, path) : path}`,
-      original: diff || '(No diff preview available)',
-      modified: currentFile.content,
+      original: base.content,
+      modified: current.content,
       language: detectLanguage(path)
     });
   }

@@ -85,8 +85,22 @@ export const TopBar: React.FC = () => {
 
       <div className="topbar-right">
         {toastMsg && (
-          <span className="chip" role="status" style={{ borderColor: 'var(--accent)', color: 'var(--text-primary)' }}>
-            {toastMsg}
+          <span
+            className="chip"
+            role="status"
+            title={toastMsg}
+            style={{
+              borderColor: 'var(--accent)',
+              color: 'var(--text-primary)',
+              maxWidth: 'min(520px, 45vw)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              display: 'inline-block'
+            }}
+          >
+            {/* Git errors span several lines; the first one says what happened, the rest is in the tooltip. */}
+            {toastMsg.split('\n').find((l) => l.trim()) ?? toastMsg}
           </span>
         )}
         <span className="chip" title=".NET 10 SOLID API Backend Status">

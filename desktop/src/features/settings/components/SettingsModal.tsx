@@ -1,3 +1,4 @@
+import { useEscapeKey } from '../../../shared/hooks/useEscapeKey';
 import React, { useRef, useState } from 'react';
 import { Bot, Cpu, GitBranch, ShieldCheck, Sliders, Webhook, X } from 'lucide-react';
 import type { AppSettings } from '../../../types/api';
@@ -19,6 +20,7 @@ export interface SettingsModalProps {
 /** Settings & Model Studio dialog. Loaded lazily (see App). */
 export const SettingsModal: React.FC<SettingsModalProps> = ({ initialCategory, settings, onClose }) => {
   const [category, setCategory] = useState<SettingsCategory>(initialCategory);
+  useEscapeKey(onClose);
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<AppSettings>(settings);
   // Two updates in a row (e.g. provider then model) must build on each other, not on the render's draft.

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using EsCode.Api.Contracts;
 using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
@@ -18,11 +19,13 @@ public sealed class IndexController : ControllerBase
 {
     private readonly ICodeIndexService _index;
     private readonly WorkspaceRootResolver _roots;
+    private readonly ICodeGraphAskService _ask;
 
-    public IndexController(ICodeIndexService index, WorkspaceRootResolver roots)
+    public IndexController(ICodeIndexService index, WorkspaceRootResolver roots, ICodeGraphAskService ask)
     {
         _index = index;
         _roots = roots;
+        _ask = ask;
     }
 
     /// <summary>Queues a build of every targeted root and returns their status at once (<c>202</c>).</summary>
@@ -95,6 +98,66 @@ public sealed class IndexController : ControllerBase
             maxNodes ?? CodeGraphQuery.DefaultMaxNodes,
             string.IsNullOrWhiteSpace(direction) ? CodeGraphQuery.DirectionBoth : direction)));
     }
+
+    /// <summary>
+    /// Answers a question about the graph around the selected file (<c>nodeId</c>) or the search on screen
+    /// (<c>query</c>) with the chosen model. Read-only: reads the index and source files and calls the model once,
+    /// without tools. Expected failures (no index, no model, model offline) come back as <c>200</c> with a status
+    /// and a Turkish message; see <see cref="CodeGraphAskStatus"/>.
+    /// </summary>
+    [HttpPost("graph/ask")]
+    public async Task<ActionResult<CodeGraphAskResponse>> Ask([FromBody] CodeGraphAskDto dto, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Question))
+        {
+            return BadRequest(new ApiError("question is required."));
+        }
+
+        var roots = await ResolveAsync(dto.WorkspacePath, dto.WorkspaceId, rootId: null, ct);
+        return Ok(await _ask.AskAsync(roots, ToRequest(dto), onEvent: null, ct));
+    }
+
+    /// <summary>
+    /// The same question as <see cref="Ask"/>, answered as server-sent events (<c>data: {json}</c>): one
+    /// <c>context</c> event, <c>delta</c> events with the answer text as the model writes it, and a final <c>done</c>
+    /// event with the parsed response. Closing the request cancels the model call.
+    /// </summary>
+    [HttpPost("graph/ask/stream")]
+    public async Task AskStream([FromBody] CodeGraphAskDto dto, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Question))
+        {
+            Response.StatusCode = StatusCodes.Status400BadRequest;
+            await Response.WriteAsJsonAsync(new ApiError("question is required."), ct);
+            return;
+        }
+
+        var roots = await ResolveAsync(dto.WorkspacePath, dto.WorkspaceId, rootId: null, ct);
+        Response.Headers.ContentType = "text/event-stream";
+        Response.Headers.CacheControl = "no-cache";
+
+        async Task WriteAsync(CodeGraphAskEvent evt)
+        {
+            await Response.WriteAsync($"data: {JsonSerializer.Serialize(evt, StreamJson)}\n\n", ct);
+            await Response.Body.FlushAsync(ct);
+        }
+
+        var response = await _ask.AskAsync(roots, ToRequest(dto), WriteAsync, ct);
+        await WriteAsync(new CodeGraphAskEvent(CodeGraphAskEvent.Done, Response: response));
+    }
+
+    private static readonly JsonSerializerOptions StreamJson = new(JsonSerializerDefaults.Web);
+
+    private static CodeGraphAskRequest ToRequest(CodeGraphAskDto dto) => new(
+        dto.Question!,
+        dto.NodeId,
+        dto.Query,
+        dto.Depth ?? CodeGraphQuery.DefaultDepth,
+        string.IsNullOrWhiteSpace(dto.Direction) ? CodeGraphQuery.DirectionBoth : dto.Direction,
+        dto.ProviderId,
+        dto.ModelId,
+        dto.History,
+        dto.ContinueFrom);
 
     private IndexRootStatusDto Describe(WorkspaceRoot root)
     {

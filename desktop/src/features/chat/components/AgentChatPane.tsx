@@ -64,7 +64,9 @@ export const AgentChatPane: React.FC = () => {
       .load(rootCount > 1 ? { workspaceId } : { workspacePath: workspacePath || null });
   }, [rootCount, workspaceId, workspacePath]);
 
-  useEffect(() => reloadCommands(), [reloadCommands]);
+  useEffect(() => {
+    reloadCommands();
+  }, [reloadCommands]);
 
   // Each tab keeps its own unsent text; declared before the insert effect so a fork's prompt lands in the new tab.
   useTabDraft(activeTabId, prompt, setPrompt);

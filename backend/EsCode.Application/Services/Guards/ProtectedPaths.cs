@@ -4,7 +4,8 @@ namespace EsCode.Application.Services.Guards;
 /// Files whose every change is asked about (issue #52), whatever the change: CI workflows
 /// (<c>.github/workflows/**</c>), lock files and environment files (<c>.env*</c>). Matching is by file name and
 /// path segments in their <see cref="GuardPath"/> form (case, trailing dots/spaces, look-alike letters folded), plus
-/// shared MSBuild configuration (<c>Directory.Build.*</c>, <c>Directory.Packages.props</c>, any <c>.props</c>/<c>.targets</c>).
+/// shared MSBuild configuration (<c>Directory.Build.*</c>, <c>Directory.Packages.props</c>, any <c>.props</c>/<c>.targets</c>)
+/// and the project's hook file (<c>.escode/hooks.json</c>), whose entries run commands.
 /// </summary>
 public static class ProtectedPaths
 {
@@ -15,6 +16,7 @@ public static class ProtectedPaths
     public const string PathUnsureRule = "path-unsure";
     public const string EntryConfigRule = "build-entry-config";
     public const string GitInternalsRule = "git-internals";
+    public const string HookConfigRule = "hook-config";
 
     /// <summary>Files that decide what the build/test entry points (npm test, dotnet test, pytest …) execute.</summary>
     private static readonly HashSet<string> EntryConfigNames = new(StringComparer.Ordinal)
@@ -52,6 +54,8 @@ public static class ProtectedPaths
         }
 
         if (segments.Contains(".git") || name is ".gitmodules" or ".gitattributes") return GitInternalsRule;
+        // The project's hook file makes the IDE run commands: every change is the user's decision, in every mode.
+        if (name == "hooks.json" && segments.Length >= 2 && segments[^2] == ".escode") return HookConfigRule;
         if (EntryConfigNames.Contains(name) || EntryConfigPrefixes.Any(p => name.StartsWith(p, StringComparison.Ordinal)) || segments.Contains(".cargo") || segments.Contains(".husky"))
         {
             return EntryConfigRule;
@@ -75,6 +79,7 @@ public static class ProtectedPaths
         PathUnsureRule => "Dosya yolu güvenle çözümlenemedi (kısa ad, kök dışı ya da okunamayan yol); korumalı sayıldı",
         EntryConfigRule => "Derleme/test komutlarının ne çalıştıracağını belirleyen yapılandırma dosyası değişiyor",
         GitInternalsRule => "Git deposunun iç dosyaları (.git) değişiyor",
+        HookConfigRule => "Hook yapılandırması (.escode/hooks.json) değişiyor: hook'lar komut çalıştırır",
         _ => rule
     };
 }

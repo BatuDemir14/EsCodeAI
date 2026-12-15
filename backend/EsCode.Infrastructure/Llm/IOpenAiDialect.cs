@@ -8,6 +8,9 @@ public interface IOpenAiDialect
     /// <summary>Whether the first request may carry <c>stream_options</c>.</summary>
     bool SupportsStreamOptions { get; }
 
+    /// <summary>Whether <c>response_format: {"type":"json_object"}</c> may be sent (rejections fall back without it).</summary>
+    bool SupportsJsonResponseFormat { get; }
+
     /// <summary>Turns the configured base URL into the root that <c>/chat/completions</c> and <c>/models</c> hang off.</summary>
     string ResolveApiRoot(string? baseUrl);
 

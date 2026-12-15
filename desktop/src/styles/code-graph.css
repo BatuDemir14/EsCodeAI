@@ -191,29 +191,29 @@
 .cg-edge.is-dim {
   opacity: 0.22;
 }
-.cg-node-expand {
+.cg-node-action {
   opacity: 0;
   outline: none;
 }
-.cg-node:hover .cg-node-expand,
-.cg-node:focus-within .cg-node-expand,
-.cg-node-expand:focus-visible {
+.cg-node:hover .cg-node-action,
+.cg-node:focus-within .cg-node-action,
+.cg-node-action:focus-visible {
   opacity: 1;
 }
-.cg-node-expand rect {
+.cg-node-action rect {
   fill: var(--bg-surface);
   stroke: var(--border-strong);
 }
-.cg-node-expand:hover rect,
-.cg-node-expand:focus-visible rect {
+.cg-node-action:hover rect,
+.cg-node-action:focus-visible rect {
   stroke: var(--accent);
 }
-.cg-node-expand path {
+.cg-node-action path {
   stroke: var(--text-primary);
   stroke-width: 1.4;
   fill: none;
 }
-.cg-node-expand[aria-busy='true'] {
+.cg-node-action[aria-busy='true'] {
   opacity: 0.5;
 }
 .cg-edge {

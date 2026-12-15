@@ -19,7 +19,13 @@ export interface AgentsState {
   rules: CustomRule[];
   skills: AgentSkill[];
   mcpServers: McpServerConfig[];
+  /**
+   * Bumped whenever the workspace is refreshed (an agent change landed, a diff was accepted, a file was saved):
+   * the customisation lists re-read their files then, so a skill or hook the agent created shows up.
+   */
+  customizationRevision: number;
 
+  bumpCustomizations: () => void;
   upsertJob: (job: AgentJob) => void;
   cancelJob: (id: string) => Promise<void>;
   saveRule: (rule: Partial<CustomRule>) => Promise<void>;
@@ -33,7 +39,9 @@ export const useAgentsStore = create<AgentsState>((set) => ({
   rules: [],
   skills: [],
   mcpServers: [],
+  customizationRevision: 0,
 
+  bumpCustomizations: () => set((s) => ({ customizationRevision: s.customizationRevision + 1 })),
   upsertJob: (job) => set((s) => ({ agentJobs: upsertAgentJob(s.agentJobs, job) })),
   cancelJob: async (id) => {
     await apiClient.cancelAgentJob(id);

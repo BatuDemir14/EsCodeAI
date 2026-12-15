@@ -28,6 +28,12 @@ public static class OpenAiFallbackRules
     public static bool IsStreamOptionsRejection(string body) =>
         body.Contains("stream_options", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>A model or endpoint that does not take <c>response_format</c> (JSON mode).</summary>
+    public static bool IsResponseFormatRejection(string body) =>
+        body.Contains("response_format", StringComparison.OrdinalIgnoreCase) ||
+        body.Contains("json_object", StringComparison.OrdinalIgnoreCase) ||
+        body.Contains("json mode", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Fallback 2: the model or endpoint says it cannot do native tool/function calling.</summary>
     public static bool IsToolsUnsupported(string body) =>
         ToolSubjects.Any(s => body.Contains(s, StringComparison.OrdinalIgnoreCase)) &&

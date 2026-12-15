@@ -43,6 +43,20 @@ function renderInlineFormatted(
   });
 }
 
+type ListKind = 'ul' | 'ol';
+
+const HEADING = /^(#{1,6})\s+/;
+const BULLET = /^[-*•+]\s+/;
+const ORDERED = /^\d+[.)]\s+/;
+const TASK = /^\[([ xX])\]\s+/;
+const RULE = /^(?:-{3,}|\*{3,}|_{3,})$/;
+const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h4', 'h4'] as const;
+
+/**
+ * Line-based Markdown for assistant prose (fenced code is split off before, see `splitMessageSegments`), also used by
+ * the editor's Markdown preview. It builds React elements only, never HTML strings, so text from the model or from a
+ * file cannot inject markup: React escapes everything.
+ */
 export const RichMarkdownBlock: React.FC<{
   text: string;
   knownFiles: Set<string>;
@@ -51,12 +65,32 @@ export const RichMarkdownBlock: React.FC<{
   const lines = text.replaceAll('[[PLAN_COMPLETE]]', '').replace(/\r\n/g, '\n').split('\n');
   const elements: React.ReactNode[] = [];
   let listItems: React.ReactNode[] = [];
+  let listKind: ListKind = 'ul';
+  const inline = (line: string) => renderInlineFormatted(line, knownFiles, onOpenFile);
 
   const flushList = (keyPrefix: string) => {
     if (listItems.length > 0) {
-      elements.push(<ul key={`ul-${keyPrefix}`}>{listItems}</ul>);
+      const List = listKind;
+      elements.push(<List key={`${listKind}-${keyPrefix}`}>{listItems}</List>);
       listItems = [];
     }
+  };
+
+  const pushItem = (kind: ListKind, idx: number, itemText: string) => {
+    if (kind !== listKind) flushList(String(idx));
+    listKind = kind;
+    const task = TASK.exec(itemText);
+    if (!task) {
+      listItems.push(<li key={`li-${idx}`}>{inline(itemText)}</li>);
+      return;
+    }
+    const done = task[1] !== ' ';
+    listItems.push(
+      <li key={`li-${idx}`} className="md-task" data-done={done ? 'true' : 'false'}>
+        <input type="checkbox" checked={done} readOnly disabled aria-label={done ? 'Tamamlandı' : 'Yapılacak'} />{' '}
+        {inline(itemText.slice(task[0].length))}
+      </li>
+    );
   };
 
   lines.forEach((rawLine, idx) => {
@@ -66,21 +100,32 @@ export const RichMarkdownBlock: React.FC<{
       return;
     }
 
-    if (/^#{1,4}\s+/.test(trimmed)) {
+    const heading = HEADING.exec(trimmed);
+    if (heading) {
       flushList(String(idx));
-      const clean = trimmed.replace(/^#{1,4}\s+/, '');
-      elements.push(<h3 key={`h-${idx}`}>{renderInlineFormatted(clean, knownFiles, onOpenFile)}</h3>);
+      const Tag = HEADING_TAGS[heading[1].length - 1];
+      elements.push(<Tag key={`h-${idx}`}>{inline(trimmed.slice(heading[0].length))}</Tag>);
       return;
     }
 
-    if (/^[-*•]\s+/.test(trimmed)) {
-      const itemText = trimmed.replace(/^[-*•]\s+/, '');
-      listItems.push(<li key={`li-${idx}`}>{renderInlineFormatted(itemText, knownFiles, onOpenFile)}</li>);
+    if (RULE.test(trimmed)) {
+      flushList(String(idx));
+      elements.push(<hr key={`hr-${idx}`} />);
+      return;
+    }
+
+    if (BULLET.test(trimmed)) {
+      pushItem('ul', idx, trimmed.replace(BULLET, ''));
+      return;
+    }
+
+    if (ORDERED.test(trimmed)) {
+      pushItem('ol', idx, trimmed.replace(ORDERED, ''));
       return;
     }
 
     flushList(String(idx));
-    elements.push(<p key={`p-${idx}`}>{renderInlineFormatted(rawLine, knownFiles, onOpenFile)}</p>);
+    elements.push(<p key={`p-${idx}`}>{inline(rawLine)}</p>);
   });
 
   flushList('end');

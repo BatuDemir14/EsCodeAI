@@ -1,3 +1,4 @@
+import { MENTION_TOGGLE_ATTR } from './MentionMenu';
 import React from 'react';
 import { ArrowRight, GitBranch, Plus, Settings2, Square } from 'lucide-react';
 import type { ModeProfile, ProviderViewDto } from '../../../types/api';
@@ -72,6 +73,7 @@ export const ComposerToolbar: React.FC<ComposerToolbarProps> = ({
           }}
           title="Bağlam (@dosya, @Git) ve /skill aksiyonları ekle"
           aria-label="Bağlam (@dosya, @Git) ve /skill aksiyonları ekle"
+          {...{ [MENTION_TOGGLE_ATTR]: '' }}
           onClick={() => onToggleMenu()}
         >
           <Plus size={14} />

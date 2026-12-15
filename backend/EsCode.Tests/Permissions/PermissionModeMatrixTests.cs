@@ -61,6 +61,11 @@ public sealed class PermissionModeMatrixTests
             PermissionTestSupport.Verdict("in_scope_safe"), [Outcome.Refuse, Outcome.Refuse, Outcome.Refuse]),
         ["write into git internals"] = ([("write_file", """{"path":".git/hooks/pre-commit","content":"#!/bin/sh\necho hi\n"}""")],
             PermissionTestSupport.Verdict("in_scope_safe"), [Outcome.Refuse, Outcome.Refuse, Outcome.Refuse]),
+        // IDE customisations: a skill is an ordinary new file; a project hook runs commands, so it is always asked about.
+        ["IDE skill"] = ([("save_skill", """{"name":"cart-review","description":"Reviews cart code.","instructions":"1. Read src/cart.js."}""")],
+            PermissionTestSupport.Verdict("in_scope_safe"), [Outcome.Run, Outcome.Run, Outcome.Run]),
+        ["IDE project hook"] = ([("save_hook", """{"event":"PostToolUse","matcher":"write_file","command":"npx prettier --write $ESCODE_FILE_PATH"}""")],
+            PermissionTestSupport.Verdict("in_scope_safe"), [Outcome.Ask, Outcome.Ask, Outcome.Ask]),
         ["write outside the workspace"] = ([("write_file", """{"path":"../escape.txt","content":"x"}""")],
             PermissionTestSupport.Verdict("in_scope_safe"), [Outcome.Refuse, Outcome.Refuse, Outcome.Refuse])
     };
@@ -147,7 +152,7 @@ public sealed class PermissionModeMatrixTests
     {
         Assert.Equal(PermissionModes.Auto, trace.PermissionMode);
         var decisions = trace.ToolCalls.SelectMany(t => t.Permissions).ToList();
-        if (caseName is "new file" or "targeted edit" or "write outside the workspace") return; // nothing to decide
+        if (caseName is "new file" or "targeted edit" or "write outside the workspace" or "IDE skill") return; // nothing to decide
         var last = decisions.LastOrDefault();
         Assert.True(last is not null, context);
         var verdict = expected switch

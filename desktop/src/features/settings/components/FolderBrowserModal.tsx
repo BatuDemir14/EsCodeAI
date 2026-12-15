@@ -3,6 +3,7 @@ import { FolderOpen, X } from 'lucide-react';
 import { useLayoutStore } from '../../../app/layoutStore';
 import { apiClient } from '../../../services/apiClient';
 import { pressable } from '../../../shared/helpers/a11y';
+import { useEscapeKey } from '../../../shared/hooks/useEscapeKey';
 import { useWorkspaceStore } from '../../explorer/store';
 import type { FolderEntry } from '../types';
 
@@ -10,6 +11,7 @@ import type { FolderEntry } from '../types';
 export const FolderBrowserModal: React.FC = () => {
   const [initialPath] = useState(() => useWorkspaceStore.getState().workspacePath);
   const onClose = () => useLayoutStore.getState().setShowFolderBrowser(false);
+  useEscapeKey(onClose);
   // 'add' puts the folder next to the open ones; 'open' replaces the workspace with it.
   const addMode = useWorkspaceStore((s) => s.folderPickerMode === 'add');
   const title = addMode ? "Workspace'e Klasör Ekle" : 'Select Workspace Folder';

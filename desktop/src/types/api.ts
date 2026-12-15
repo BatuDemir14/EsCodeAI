@@ -1,6 +1,7 @@
 import type { TodoItem } from './todos';
 import type { InlineCompletionSettingsFields } from './completion';
 import type { HookRunInfo } from './hooks';
+import type { SkillOrigin } from './customize';
 import type { WebFetchSettingsFields } from './webSearch';
 import type { UpdatesBridge } from './desktopUpdates';
 import type { ExportBridge, TraceSettingsFields } from './traces';
@@ -28,7 +29,7 @@ export interface LlmModelInfo extends ModelStatusFields {
 export interface ProviderViewDto extends ProviderOptionFields {
   id: string;
   name: string;
-  kind: number; // 0 = OpenAiCompatible, 1 = Anthropic
+  kind: number; // 0 = OpenAiCompatible, 1 = Anthropic, 2 = LcwGpt
   baseUrl: string;
   hasApiKey: boolean;
   maskedApiKey: string;
@@ -301,7 +302,7 @@ export interface CustomRule {
   isEnabled: boolean;
 }
 
-export interface AgentSkill {
+export interface AgentSkill extends SkillOrigin {
   id: string;
   slashCommand: string;
   name: string;

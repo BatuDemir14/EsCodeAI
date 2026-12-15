@@ -46,7 +46,9 @@ export const TurnInspectorDialog: React.FC<Props> = ({ messageId, initialTab, on
     };
   }, [messageId]);
 
-  useEffect(() => closeRef.current?.focus(), []);
+  useEffect(() => {
+    closeRef.current?.focus();
+  }, []);
 
   /** Arrow keys move between the two tabs (and the focus with them), as in a native tab strip. */
   const onTabKey = (e: React.KeyboardEvent<HTMLButtonElement>) => {

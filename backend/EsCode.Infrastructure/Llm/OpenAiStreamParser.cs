@@ -14,6 +14,7 @@ internal sealed class OpenAiStreamParser
     private int? _promptTokens;
     private int? _completionTokens;
     private int? _cachedPromptTokens;
+    private string? _finishReason;
 
     private sealed class ToolCallAccumulator
     {
@@ -67,6 +68,12 @@ internal sealed class OpenAiStreamParser
             }
 
             var choice = choices[0];
+            if (choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String &&
+                finish.GetString() is { Length: > 0 } reason)
+            {
+                // Added after the delta of the same payload, so the text arrives before the reason it ended.
+                _finishReason = reason;
+            }
             if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
             {
                 AddText(delta, chunks);
@@ -106,6 +113,11 @@ internal sealed class OpenAiStreamParser
             var callId = string.IsNullOrWhiteSpace(acc.Id) ? Guid.NewGuid().ToString("N")[..12] : acc.Id;
             var argsJson = acc.Arguments.Length == 0 ? "{}" : acc.Arguments.ToString();
             chunks.Add(new LlmStreamChunk(CompletedToolCall: new LlmToolCall(callId, acc.Name, argsJson, acc.ExtraContentJson)));
+        }
+
+        if (_finishReason is not null)
+        {
+            chunks.Add(new LlmStreamChunk(FinishReason: _finishReason));
         }
 
         if (_promptTokens.HasValue || _completionTokens.HasValue)

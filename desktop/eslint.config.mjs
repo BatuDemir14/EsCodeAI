@@ -21,7 +21,17 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       // The IDE intentionally focuses inline rename / quick-open / inline-edit inputs when they appear
       // (same behaviour as VS Code); removing autoFocus would change behaviour.
-      'jsx-a11y/no-autofocus': 'off'
+      'jsx-a11y/no-autofocus': 'off',
+      // An effect may only return a clean-up function. A concise arrow body returns whatever the call returns:
+      // Chromium's scrollIntoView() now returns a Promise, which crashed the whole window ("destroy is not a function").
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.name=/^(useEffect|useLayoutEffect)$/] > ArrowFunctionExpression[expression=true]',
+          message: 'Give the effect a block body ({ ... }); an effect may only return a clean-up function.'
+        }
+      ]
     }
   },
   {

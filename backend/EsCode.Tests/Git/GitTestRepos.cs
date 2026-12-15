@@ -83,25 +83,6 @@ public sealed class GitTestRepos : IDisposable
         Git(folder, "commit", "-m", "initial");
     }
 
-    public void Dispose()
-    {
-        try
-        {
-            if (!Directory.Exists(BaseDir)) return;
-            // Git marks object files read-only; clear that first or the delete fails on Windows.
-            foreach (var file in Directory.EnumerateFiles(BaseDir, "*", SearchOption.AllDirectories))
-            {
-                File.SetAttributes(file, FileAttributes.Normal);
-            }
-            Directory.Delete(BaseDir, recursive: true);
-        }
-        catch (IOException)
-        {
-            // Ignore temp cleanup lock
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Ignore temp cleanup lock
-        }
-    }
+    /// <summary>Git marks object files read-only; the shared helper clears that first so the delete works on Windows.</summary>
+    public void Dispose() => Checkpoints.CheckpointTestSupport.DeleteDirectory(BaseDir);
 }

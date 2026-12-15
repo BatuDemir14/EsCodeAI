@@ -17,7 +17,9 @@ export const ForkDialog: React.FC<ForkDialogProps> = ({ onConfirm, onClose }) =>
   const titleId = useId();
   const descId = useId();
 
-  useEffect(() => cancelRef.current?.focus(), []);
+  useEffect(() => {
+    cancelRef.current?.focus();
+  }, []);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {

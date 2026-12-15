@@ -3,11 +3,15 @@ import type { GitRootStatus } from '../../../types/api';
 import { useGitStore } from '../store';
 import { GitBranch, Plus } from 'lucide-react';
 import { useDraftState } from '../../../shared/hooks/useDraftState';
+import { useBranchSwitchStore } from '../branchSwitch';
+import { StashAndSwitchDialog } from './StashAndSwitchDialog';
 
 export const GitBranchBar: React.FC<{ repo: GitRootStatus }> = ({ repo }) => {
   const git = useGitStore.getState();
   const [newBranchName, setNewBranchName] = useDraftState(`git.newBranchName:${repo.rootId}`, '');
   const [showNewBranch, setShowNewBranch] = useDraftState(`git.showNewBranch:${repo.rootId}`, false);
+  const blocked = useBranchSwitchStore((s) => (s.blocked?.rootPath === repo.rootPath ? s.blocked : null));
+  const closeBlocked = () => useBranchSwitchStore.getState().setBlocked(null);
 
   return (
     <>
@@ -54,6 +58,17 @@ export const GitBranchBar: React.FC<{ repo: GitRootStatus }> = ({ repo }) => {
             Create
           </button>
         </div>
+      )}
+
+      {blocked && (
+        <StashAndSwitchDialog
+          blocked={blocked}
+          onClose={closeBlocked}
+          onConfirm={async (stashName) => {
+            await git.stashAndCheckout(stashName, blocked.to, blocked.createNew, blocked.rootPath);
+            closeBlocked();
+          }}
+        />
       )}
     </>
   );

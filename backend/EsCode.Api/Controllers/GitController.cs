@@ -80,6 +80,17 @@ public sealed class GitController : ControllerBase
         CancellationToken ct = default)
         => Ok(new { diff = await _gitService.GetDiffAsync(await _roots.ResolvePathAsync(workspacePath, workspaceId, rootId, ct), path, staged, ct) });
 
+    /// <summary>The git version of a file for the left side of the Git panel's diff view (index, or HEAD when staged).</summary>
+    [HttpGet("git/base-file")]
+    public async Task<IActionResult> GetBaseFile(
+        [FromQuery] string? workspacePath,
+        [FromQuery] string path,
+        [FromQuery] bool staged = false,
+        [FromQuery] string? workspaceId = null,
+        [FromQuery] string? rootId = null,
+        CancellationToken ct = default)
+        => Ok(new { content = await _gitService.GetFileAtBaseAsync(await _roots.ResolvePathAsync(workspacePath, workspaceId, rootId, ct), path, staged, ct) });
+
     [HttpPost("git/stage")]
     public async Task<IActionResult> Stage([FromBody] GitFileActionDto dto, CancellationToken ct)
     {

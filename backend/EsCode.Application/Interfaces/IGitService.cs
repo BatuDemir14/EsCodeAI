@@ -9,6 +9,12 @@ public interface IGitService
 {
     Task<GitStatusSummary> GetStatusAsync(string workspaceRoot, CancellationToken ct = default);
     Task<string> GetDiffAsync(string workspaceRoot, string? relativePath = null, bool staged = false, CancellationToken ct = default);
+
+    /// <summary>
+    /// The file as git has it, for the left side of a diff view: the staged (index) version for unstaged changes, the
+    /// HEAD version for staged ones. Empty when git has no such version (a new file).
+    /// </summary>
+    Task<string> GetFileAtBaseAsync(string workspaceRoot, string relativePath, bool staged, CancellationToken ct = default);
     Task StageAsync(string workspaceRoot, string relativePath, CancellationToken ct = default);
     Task StageAllAsync(string workspaceRoot, CancellationToken ct = default);
     Task UnstageAsync(string workspaceRoot, string relativePath, CancellationToken ct = default);

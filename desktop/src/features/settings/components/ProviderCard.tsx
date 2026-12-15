@@ -2,6 +2,13 @@ import React, { useState } from 'react';
 import { CheckCircle2, KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import type { ProviderViewDto } from '../../../types/api';
 import { useSettingsStore } from '../store';
+import {
+  PROVIDER_KIND_LCW_GPT,
+  PROVIDER_KINDS,
+  providerKindLabel,
+  providerKindOption,
+  withProviderKindHint
+} from '../providerKindLabel';
 import { ModelChip } from './ModelChip';
 import { ModelLimitsEditor } from './ModelLimitsEditor';
 import { ModelPriceEditor } from './ModelPriceEditor';
@@ -19,7 +26,9 @@ export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider
       <div className="setting-row">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <strong>{p.name}</strong>
-          <span className="chip">{p.kind === 1 ? 'Anthropic API' : 'OpenAI-Compatible'}</span>
+          <span className="chip" data-testid="provider-kind-chip">
+            {providerKindLabel(p.kind)}
+          </span>
           {p.isLocal && (
             <span className="chip" style={{ color: 'var(--success)' }}>
               Local
@@ -27,6 +36,22 @@ export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+            API Türü
+            <select
+              className="input-field"
+              style={{ padding: '2px 6px', fontSize: 11.5 }}
+              aria-label="API Türü"
+              value={p.kind}
+              onChange={(e) => store.saveProvider({ ...p, kind: Number(e.target.value) }, null)}
+            >
+              {PROVIDER_KINDS.map((k) => (
+                <option key={k.value} value={k.value}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
             <input
               type="checkbox"
@@ -85,7 +110,9 @@ export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider
           placeholder={
             p.hasApiKey
               ? `Stored Encrypted (${p.maskedApiKey}) — enter new key to replace`
-              : 'API Key (not required for local LM Studio)'
+              : p.kind === PROVIDER_KIND_LCW_GPT
+                ? providerKindOption(p.kind).keyPlaceholder
+                : 'API Key (not required for local LM Studio)'
           }
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
@@ -111,7 +138,7 @@ export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider
                 `Discovered ${updated.models.length} model(s): ${updated.models.map((m) => m.id).join(', ')}`
               );
             } catch (err: unknown) {
-              setTestResult(String(err));
+              setTestResult(withProviderKindHint(p.kind, String(err)));
             } finally {
               setBusy(false);
             }
@@ -126,7 +153,8 @@ export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider
             setBusy(true);
             try {
               const res = await store.testProvider(p.id, p.defaultModel);
-              setTestResult(`${res.success ? '✓' : '✕'} ${res.message} (${res.latencyMs}ms)`);
+              const message = res.success ? res.message : withProviderKindHint(p.kind, res.message);
+              setTestResult(`${res.success ? '✓' : '✕'} ${message} (${res.latencyMs}ms)`);
             } finally {
               setBusy(false);
             }
@@ -140,6 +168,7 @@ export const ProviderCard: React.FC<{ provider: ProviderViewDto }> = ({ provider
         <div
           style={{
             fontSize: 12,
+            whiteSpace: 'pre-wrap',
             color: testResult.startsWith('✕') || testResult.includes('Error') ? 'var(--danger)' : 'var(--success)'
           }}
         >

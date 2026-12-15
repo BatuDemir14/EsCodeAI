@@ -3,6 +3,7 @@ import { useAgentsStore } from '../features/agents/store';
 import { useCheckpointStore } from '../features/chat/checkpointStore';
 import { useChatStore } from '../features/chat/store';
 import { resetWorkspaceGate } from '../features/chat/tabs/workspaceGate';
+import { useCodeGraphAskStore } from '../features/codeGraph/ask/store';
 import { useCodeGraphStore } from '../features/codeGraph/store';
 import { stopCodeIndexPolling, useCodeIndexStore } from '../features/codeIndex/store';
 import { useDiagnosticsStore } from '../features/diagnostics/store';
@@ -26,6 +27,7 @@ const stores = [
   useCheckpointStore,
   useCodeIndexStore,
   useCodeGraphStore,
+  useCodeGraphAskStore,
   useDiagnosticsStore,
   useEditorStore,
   useMarkdownViewStore,

@@ -4,6 +4,7 @@ using EsCode.Application.Services;
 using EsCode.Application.Services.Agent;
 using EsCode.Application.Services.Agent.Compaction;
 using EsCode.Application.Services.BackgroundJobs;
+using EsCode.Application.Services.CodeIndex.Ask;
 using EsCode.Application.Services.Commands;
 using EsCode.Application.Services.Completion;
 using EsCode.Application.Services.Diagnostics;
@@ -194,6 +195,10 @@ public static class DependencyInjection
         services.AddSingleton(_ => new InlineCompletionBackoff(TimeProvider.System));
         services.AddSingleton<InlineCompletionUsageTracker>();
         services.AddSingleton<IInlineCompletionService, InlineCompletionService>();
+
+        // "Ask the graph" in the code graph view: read-only, one model call per question
+        services.AddSingleton<CodeGraphAskContextBuilder>();
+        services.AddSingleton<ICodeGraphAskService, CodeGraphAskService>();
 
         // Observability (issue #59): turn traces written in the background, redacted session exports
         services.AddSingleton<ITurnTraceRepository, TurnTraceRepository>();

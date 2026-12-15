@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react';
 import { nodeCount } from '../graphData';
 import { fitView, layoutGraph, zoomAt, type ViewTransform } from '../layout';
+import type { GraphHighlight } from '../ask/answerView';
+import { HELP } from '../help';
 import type { CodeGraph, CodeGraphNode } from '../types';
 import { GraphScene } from './GraphScene';
 
@@ -10,11 +12,19 @@ export interface GraphCanvasProps {
   onOpenNode: (node: CodeGraphNode) => void;
   /** Omit to hide the "expand neighbours" control (the chat card). */
   onExpandNode?: (node: CodeGraphNode) => void;
+  /** Omit to hide the "remove from graph" control (the chat card). */
+  onRemoveNode?: (node: CodeGraphNode) => void;
+  /** A click on a file picks it for a question instead of opening it. */
+  selecting?: boolean;
   expandingId?: string | null;
   showRoots: boolean;
   /** Zoom with the plain mouse wheel. Off inside scrolling content, where Ctrl/⌘ + wheel zooms instead. */
   wheelZoom?: boolean;
   className?: string;
+  /** Files and edges an answer refers to: emphasised, the rest dimmed. */
+  highlight?: GraphHighlight | null;
+  /** The file picked as the focus of a question. */
+  selectedId?: string | null;
 }
 
 const PAN_STEP = 60;
@@ -28,10 +38,14 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
   graph,
   onOpenNode,
   onExpandNode,
+  onRemoveNode,
+  selecting = false,
   expandingId = null,
   showRoots,
   wheelZoom = false,
-  className
+  className,
+  highlight = null,
+  selectedId = null
 }) => {
   const layout = useMemo(() => layoutGraph(graph), [graph]);
   const viewport = useRef<HTMLDivElement>(null);
@@ -88,7 +102,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
         <button
           type="button"
           className="icon-btn"
-          title="Yakınlaştır (+)"
+          title={HELP.zoomIn}
           aria-label="Yakınlaştır"
           onClick={() => zoom(ZOOM_STEP)}
         >
@@ -97,13 +111,13 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
         <button
           type="button"
           className="icon-btn"
-          title="Uzaklaştır (-)"
+          title={HELP.zoomOut}
           aria-label="Uzaklaştır"
           onClick={() => zoom(1 / ZOOM_STEP)}
         >
           <ZoomOut size={14} />
         </button>
-        <button type="button" className="icon-btn" title="Tümünü sığdır (0)" aria-label="Tümünü sığdır" onClick={fit}>
+        <button type="button" className="icon-btn" title={HELP.fit} aria-label="Tümünü sığdır" onClick={fit}>
           <Maximize size={14} />
         </button>
         <span className="cg-zoom-value" aria-live="polite">
@@ -145,9 +159,13 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
               activeId={activeId}
               showRoots={showRoots}
               expandingId={expandingId}
+              highlight={highlight}
+              selectedId={selectedId}
               onActivate={setActiveId}
               onOpen={onOpenNode}
               onExpand={onExpandNode}
+              onRemove={onRemoveNode}
+              selecting={selecting}
             />
           </g>
         </svg>

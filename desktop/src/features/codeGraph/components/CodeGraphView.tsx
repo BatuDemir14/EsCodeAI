@@ -1,19 +1,19 @@
-import React, { useEffect } from 'react';
-import { Search, Waypoints, X } from 'lucide-react';
+import React, { useEffect, useMemo } from 'react';
+import { RotateCcw, Undo2 } from 'lucide-react';
 import { useCodeIndexStore } from '../../codeIndex/store';
 import { useWorkspaceRoots } from '../../explorer/store';
+import { answerHighlight } from '../ask/answerView';
+import { GraphAskPanel } from '../ask/GraphAskPanel';
+import { latestAnswer, useCodeGraphAskStore } from '../ask/store';
 import { nodeCount, truncationNotes } from '../graphData';
+import { HELP } from '../help';
 import { openGraphNode, useCodeGraphStore } from '../store';
-import type { CodeGraphDirection, CodeGraphNode } from '../types';
+import type { CodeGraphNode } from '../types';
+import { CodeGraphHeader } from './CodeGraphHeader';
 import GraphCanvas from './GraphCanvas';
+import { GraphExamples, GraphGuide } from './GraphGuide';
 import { GraphLayerList } from './GraphLayerList';
 import { GraphLegend } from './GraphLegend';
-
-const DIRECTIONS: { value: CodeGraphDirection; label: string }[] = [
-  { value: 'both', label: 'İki yön' },
-  { value: 'dependencies', label: 'Yalnızca kullandıkları' },
-  { value: 'dependents', label: 'Yalnızca kullananlar' }
-];
 
 /** What the body shows when there is no drawing: why, and what to do about it. */
 const GraphNotice: React.FC<{ children: React.ReactNode; role?: 'status' | 'alert' }> = ({
@@ -28,13 +28,20 @@ const GraphNotice: React.FC<{ children: React.ReactNode; role?: 'status' | 'aler
 /**
  * "Kod Grafiği": search a concept or symbol and explore the files connected to it, grouped into inferred
  * layers. Loaded lazily (see App). Clicking a file opens it in the editor and closes the view; the graph is
- * kept, so the view shows it again when reopened.
+ * kept, so the view shows it again when reopened. "+" adds a file's neighbours, "×" takes a file out again,
+ * "Geri al" and "Grafiği temizle" undo; "Modele sor" asks the model about what is on screen.
  */
 const CodeGraphView: React.FC = () => {
   const roots = useWorkspaceRoots();
-  const { query, depth, direction, graph, status, error, expandingId } = useCodeGraphStore();
-  const { closeView, setQuery, setDepth, setDirection, search, expand } = useCodeGraphStore.getState();
+  const { graph, status, error, expandingId, guideOpen, undoStack, baseGraph } = useCodeGraphStore();
+  const { closeView, expand, removeNode, undo, resetGraph } = useCodeGraphStore.getState();
   const showRoots = roots.length > 1;
+  const { panelOpen: asking, selectedId, entries } = useCodeGraphAskStore();
+  const answered = latestAnswer(entries);
+  const highlight = useMemo(
+    () => (graph && answered ? answerHighlight(graph, answered.response!.answer!, answered.focusId) : null),
+    [graph, answered]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -45,6 +52,8 @@ const CodeGraphView: React.FC = () => {
   }, [closeView]);
 
   const openNode = (node: CodeGraphNode) => {
+    // While asking, a click picks the file the next question is about.
+    if (asking) return useCodeGraphAskStore.getState().selectNode(node.id);
     openGraphNode(node);
     closeView();
   };
@@ -52,55 +61,62 @@ const CodeGraphView: React.FC = () => {
     const index = useCodeIndexStore.getState();
     for (const root of roots) void index.build(root.path, false);
   };
+  const onExpand = (node: CodeGraphNode) => void expand(node.id);
+  const onRemove = (node: CodeGraphNode) => removeNode(node.id);
   const count = graph ? nodeCount(graph) : 0;
   const notes = graph ? truncationNotes(graph) : [];
+  const drawn = roots.length > 0 && status !== 'loading' && status !== 'error' && !!graph?.indexed && count > 0;
 
-  let body: React.ReactNode;
+  let main: React.ReactNode;
   if (roots.length === 0) {
-    body = <GraphNotice>Grafiği görmek için önce bir proje klasörü açın.</GraphNotice>;
+    main = <GraphNotice>Grafiği görmek için önce bir proje klasörü açın.</GraphNotice>;
   } else if (status === 'loading') {
-    body = <GraphNotice>Grafik hazırlanıyor…</GraphNotice>;
+    main = <GraphNotice>Grafik hazırlanıyor…</GraphNotice>;
   } else if (status === 'error') {
-    body = <GraphNotice role="alert">Grafik alınamadı: {error}</GraphNotice>;
+    main = <GraphNotice role="alert">Grafik alınamadı: {error}</GraphNotice>;
   } else if (!graph) {
-    body = <GraphNotice>Bir kavram, sembol ya da dosya adı yazıp arayın (ör. “payment”, “ToolBroker”).</GraphNotice>;
+    main = (
+      <GraphNotice>
+        <p>Bir kavram, sembol ya da dosya adı yazıp arayın (ör. “payment”, “ToolBroker”).</p>
+        <p>Ne yapabilirsiniz? Bir örneğe tıklayın, arama kutusu dolsun:</p>
+        <GraphExamples />
+      </GraphNotice>
+    );
   } else if (!graph.indexed) {
-    body = (
+    main = (
       <GraphNotice>
         <p>Bu çalışma alanı henüz indekslenmedi. Grafik kod indeksinden üretilir.</p>
-        <button type="button" className="btn btn-primary" onClick={buildIndexes}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          title="Açık klasörlerin kod indeksini oluşturur."
+          onClick={buildIndexes}
+        >
           İndeksle
         </button>
       </GraphNotice>
     );
   } else if (count === 0) {
-    body = (
+    main = (
       <GraphNotice>
         “{graph.query}” ile eşleşen sembol ya da dosya yok. Kodda geçen adı deneyin (ör. kavramın İngilizce adı).
       </GraphNotice>
     );
   } else {
-    body = (
-      <div className="cg-body">
-        <GraphCanvas
-          graph={graph}
-          showRoots={showRoots}
-          wheelZoom
-          expandingId={expandingId}
-          onOpenNode={openNode}
-          onExpandNode={(node) => void expand(node.id)}
-          className="cg-canvas-main"
-        />
-        <aside className="cg-side" aria-label="Liste görünümü">
-          <GraphLayerList
-            graph={graph}
-            showRoots={showRoots}
-            defaultOpen
-            onOpenNode={openNode}
-            onExpandNode={(node) => void expand(node.id)}
-          />
-        </aside>
-      </div>
+    main = (
+      <GraphCanvas
+        graph={graph}
+        showRoots={showRoots}
+        wheelZoom
+        expandingId={expandingId}
+        onOpenNode={openNode}
+        onExpandNode={onExpand}
+        onRemoveNode={onRemove}
+        selecting={asking}
+        className="cg-canvas-main"
+        highlight={asking ? highlight : null}
+        selectedId={asking ? selectedId : null}
+      />
     );
   }
 
@@ -113,70 +129,31 @@ const CodeGraphView: React.FC = () => {
       }}
     >
       <div className="cg-dialog" role="dialog" aria-modal="true" aria-label="Kod Grafiği">
-        <header className="cg-header">
-          <h2>
-            <Waypoints size={16} aria-hidden="true" /> Kod Grafiği
-          </h2>
-          <form
-            className="cg-search"
-            role="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void search();
-            }}
-          >
-            <input
-              className="input-field"
-              autoFocus
-              aria-label="Kavram, sembol ya da dosya adı"
-              placeholder="Kavram ya da sembol (ör. payment, ToolBroker)"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <label>
-              Derinlik
-              <select className="input-field" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
-                {[1, 2, 3, 4].map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Yön
-              <select
-                className="input-field"
-                value={direction}
-                onChange={(e) => setDirection(e.target.value as CodeGraphDirection)}
-              >
-                {DIRECTIONS.map((d) => (
-                  <option key={d.value} value={d.value}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="submit" className="btn btn-primary" disabled={!query.trim() || status === 'loading'}>
-              <Search size={13} aria-hidden="true" /> Ara
-            </button>
-          </form>
-          <button
-            type="button"
-            className="icon-btn"
-            title="Kapat (Esc)"
-            aria-label="Kod Grafiğini kapat"
-            onClick={closeView}
-          >
-            <X size={16} />
-          </button>
-        </header>
+        <CodeGraphHeader />
 
-        {graph && graph.indexed && count > 0 && status !== 'loading' && (
+        {drawn && graph && (
           <div className="cg-summary" role="status">
             <span>
               “{graph.query}”: {count} dosya · {graph.layers.length} katman · {graph.edges.length} bağlantı
             </span>
+            <button
+              type="button"
+              className="cg-link-btn"
+              title={HELP.undo}
+              disabled={undoStack.length === 0}
+              onClick={undo}
+            >
+              <Undo2 size={11} aria-hidden="true" /> Geri al
+            </button>
+            <button
+              type="button"
+              className="cg-link-btn"
+              title={HELP.reset}
+              disabled={!baseGraph || baseGraph === graph}
+              onClick={resetGraph}
+            >
+              <RotateCcw size={11} aria-hidden="true" /> Grafiği temizle
+            </button>
             {graph.unindexedRoots.length > 0 && (
               <span className="cg-warning">İndekslenmemiş kökler grafikte yok: {graph.unindexedRoots.join(', ')}</span>
             )}
@@ -189,7 +166,24 @@ const CodeGraphView: React.FC = () => {
           </div>
         )}
 
-        {body}
+        {guideOpen && <GraphGuide />}
+
+        <div className="cg-body">
+          {main}
+          {roots.length > 0 && asking && <GraphAskPanel onBuildIndexes={buildIndexes} />}
+          {drawn && graph && !asking && (
+            <aside className="cg-side" aria-label="Liste görünümü" title={HELP.list}>
+              <GraphLayerList
+                graph={graph}
+                showRoots={showRoots}
+                defaultOpen
+                onOpenNode={openNode}
+                onExpandNode={onExpand}
+                onRemoveNode={onRemove}
+              />
+            </aside>
+          )}
+        </div>
         <GraphLegend />
       </div>
     </div>

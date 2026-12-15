@@ -1,0 +1,111 @@
+/* Interactive Drag Splitters (Vertical & Horizontal) */
+body.resizing-col,
+body.resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.resizing-row,
+body.resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
+}
+
+.pane-resizer-x {
+  width: 6px;
+  cursor: col-resize;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+  z-index: 20;
+}
+.pane-resizer-x::after {
+  content: '';
+  width: 2px;
+  height: 28px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transition:
+    background 0.12s,
+    height 0.12s;
+}
+.pane-resizer-x:hover,
+.pane-resizer-x.dragging {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.pane-resizer-x:hover::after,
+.pane-resizer-x.dragging::after {
+  background: var(--accent);
+  height: 44px;
+}
+
+.pane-resizer-y {
+  height: 6px;
+  cursor: row-resize;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+  z-index: 20;
+}
+.pane-resizer-y::after {
+  content: '';
+  height: 2px;
+  width: 34px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transition:
+    background 0.12s,
+    width 0.12s;
+}
+.pane-resizer-y:hover,
+.pane-resizer-y.dragging {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.pane-resizer-y:hover::after,
+.pane-resizer-y.dragging::after {
+  background: var(--accent);
+  width: 54px;
+}
+
+.collapsed-dock-bar {
+  height: 26px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.collapsed-chat-strip {
+  width: 30px;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  gap: 10px;
+  flex-shrink: 0;
+}

@@ -1,0 +1,10 @@
+{
+  "name": "solve",
+  "expect": ["success"],
+  "steps": [
+    { "toolCalls": [ { "tool": "list_directory", "args": { "path": "." } } ] },
+    { "toolCalls": [ { "tool": "write_file", "args": { "path": "calc.py", "content": { "$file": "files/calc.py" } } } ] },
+    { "toolCalls": [ { "tool": "run_terminal", "args": { "command": "{{python}} -B calc.py 2+3" } } ] },
+    { "text": "calc.py is in place: a recursive-descent parser with the requested output and error format." }
+  ]
+}

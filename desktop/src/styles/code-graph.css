@@ -1,0 +1,410 @@
+/* Code graph: the "Kod Grafiği" view, the drawing and the chat card. Colours come from the theme tokens. */
+
+.cg-dialog {
+  width: min(1320px, 96vw);
+  height: min(860px, 92vh);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  color: var(--text-primary);
+}
+.cg-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.cg-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cg-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cg-search > .input-field {
+  flex: 1;
+  min-width: 120px;
+}
+.cg-search label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.cg-search select.input-field {
+  width: auto;
+  padding: 4px 6px;
+}
+.cg-search .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cg-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 6px 14px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cg-warning {
+  color: var(--warning);
+  font-size: 11.5px;
+  margin: 0;
+}
+.cg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.cg-side {
+  width: 330px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border-subtle);
+  overflow-y: auto;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+}
+.cg-notice {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.cg-notice p {
+  margin: 0;
+}
+
+/* The drawing */
+.cg-canvas {
+  position: relative;
+  min-width: 0;
+  background: var(--bg-root);
+}
+.cg-canvas-main {
+  flex: 1;
+}
+.cg-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.cg-viewport:active {
+  cursor: grabbing;
+}
+.cg-viewport:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cg-svg {
+  display: block;
+  user-select: none;
+}
+.cg-zoom-bar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 2px 2px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+}
+.cg-zoom-value {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  min-width: 34px;
+  text-align: right;
+}
+.cg-band rect {
+  fill: var(--bg-panel);
+  stroke: var(--border-subtle);
+}
+.cg-band text {
+  fill: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.cg-node {
+  cursor: pointer;
+  outline: none;
+}
+.cg-node-box {
+  fill: var(--bg-elevated);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.cg-node.is-seed .cg-node-box {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  fill: var(--accent-soft);
+}
+.cg-node:hover .cg-node-box {
+  fill: var(--bg-hover);
+}
+.cg-node:focus-visible .cg-node-box {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+.cg-node-title {
+  fill: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.cg-node-path {
+  fill: var(--text-muted);
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+}
+.cg-node.is-dim,
+.cg-edge.is-dim {
+  opacity: 0.22;
+}
+.cg-node-action {
+  opacity: 0;
+  outline: none;
+}
+.cg-node:hover .cg-node-action,
+.cg-node:focus-within .cg-node-action,
+.cg-node-action:focus-visible {
+  opacity: 1;
+}
+.cg-node-action rect {
+  fill: var(--bg-surface);
+  stroke: var(--border-strong);
+}
+.cg-node-action:hover rect,
+.cg-node-action:focus-visible rect {
+  stroke: var(--accent);
+}
+.cg-node-action path {
+  stroke: var(--text-primary);
+  stroke-width: 1.4;
+  fill: none;
+}
+.cg-node-action[aria-busy='true'] {
+  opacity: 0.5;
+}
+.cg-edge {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.2;
+  opacity: 0.75;
+}
+.cg-edge-calls {
+  stroke: var(--accent);
+}
+.cg-edge-references {
+  stroke: var(--purple);
+}
+.cg-edge-inherits {
+  stroke: var(--success);
+}
+.cg-edge-implements {
+  stroke: var(--warning);
+}
+.cg-edge.is-cross-root {
+  stroke-dasharray: 6 4;
+  stroke-width: 1.8;
+}
+.cg-edge.is-active {
+  opacity: 1;
+  stroke-width: 2.2;
+}
+
+/* Legend and the "inferred" note */
+.cg-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.cg-legend-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cg-legend-kinds li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cg-inferred-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* The list twin of the drawing */
+.cg-list-layer {
+  margin-bottom: 6px;
+}
+.cg-list-layer > summary,
+.cg-card-list > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  padding: 3px 0;
+}
+.cg-list-count {
+  font-weight: 500;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.cg-list-layer ul {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0 0 0 10px;
+}
+.cg-list-layer li {
+  padding: 2px 0;
+  border-left: 2px solid transparent;
+  padding-left: 6px;
+}
+.cg-list-layer li.is-seed {
+  border-left-color: var(--accent);
+}
+.cg-list-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cg-list-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+}
+.cg-list-open:hover {
+  background: var(--bg-hover);
+}
+.cg-list-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.cg-list-path {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cg-list-relation {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  padding-left: 4px;
+}
+
+/* The chat card */
+.cg-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  background: var(--bg-panel);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.cg-card-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.cg-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.cg-card-counts {
+  color: var(--text-secondary);
+  font-size: 11px;
+  flex: 1;
+}
+.cg-card-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  font-size: 11px;
+}
+.cg-card-layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cg-card-canvas {
+  height: 250px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.cg-card-canvas.cg-notice {
+  padding: 0;
+}
+.cg-card-list .cg-list {
+  margin-top: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.code-index-graph {
+  margin-left: auto;
+}

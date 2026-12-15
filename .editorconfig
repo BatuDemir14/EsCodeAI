@@ -1,0 +1,87 @@
+# Shared editor and analyzer settings for the whole repository.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+[*.{cs,csproj,props,sln}]
+indent_size = 4
+
+[*.{ts,tsx,js,cjs,mjs,json,css,html,yml,yaml,md}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+# Layout
+csharp_style_namespace_declarations = file_scoped:warning
+dotnet_sort_system_directives_first = true
+csharp_new_line_before_open_brace = all
+csharp_prefer_braces = when_multiline:suggestion
+
+# Naming: interfaces start with I, private fields are _camelCase
+dotnet_naming_rule.interfaces_start_with_i.severity = warning
+dotnet_naming_rule.interfaces_start_with_i.symbols = interfaces
+dotnet_naming_rule.interfaces_start_with_i.style = prefix_i
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_style.prefix_i.capitalization = pascal_case
+dotnet_naming_style.prefix_i.required_prefix = I
+
+# Naming: constants and static fields are PascalCase
+dotnet_naming_rule.constants_pascal.severity = warning
+dotnet_naming_rule.constants_pascal.symbols = constants
+dotnet_naming_rule.constants_pascal.style = pascal
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_rule.static_fields_pascal.severity = warning
+dotnet_naming_rule.static_fields_pascal.symbols = static_fields
+dotnet_naming_rule.static_fields_pascal.style = pascal
+dotnet_naming_symbols.static_fields.applicable_kinds = field
+dotnet_naming_symbols.static_fields.applicable_accessibilities = *
+dotnet_naming_symbols.static_fields.required_modifiers = static
+dotnet_naming_style.pascal.capitalization = pascal_case
+
+dotnet_naming_rule.private_fields_underscore.severity = warning
+dotnet_naming_rule.private_fields_underscore.symbols = private_instance_fields
+dotnet_naming_rule.private_fields_underscore.style = underscore_camel
+dotnet_naming_symbols.private_instance_fields.applicable_kinds = field
+dotnet_naming_symbols.private_instance_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore_camel.capitalization = camel_case
+dotnet_naming_style.underscore_camel.required_prefix = _
+
+# Analyzer rules deliberately relaxed. Each line is a decision, not an oversight.
+# Culture-sensitive formatting/comparison: fixing changes runtime behaviour, so it is a separate task.
+dotnet_diagnostic.CA1305.severity = suggestion
+dotnet_diagnostic.CA1310.severity = suggestion
+# LoggerMessage source generation is not worth it at this log volume.
+dotnet_diagnostic.CA1848.severity = suggestion
+# Injected services keep instance methods even when one does not touch instance state, so callers depend on the object, not on statics.
+dotnet_diagnostic.CA1822.severity = suggestion
+# Public names kept for compatibility: IToolBroker.ExecuteToolAsync(call), ToolPermissionFlags.
+dotnet_diagnostic.CA1716.severity = none
+dotnet_diagnostic.CA1711.severity = none
+
+# Files owned by open refactors; tighten when those land.
+[backend/EsCode.Application/Services/AgentOrchestrator.cs]
+# Issue #5 splits this file.
+dotnet_diagnostic.CA2016.severity = suggestion
+dotnet_diagnostic.CA1875.severity = suggestion
+dotnet_diagnostic.CA1822.severity = suggestion
+
+[backend/EsCode.Application/Services/AiWorkspaceService.cs]
+# Issue #10 replaces this service.
+dotnet_diagnostic.CA1869.severity = suggestion
+
+[backend/EsCode.Infrastructure/Terminal/ProcessTerminalService.cs]
+# Cancellation is handled by killing the process tree; forwarding the token would change that behaviour.
+dotnet_diagnostic.CA2016.severity = suggestion
+
+[backend/EsCode.Tests/**.cs]
+# Test_Names_Use_Underscores and inline expected arrays are fine in tests.
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1861.severity = none

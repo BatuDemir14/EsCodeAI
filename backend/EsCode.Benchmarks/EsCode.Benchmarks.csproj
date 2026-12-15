@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- In-process composition of the same services as the API: no ASP.NET, no HTTP host, no port. -->
+  <ItemGroup>
+    <ProjectReference Include="..\EsCode.Application\EsCode.Application.csproj" />
+    <ProjectReference Include="..\EsCode.Infrastructure\EsCode.Infrastructure.csproj" />
+    <ProjectReference Include="..\EsCode.Domain\EsCode.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+  </ItemGroup>
+
+  <!-- The task set (prompts, starter files, hidden verification, scripted model scripts) ships next to the runner. -->
+  <ItemGroup>
+    <Content Include="Suite\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

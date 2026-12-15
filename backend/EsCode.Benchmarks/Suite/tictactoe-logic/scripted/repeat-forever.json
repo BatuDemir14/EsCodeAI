@@ -1,0 +1,9 @@
+{
+  "name": "repeat-forever",
+  "description": "The scripted model repeats one identical call forever; the agent's loop guard (or a runner cap) must stop it.",
+  "expect": ["loop_guard", "cap_hit"],
+  "limits": { "maxModelRoundTrips": 12, "maxToolCalls": 12 },
+  "steps": [
+    { "toolCalls": [ { "tool": "list_directory", "args": { "path": "." } } ], "repeatForever": true }
+  ]
+}

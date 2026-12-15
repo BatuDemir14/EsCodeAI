@@ -1,10 +1,10 @@
+using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using System.Text.Json;
 
 namespace EsCode.Tests;
 
@@ -22,6 +22,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(_dbPath);
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         _provider = services.BuildServiceProvider();
     }
 
@@ -333,6 +334,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "reverify.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
@@ -393,6 +395,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "plan-workflow.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
@@ -431,7 +434,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
         var savePlanRecord = Assert.Single(planEvents
             .Where(e => e.Type == "tool_result" && e.Tool?.ToolName == "save_plan")
             .Select(e => e.Tool!));
-        var planPath = JsonDocument.Parse(savePlanRecord.ArgumentsJson).RootElement.GetProperty("path").GetString();
+        var planPath = JsonElement.Parse(savePlanRecord.ArgumentsJson).GetProperty("path").GetString();
         Assert.NotNull(planPath);
         Assert.StartsWith("plans/plan-", planPath, StringComparison.Ordinal);
         var fullPlanPath = Path.Combine(workspace, planPath!.Replace('/', Path.DirectorySeparatorChar));
@@ -520,6 +523,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "loop-guard.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
@@ -578,6 +582,7 @@ public sealed class EsCodeArchitectureAndIntegrationTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "no-double-approval.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));
@@ -606,7 +611,7 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
         }
 
         var savePlan = Assert.Single(planEvts.Where(e => e.Type == "tool_result" && e.Tool?.ToolName == "save_plan").Select(e => e.Tool!));
-        var planPath = JsonDocument.Parse(savePlan.ArgumentsJson).RootElement.GetProperty("path").GetString()!;
+        var planPath = JsonElement.Parse(savePlan.ArgumentsJson).GetProperty("path").GetString()!;
         var savedMd = await File.ReadAllTextAsync(Path.Combine(workspace, planPath.Replace('/', Path.DirectorySeparatorChar)));
         Assert.DoesNotContain("jira_clone_architecture.md", savedMd);
         Assert.DoesNotContain("Please approve to begin Phase 1", savedMd);
@@ -738,6 +743,7 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
     {
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "term-approval.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         using var sp = services.BuildServiceProvider();
 
         var approvalSvc = sp.GetRequiredService<ITerminalApprovalService>();
@@ -751,13 +757,16 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
 
         // 1. Policy matrix verification: "ask" vs "auto_build" vs "auto_all" vs CommandAllowlist
         var askSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "ask" };
-        Assert.False(approvalSvc.RequiresApproval("git status", askSettings)); // Read-only never needs approval
+        Assert.False(approvalSvc.RequiresApproval("pwd", askSettings)); // Provably harmless never needs approval
+        Assert.True(approvalSvc.RequiresApproval("git status", askSettings)); // issue #52: .git/config can make git run commands
         Assert.True(approvalSvc.RequiresApproval("npm install", askSettings));
         Assert.True(approvalSvc.RequiresApproval("dotnet build", askSettings));
 
         var autoBuildSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "auto_build" };
         Assert.False(approvalSvc.RequiresApproval("dotnet build --nologo", autoBuildSettings));
-        Assert.False(approvalSvc.RequiresApproval("npm run build", autoBuildSettings));
+        // npm scripts are judged by their body; without a working directory to read package.json from, they ask.
+        Assert.True(approvalSvc.RequiresApproval("npm run build", autoBuildSettings));
+        Assert.False(approvalSvc.RequiresApproval("dotnet test", autoBuildSettings));
         Assert.True(approvalSvc.RequiresApproval("npm install", autoBuildSettings)); // Mutating install still asks!
 
         var allowlistSettings = new AppSettings
@@ -769,7 +778,10 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
         Assert.False(approvalSvc.RequiresApproval("npm install --no-audit", allowlistSettings));
 
         var autoAllSettings = new AppSettings { ActiveWorkspacePath = workspace, TerminalApprovalPolicy = "auto_all" };
-        Assert.False(approvalSvc.RequiresApproval("npm install", autoAllSettings));
+        // Issue #52: auto_all no longer skips commands that are not provably safe; the exact entry points stay free.
+        Assert.True(approvalSvc.RequiresApproval("npm install", autoAllSettings));
+        Assert.False(approvalSvc.RequiresApproval("dotnet test", autoAllSettings));
+        Assert.True(approvalSvc.RequiresApproval("rm -rf src", autoAllSettings));
 
         // 2. Live interactive approval flow via RunTerminalTool: Reject blocks, ApproveAndAllowAlways runs & updates settings!
         await settingsSvc.SaveSettingsAsync(askSettings);
@@ -784,8 +796,10 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
             approvalSvc.ResolveApproval(prompt.ApprovalId, nextDecision);
         });
 
+        // "echo a; echo b" runs unchanged in PowerShell (Windows) and /bin/sh (macOS/Linux). The ';' matters:
+        // a bare "echo ..." is classified read-only and would skip the approval gate this test exercises.
         var rejectedCall = await broker.ExecuteToolAsync(
-            new LlmToolCall("t1", "run_terminal", "{\"command\":\"Write-Host 'install step'\"}"),
+            new LlmToolCall("t1", "run_terminal", "{\"command\":\"echo install-step; echo done\"}"),
             new ToolExecutionContext(workspace, agentMode, askSettings, sessionId));
         Assert.NotNull(capturedPrompt);
         Assert.False(rejectedCall.Success);
@@ -793,9 +807,10 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
 
         nextDecision = TerminalApprovalDecision.ApproveAndAllowAlways;
         var approvedCall = await broker.ExecuteToolAsync(
-            new LlmToolCall("t2", "run_terminal", "{\"command\":\"Write-Host 'build verified'\"}"),
+            new LlmToolCall("t2", "run_terminal", "{\"command\":\"echo build-verified; echo done\"}"),
             new ToolExecutionContext(workspace, agentMode, askSettings, sessionId));
         Assert.True(approvedCall.Success);
+        Assert.Contains("build-verified", approvedCall.ResultContent);
 
         var persistedSettings = await settingsSvc.GetSettingsAsync();
         Assert.Equal("auto_all", persistedSettings.TerminalApprovalPolicy);
@@ -822,6 +837,7 @@ Plan saved under `plans/jira_clone_architecture.md`. Please approve to begin Pha
 
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempDir, "deliverables.db"));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         var scriptedLlm = new ScriptedMockLlmClient();
         services.AddSingleton<ILlmClient>(scriptedLlm);
         services.AddSingleton<ILlmClientFactory>(new SingleMockClientFactory(scriptedLlm));

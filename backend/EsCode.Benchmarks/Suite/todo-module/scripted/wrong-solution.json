@@ -1,0 +1,9 @@
+{
+  "name": "wrong-solution",
+  "description": "The scripted model delivers a module that misses half of the spec; the hidden verification must fail.",
+  "expect": ["verification_failed"],
+  "steps": [
+    { "toolCalls": [ { "tool": "write_file", "args": { "path": "todo.js", "content": { "$file": "files/todo-wrong.js" } } } ] },
+    { "text": "Done." }
+  ]
+}

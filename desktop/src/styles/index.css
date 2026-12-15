@@ -1,0 +1,25 @@
+/* Order matters: these files were split from one stylesheet and rely on the original cascade order. */
+@import './tokens.css';
+@import './base.css';
+@import './topbar.css';
+@import './activity-bar.css';
+@import './sidebar.css';
+@import './workspace-roots.css';
+@import './splitters.css';
+@import './editor.css';
+@import './dock.css';
+@import './chat.css';
+@import './chat-sessions.css';
+@import './chat-code.css';
+@import './composer.css';
+@import './slash-todos.css';
+@import './controls.css';
+@import './statusbar.css';
+@import './settings.css';
+@import './overlays.css';
+@import './code-graph.css';
+@import './code-graph-ask.css';
+@import './hooks.css';
+@import './customize.css';
+@import './a11y.css';
+@import './updates.css';

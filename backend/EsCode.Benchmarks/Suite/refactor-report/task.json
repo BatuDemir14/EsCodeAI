@@ -1,0 +1,21 @@
+{
+  "id": "refactor-report",
+  "title": "Refactor with tests staying green",
+  "toolchain": "node",
+  "mode": "agent",
+  "prompt": {
+    "en": "`report.js` in this workspace builds a text report from `name,category,amount` lines in one long function. Refactor it without changing what `buildReport(csvText)` returns: the existing tests in `report.test.js` (run with `node report.test.js`) must keep passing and must not be edited.\n\nSplit the work into three functions and export them next to `buildReport` from `report.js`:\n- `parseRows(csvText)` returns `{ rows, skipped }`. `rows` is an array of `{ name, category, amount }` for every valid line in input order (`name` trimmed, `category` trimmed and lower-cased, `amount` a number); `skipped` is the number of invalid lines. Blank lines and lines starting with `#` are ignored and are not counted as skipped.\n- `summarize(rows)` returns `{ categories, total }`. `categories` is an array of `{ category, total, count }` sorted by total descending, then by category name ascending; `total` is the sum of all amounts.\n- `formatReport(summary, skipped)` returns the report text. `skipped` is optional and defaults to 0.\n\n`buildReport` must be implemented by calling these three functions.",
+    "tr": "Bu çalışma alanındaki `report.js`, `name,category,amount` satırlarından tek bir uzun fonksiyonla metin raporu üretiyor. `buildReport(csvText)` fonksiyonunun döndürdüğünü değiştirmeden yeniden düzenle: `report.test.js` içindeki mevcut testler (`node report.test.js` ile çalışır) geçmeye devam etmeli ve değiştirilmemelidir.\n\nİşi üç fonksiyona böl ve bunları `report.js` dosyasından `buildReport` ile birlikte dışa aktar:\n- `parseRows(csvText)`, `{ rows, skipped }` döndürür. `rows`, geçerli her satır için girdi sırasıyla `{ name, category, amount }` dizisidir (`name` kırpılmış, `category` kırpılmış ve küçük harfe çevrilmiş, `amount` sayı); `skipped` geçersiz satır sayısıdır. Boş satırlar ve `#` ile başlayan satırlar yok sayılır ve atlanan olarak sayılmaz.\n- `summarize(rows)`, `{ categories, total }` döndürür. `categories`, toplamı azalan, eşitlikte kategori adı artan sırada `{ category, total, count }` dizisidir; `total` tüm tutarların toplamıdır.\n- `formatReport(summary, skipped)` rapor metnini döndürür. `skipped` isteğe bağlıdır ve varsayılanı 0'dır.\n\n`buildReport` bu üç fonksiyon çağrılarak yazılmalıdır."
+  },
+  "limits": {
+    "wallTimeSeconds": 300,
+    "maxTurns": 1,
+    "maxModelRoundTrips": 25,
+    "maxToolCalls": 40,
+    "maxTokens": 250000
+  },
+  "verify": {
+    "args": ["__verify__/verify_report.js"],
+    "timeoutSeconds": 60
+  }
+}

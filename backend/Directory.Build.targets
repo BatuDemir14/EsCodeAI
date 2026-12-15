@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    TreeSitter.DotNet ships about 30 grammars for nine runtimes (roughly 590 MB). The code index uses five of
+    them, so only the tree-sitter core and those grammars are copied to the output (roughly 80 MB).
+  -->
+  <Target Name="EsCodeTrimTreeSitterGrammars" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <_EsCodeTreeSitterRuntime Include="@(RuntimeTargetsCopyLocalItems)" Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'TreeSitter.DotNet'" />
+      <_EsCodeTreeSitterNative Include="@(NativeCopyLocalItems)" Condition="'%(NativeCopyLocalItems.NuGetPackageId)' == 'TreeSitter.DotNet'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(_EsCodeTreeSitterRuntime)" />
+      <NativeCopyLocalItems Remove="@(_EsCodeTreeSitterNative)" />
+      <RuntimeTargetsCopyLocalItems Include="@(_EsCodeTreeSitterRuntime)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^(lib)?tree-sitter(-(c-sharp|typescript|tsx|javascript|python))?$'))" />
+      <NativeCopyLocalItems Include="@(_EsCodeTreeSitterNative)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^(lib)?tree-sitter(-(c-sharp|typescript|tsx|javascript|python))?$'))" />
+    </ItemGroup>
+  </Target>
+</Project>

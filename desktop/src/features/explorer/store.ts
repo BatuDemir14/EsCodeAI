@@ -147,7 +147,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     set({ tree, auditLogs });
     useGitStore.setState({ repos: [toRootStatus(root, gitStatus, rem.remoteUrl || '')] });
     useEditorStore.setState({ pendingDiffs });
-    useAgentsStore.setState({ skills, agentJobs });
+    useAgentsStore.setState((s) => ({ skills, agentJobs, customizationRevision: s.customizationRevision + 1 }));
   };
 
   /** Several roots: one tree and one Git status per root, pending diffs of every root. */
@@ -165,7 +165,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     set({ tree: addressTree(container), auditLogs });
     useGitStore.setState({ repos });
     useEditorStore.setState({ pendingDiffs });
-    useAgentsStore.setState({ skills, agentJobs });
+    useAgentsStore.setState((s) => ({ skills, agentJobs, customizationRevision: s.customizationRevision + 1 }));
   };
 
   return {

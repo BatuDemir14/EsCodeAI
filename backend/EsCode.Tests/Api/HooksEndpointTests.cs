@@ -80,7 +80,82 @@ public sealed class HooksEndpointTests : IClassFixture<EsCodeApiFactory>, IDispo
         Assert.True(WorkspaceFile(await ListAsync(client)).GetProperty("hooks")[0].GetProperty("enabled").GetBoolean());
     }
 
+    [Fact]
+    public async Task AProjectHook_CanBeAddedEditedAndDeleted_AndAChangedFileNeedsANewApproval()
+    {
+        WorkspaceHooks("""{ "hooks": { "Stop": [ { "command": "node lint.js" } ] }, "note": "keep me" }""");
+        using var client = _factory.CreateClient();
+        var fingerprint = WorkspaceFile(await ListAsync(client)).GetProperty("fingerprint").GetString();
+        await client.PostAsJsonAsync("/api/hooks/approve", new { workspaceRoot = _workspace, fingerprint });
+
+        var added = await client.PostAsJsonAsync("/api/hooks/entries", new
+        {
+            source = "workspace",
+            workspaceRoot = _workspace,
+            @event = "PostToolUse",
+            matcher = "write_file",
+            command = "npx prettier --write $ESCODE_FILE_PATH",
+            timeoutSeconds = 20
+        });
+        Assert.Equal(HttpStatusCode.OK, added.StatusCode);
+        var saved = JsonElement.Parse(await added.Content.ReadAsStringAsync());
+        Assert.True(saved.GetProperty("needsApproval").GetBoolean());
+        var file = WorkspaceFile(await ListAsync(client));
+        Assert.False(file.GetProperty("approved").GetBoolean());
+        Assert.Equal(2, file.GetProperty("hooks").GetArrayLength());
+        Assert.Contains("keep me", File.ReadAllText(Path.Combine(_workspace, ".escode", "hooks.json")), StringComparison.Ordinal);
+
+        var key = saved.GetProperty("key").GetString();
+        var edited = await client.PostAsJsonAsync("/api/hooks/entries", new
+        {
+            source = "workspace",
+            workspaceRoot = _workspace,
+            replaceKey = key,
+            @event = "PostToolUse",
+            matcher = "edit_file",
+            command = "npx prettier --write $ESCODE_FILE_PATH"
+        });
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        var hooks = WorkspaceFile(await ListAsync(client)).GetProperty("hooks");
+        Assert.Equal(2, hooks.GetArrayLength());
+        Assert.Contains(hooks.EnumerateArray(), h => h.GetProperty("matcher").GetString() == "edit_file");
+
+        var newKey = JsonElement.Parse(await edited.Content.ReadAsStringAsync()).GetProperty("key").GetString();
+        var deleted = await client.PostAsJsonAsync("/api/hooks/entries/delete", new { source = "workspace", workspaceRoot = _workspace, key = newKey });
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(1, WorkspaceFile(await ListAsync(client)).GetProperty("hooks").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task AProjectHook_ThatTheLoaderWouldRefuse_IsNotWritten()
+    {
+        WorkspaceHooks("""{ "hooks": {} }""");
+        using var client = _factory.CreateClient();
+
+        var shell = await client.PostAsJsonAsync("/api/hooks/entries", new
+        {
+            source = "workspace",
+            workspaceRoot = _workspace,
+            @event = "Stop",
+            command = "echo hi",
+            shell = true
+        });
+        var interpreter = await client.PostAsJsonAsync("/api/hooks/entries", new
+        {
+            source = "workspace",
+            workspaceRoot = _workspace,
+            @event = "Stop",
+            command = "bash -c \"rm -rf /\""
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, shell.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, interpreter.StatusCode);
+        Assert.Equal("""{ "hooks": {} }""", File.ReadAllText(Path.Combine(_workspace, ".escode", "hooks.json")));
+    }
+
     [Theory]
+    [InlineData("POST", "/api/hooks/entries")]
+    [InlineData("POST", "/api/hooks/entries/delete")]
     [InlineData("GET", "/api/hooks")]
     [InlineData("POST", "/api/hooks/approve")]
     [InlineData("POST", "/api/hooks/revoke")]

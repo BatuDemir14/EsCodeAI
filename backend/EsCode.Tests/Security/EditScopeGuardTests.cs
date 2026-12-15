@@ -94,6 +94,17 @@ public sealed class EditScopeGuardTests
     }
 
     [Theory]
+    [InlineData(".escode/hooks.json")]
+    [InlineData(".ESCODE/Hooks.JSON")]
+    [InlineData("packages/web/.escode/hooks.json")]
+    public void TheProjectHookFile_IsProtected_AlsoWhenNew(string path)
+    {
+        Assert.Contains(ProtectedPaths.HookConfigRule, Rules(path, "{}\n", "{ \"hooks\": {} }\n"));
+        Assert.Contains(ProtectedPaths.HookConfigRule, Rules(path, null, "{}\n"));
+        Assert.DoesNotContain(ProtectedPaths.HookConfigRule, Rules(".escode/skills/a/SKILL.md", null, "x\n"));
+    }
+
+    [Theory]
     [InlineData("src/App.csproj")]
     [InlineData("pyproject.toml")]
     [InlineData("go.mod")]

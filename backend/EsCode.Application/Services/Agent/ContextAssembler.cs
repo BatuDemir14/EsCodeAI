@@ -163,6 +163,7 @@ public sealed class ContextAssembler : IContextAssembler
             sb.Append(codeMap);
         }
         sb.Append(WebContentPromptSection.For(mode));
+        sb.Append(IdeFeaturesPromptSection.For(mode));
 
         var perTurn = new StringBuilder();
         var skills = (await _rulesSkillsService.GetSkillsAsync(workspace, ct)).Where(s => s.IsEnabled).ToList();

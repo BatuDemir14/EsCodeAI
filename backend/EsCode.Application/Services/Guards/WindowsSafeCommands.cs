@@ -2,7 +2,11 @@ namespace EsCode.Application.Services.Guards;
 
 /// <summary>
 /// The Windows part of <see cref="StrictSafeCommands"/> (PowerShell and cmd names, case-insensitive), with the same
-/// strictness as on POSIX: fixed flags only, no recursion, file operands inside the workspace.
+/// strictness as on POSIX: fixed flags only, no recursion, file operands inside the workspace. Classified per dialect:
+/// under cmd, every token starting with <c>/</c> or <c>-</c> is a switch (normalised to lower-case <c>/x</c> and
+/// rejected unless allowlisted) and no operand may contain <c>/</c> (cmd reads switches inside words, <c>dir foo/s</c>);
+/// under PowerShell, <c>dir</c>/<c>type</c> are Get-ChildItem/Get-Content and take PowerShell parameters only (a
+/// <c>/x</c> word is a path, which is never relative). The unknown dialect must be safe under both; POSIX never matches.
 /// <list type="bullet">
 /// <item><c>dir</c> (<c>/b /w /a /o /on /od /os /q</c>), <c>type</c> (files), <c>findstr</c> (<c>/i /n /l /r /b /e /x /v /m</c>, a
 /// pattern and files), <c>where</c> (plain names), <c>cd</c> without arguments;</item>
@@ -20,26 +24,51 @@ internal static class WindowsSafeCommands
     private static readonly HashSet<string> SelectStringSwitches = new(StringComparer.OrdinalIgnoreCase) { "-simplematch", "-casesensitive", "-notmatch", "-list", "-quiet" };
 
     /// <summary>The path operands when the command is a known-safe Windows command with allowed arguments; otherwise null.</summary>
-    public static List<string>? Operands(string program, List<string> args) => program.ToLowerInvariant() switch
+    public static List<string>? Operands(string program, List<string> args, ShellDialect dialect)
     {
-        "dir" => Plain(args, DirFlags, requireOperand: false, defaultOperand: "."),
-        "type" => Plain(args, [], requireOperand: true),
-        "findstr" => Findstr(args),
-        "where" => args.All(a => !a.StartsWith('-') && !a.StartsWith('/')) ? [] : null,
-        "cd" or "get-location" or "gl" => args.Count == 0 ? [] : null,
-        "get-childitem" or "gci" => Named(args, ChildItemSwitches, valueParameters: [], requireOperand: false, defaultOperand: "."),
-        "get-content" or "gc" => Named(args, [], valueParameters: ContentCounts, requireOperand: true),
-        "select-string" or "sls" => SelectString(args),
-        _ => null
-    };
+        switch (dialect)
+        {
+            case ShellDialect.Posix:
+                return null;
+            case ShellDialect.Unknown:
+                var asCmd = Operands(program, args, ShellDialect.Cmd);
+                var asPowerShell = Operands(program, args, ShellDialect.PowerShell);
+                return asCmd is null || asPowerShell is null ? null : asCmd.Union(asPowerShell).ToList();
+        }
 
-    private static List<string>? Plain(List<string> args, HashSet<string> flags, bool requireOperand, string? defaultOperand = null)
+        bool cmd = dialect == ShellDialect.Cmd;
+        return program.ToLowerInvariant() switch
+        {
+            "dir" when cmd => CmdStyle(args, DirFlags, requireOperand: false, defaultOperand: "."),
+            "dir" => Named(args, ChildItemSwitches, valueParameters: [], requireOperand: false, defaultOperand: "."),
+            "type" when cmd => CmdStyle(args, [], requireOperand: true),
+            "type" => Named(args, [], valueParameters: ContentCounts, requireOperand: true),
+            "findstr" => Findstr(args),
+            "where" => args.All(a => !a.StartsWith('-') && !a.StartsWith('/') && !a.Contains('/')) ? [] : null,
+            "cd" => args.Count == 0 ? [] : null,
+            "get-location" or "gl" when !cmd => args.Count == 0 ? [] : null,
+            "get-childitem" or "gci" when !cmd => Named(args, ChildItemSwitches, valueParameters: [], requireOperand: false, defaultOperand: "."),
+            "get-content" or "gc" when !cmd => Named(args, [], valueParameters: ContentCounts, requireOperand: true),
+            "select-string" or "sls" when !cmd => SelectString(args),
+            _ => null
+        };
+    }
+
+    /// <summary>A cmd switch: any token starting with <c>/</c> or <c>-</c>, as lower-case <c>/x</c>.</summary>
+    private static string? Switch(string token) =>
+        token.Length > 1 && token[0] is '/' or '-' ? "/" + token[1..].ToLowerInvariant() : null;
+
+    private static List<string>? CmdStyle(List<string> args, HashSet<string> flags, bool requireOperand, string? defaultOperand = null)
     {
         var operands = new List<string>();
         foreach (var a in args)
         {
-            if (flags.Contains(a)) continue;
-            if (!StrictSafeCommands.IsRelativePath(a)) return null;
+            if (Switch(a) is { } sw)
+            {
+                if (!flags.Contains(sw)) return null;
+                continue;
+            }
+            if (a.Contains('/') || !StrictSafeCommands.IsRelativePath(a)) return null;
             operands.Add(a);
         }
         if (operands.Count == 0)
@@ -50,12 +79,22 @@ internal static class WindowsSafeCommands
         return operands;
     }
 
+    /// <summary>findstr.exe parses <c>/x</c> and <c>-x</c> switches (any case) in both shells; the pattern may not look like one.</summary>
     private static List<string>? Findstr(List<string> args)
     {
-        var rest = args.Where(a => !FindstrFlags.Contains(a)).ToList();
-        if (rest.Count < 2 || rest.Any(a => a.StartsWith('/'))) return null;
+        var rest = new List<string>();
+        foreach (var a in args)
+        {
+            if (Switch(a) is { } sw)
+            {
+                if (!FindstrFlags.Contains(sw)) return null;
+                continue;
+            }
+            rest.Add(a);
+        }
+        if (rest.Count < 2) return null;
         var files = rest.Skip(1).ToList();
-        return files.All(StrictSafeCommands.IsRelativePath) ? files : null;
+        return files.All(f => !f.Contains('/') && StrictSafeCommands.IsRelativePath(f)) ? files : null;
     }
 
     /// <summary>PowerShell parameters: switches, numeric-valued parameters, <c>-Path</c>/<c>-LiteralPath</c> and positional paths.</summary>

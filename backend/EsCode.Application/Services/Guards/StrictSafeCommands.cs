@@ -49,7 +49,7 @@ public static class StrictSafeCommands
         var args = words.Skip(1).ToList();
 
         if (IsSafe(program, args) && OperandsInside(program, args, paths)) return Kind.Safe;
-        if (WindowsSafeCommands.Operands(program, args) is { } windowsOperands && AllInside(windowsOperands, paths)) return Kind.Safe;
+        if (WindowsSafeCommands.Operands(program, args, dialect) is { } windowsOperands && AllInside(windowsOperands, paths)) return Kind.Safe;
         return EntryPoints.Matches(program, args) ? Kind.EntryPoint : Kind.NotSafe;
     }
 
@@ -78,11 +78,15 @@ public static class StrictSafeCommands
         return AllInside(operands, paths);
     }
 
-    /// <summary>Every operand resolves inside the workspace and none is an environment (secret) file.</summary>
+    /// <summary>
+    /// Every operand resolves inside the workspace and none falls under any protection rule (fail closed: <c>.env*</c>
+    /// in any spelling, a path that cannot be normalised safely — trailing dots/spaces, streams, short names —, git
+    /// internals, lock files …). The working-directory default <c>.</c> of a bare listing is not a user operand.
+    /// </summary>
     private static bool AllInside(List<string> operands, PathProbe? paths)
     {
         if (operands.Count == 0) return true;
-        if (operands.Any(o => ProtectedPaths.RuleFor(o) == ProtectedPaths.EnvFileRule)) return false;
+        if (operands.Any(o => o != "." && (o.Contains(':') || o.Contains('~') || ProtectedPaths.RuleFor(o.TrimEnd('.', ' ')) is not null || ProtectedPaths.RuleFor(o) is not null))) return false;
         return paths?.IsInsideWorkspace is { } inside && operands.All(inside);
     }
 

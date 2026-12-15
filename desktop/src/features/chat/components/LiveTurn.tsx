@@ -3,7 +3,6 @@ import { ToolResultCards } from '../../codeGraph/components/ToolResultCards';
 import { HookRunLines } from '../../hooks/components/HookRunLines';
 import { useEditorStore } from '../../editor/store';
 import { useChatStore } from '../store';
-import { ApprovalPrompt } from './ApprovalPrompt';
 import { DiffCard } from './DiffCard';
 import { MessageContentRenderer } from './MessageContent';
 import { retryStatusText } from './retryStatusText';
@@ -22,17 +21,18 @@ function useLiveElapsedSeconds(): number {
   return liveElapsedSec;
 }
 
-/** The assistant turn that is currently streaming: status line, work trace, approvals, text and diffs. */
+/**
+ * The assistant turn that is currently streaming: status line, work trace, text and diffs. Its pending approvals are
+ * not shown here but by {@link PendingApprovalsDock} at the end of the conversation, below the streamed text.
+ */
 export const LiveTurn: React.FC = () => {
   const streamingTools = useChatStore((s) => s.streamingTools);
   const streamingText = useChatStore((s) => s.streamingText);
   const streamingReasoning = useChatStore((s) => s.streamingReasoning);
   const streamingDiffs = useChatStore((s) => s.streamingDiffs);
-  const pendingTerminalApprovals = useChatStore((s) => s.pendingTerminalApprovals);
   const retryStatus = useChatStore((s) => s.retryStatus);
   const isCompacting = useChatStore((s) => s.isCompacting);
   const hookRuns = useChatStore((s) => s.hookRuns);
-  const chat = useChatStore.getState();
   const editor = useEditorStore.getState();
   const openFile = (path: string) => void editor.openFile(path);
   const applyCode = editor.applyCodeBlock;
@@ -57,14 +57,6 @@ export const LiveTurn: React.FC = () => {
       <WorkTraceCollapsible isLive elapsedSec={liveElapsedSec} reasoning={streamingReasoning} tools={streamingTools} />
       <ToolResultCards tools={streamingTools} />
       <HookRunLines runs={hookRuns} />
-
-      {pendingTerminalApprovals.map((req) => (
-        <ApprovalPrompt
-          key={req.approvalId}
-          approval={req}
-          onResolve={(decision) => void chat.resolveTerminalApproval(req.approvalId, decision)}
-        />
-      ))}
 
       <MessageContentRenderer
         content={streamingText}

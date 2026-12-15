@@ -25,8 +25,11 @@ export function renderExplorerFileIcon(name: string) {
     case 'html':
       return <FileCode size={13.5} color="#fb923c" style={{ flexShrink: 0 }} />;
     case 'md':
+    case 'markdown':
+    case 'mdx':
+      return <FileText size={13.5} color="#60a5fa" style={{ flexShrink: 0 }} />;
     case 'txt':
-      return <FileText size={13.5} color="#93c5fd" style={{ flexShrink: 0 }} />;
+      return <FileText size={13.5} color="#9ca3af" style={{ flexShrink: 0 }} />;
     case 'py':
       return <FileCode size={13.5} color="#34d399" style={{ flexShrink: 0 }} />;
     default:

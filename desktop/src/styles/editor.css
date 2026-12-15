@@ -80,3 +80,58 @@
   padding: 24px;
   text-align: center;
 }
+
+/* Rendered Markdown view of an open .md file (agent plans open in it by default). */
+.markdown-preview {
+  height: 100%;
+  overflow: auto;
+  background: var(--bg-root);
+  color: var(--text-primary);
+}
+.markdown-preview-body {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 20px 28px 48px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.markdown-preview .md-prose h1 {
+  font-size: 20px;
+  margin: 18px 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.markdown-preview .md-prose h2 {
+  font-size: 16.5px;
+  margin: 16px 0 8px;
+}
+.markdown-preview .md-prose h3 {
+  font-size: 14.5px;
+}
+.markdown-preview .md-prose h1,
+.markdown-preview .md-prose h2,
+.markdown-preview .md-prose h3,
+.markdown-preview .md-prose h4 {
+  color: var(--text-primary);
+}
+.markdown-preview .md-prose strong {
+  color: var(--text-primary) !important;
+}
+.markdown-preview-empty {
+  color: var(--text-muted);
+}
+.md-view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.md-view-toggle button {
+  border: none;
+  border-radius: 0;
+  padding: 3px 8px;
+}
+.md-view-toggle button[aria-pressed='true'] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}

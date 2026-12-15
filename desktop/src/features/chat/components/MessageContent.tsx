@@ -8,8 +8,10 @@ export const MessageContentRenderer: React.FC<{
   isLive?: boolean;
   knownFiles: Set<string>;
   onOpenFile: (relPath: string) => void;
-  onApplyCode: (code: string) => void;
-}> = ({ content, isLive, knownFiles, onOpenFile, onApplyCode }) => {
+  onApplyCode?: (code: string) => void;
+  /** Code blocks start expanded (documents) instead of collapsed (chat answers). */
+  expandCode?: boolean;
+}> = ({ content, isLive, knownFiles, onOpenFile, onApplyCode, expandCode }) => {
   if (!content) return null;
 
   const segments = splitMessageSegments(content);
@@ -25,6 +27,7 @@ export const MessageContentRenderer: React.FC<{
               code={seg.text}
               streaming={Boolean(isLive && seg.unclosed)}
               onApplyCode={onApplyCode}
+              defaultExpanded={expandCode}
             />
           );
         }

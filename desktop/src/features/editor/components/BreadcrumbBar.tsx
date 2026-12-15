@@ -4,11 +4,10 @@ import { shortcutLabel } from '../../../shared/helpers/platform';
 import { useChatStore } from '../../chat/store';
 import { diffAddress } from '../../explorer/roots';
 import { useWorkspaceRoots } from '../../explorer/store';
-import { detectLanguage } from '../language';
+import { detectLanguage, isPlanPath, toForwardSlashes } from '../language';
 import { useEditorStore } from '../store';
 import type { EditorSelection, OpenEditorFile } from '../types';
-
-const PLAN_FILE_PATTERN = /^plans\/.+\.md$/i;
+import { MarkdownViewToggle } from './MarkdownViewToggle';
 
 /** Builds the chat snippet for a code selection: @file reference, line range and fenced code. */
 export function selectionChatSnippet(file: OpenEditorFile, selection: EditorSelection): string {
@@ -56,8 +55,8 @@ export const BreadcrumbBar: React.FC<BreadcrumbBarProps> = ({
   const buildPlan = (path: string) => useChatStore.getState().buildPlan(path);
   const currentSelection = selection.text;
 
-  const activePlanPath = activeFile?.relativePath.replace(/\\/g, '/');
-  const isPlanFile = Boolean(activePlanPath && PLAN_FILE_PATTERN.test(activePlanPath));
+  const activePlanPath = activeFile ? toForwardSlashes(activeFile.relativePath) : undefined;
+  const isPlanFile = Boolean(activePlanPath && isPlanPath(activePlanPath));
   const activePendingDiff = activeFile
     ? pendingDiffs.find((d) => diffAddress(roots, d) === activeFile.relativePath && d.status === 0)
     : undefined;
@@ -80,6 +79,7 @@ export const BreadcrumbBar: React.FC<BreadcrumbBarProps> = ({
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         {activeFile && !activeDiffView && (
           <>
+            <MarkdownViewToggle path={activeFile.relativePath} />
             {isPlanFile && (
               <button
                 className="btn btn-success"

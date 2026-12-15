@@ -7,9 +7,11 @@ export const CollapsibleCodeBlock: React.FC<{
   lang: string;
   code: string;
   streaming?: boolean;
-  onApplyCode: (code: string) => void;
-}> = ({ lang, code, streaming, onApplyCode }) => {
-  const [expanded, setExpanded] = useState(false);
+  /** Without it there is no Apply button (the editor's Markdown preview has nothing to apply the code to). */
+  onApplyCode?: (code: string) => void;
+  defaultExpanded?: boolean;
+}> = ({ lang, code, streaming, onApplyCode, defaultExpanded = false }) => {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [copied, setCopied] = useState(false);
   const lineCount = useMemo(() => Math.max(1, code.split('\n').length), [code]);
 
@@ -38,13 +40,15 @@ export const CollapsibleCodeBlock: React.FC<{
             {copied ? <Check size={11} color="var(--success)" /> : <Copy size={11} />}
             {copied ? 'Copied' : 'Copy'}
           </button>
-          <button
-            className="icon-btn"
-            style={{ fontSize: 11, gap: 3, padding: '2px 6px', color: '#4da3ff' }}
-            onClick={() => onApplyCode(code)}
-          >
-            Apply
-          </button>
+          {onApplyCode && (
+            <button
+              className="icon-btn"
+              style={{ fontSize: 11, gap: 3, padding: '2px 6px', color: '#4da3ff' }}
+              onClick={() => onApplyCode(code)}
+            >
+              Apply
+            </button>
+          )}
         </div>
       </div>
       {expanded && <pre className="code-block-pre">{code}</pre>}

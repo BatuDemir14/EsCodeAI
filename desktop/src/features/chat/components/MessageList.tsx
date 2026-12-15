@@ -9,6 +9,7 @@ import { ChatWelcome } from './ChatWelcome';
 import { CompactionDivider } from './CompactionDivider';
 import { LiveTurn } from './LiveTurn';
 import { MessageItem } from './MessageItem';
+import { PendingApprovalsDock } from './PendingApprovalsDock';
 import { RestoreCheckpointDialog } from './RestoreCheckpointDialog';
 import { RestoreUndoBar } from './RestoreUndoBar';
 import { StreamErrorCard } from './StreamErrorCard';
@@ -102,6 +103,9 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
             </span>
           </div>
         )}
+
+        {/* Approvals come last, right above the composer, so they are never hidden above a long answer. */}
+        <PendingApprovalsDock />
 
         <div ref={bottomRef} />
       </div>

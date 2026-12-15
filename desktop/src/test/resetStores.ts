@@ -7,6 +7,7 @@ import { useCodeGraphStore } from '../features/codeGraph/store';
 import { stopCodeIndexPolling, useCodeIndexStore } from '../features/codeIndex/store';
 import { useDiagnosticsStore } from '../features/diagnostics/store';
 import { useInlineCompletionStore } from '../features/editor/inlineCompletion/store';
+import { useMarkdownViewStore } from '../features/editor/markdownView';
 import { useEditorStore } from '../features/editor/store';
 import { useWorkspaceStore } from '../features/explorer/store';
 import { useBranchSwitchStore } from '../features/git/branchSwitch';
@@ -27,6 +28,7 @@ const stores = [
   useCodeGraphStore,
   useDiagnosticsStore,
   useEditorStore,
+  useMarkdownViewStore,
   useInlineCompletionStore,
   useWorkspaceStore,
   useGitStore,

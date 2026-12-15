@@ -15,7 +15,12 @@ function openTwoRepos() {
   useWorkspaceStore.setState({ workspaceId: workspace.id, roots: workspace.roots, workspacePath: '/ws/api', refresh });
   useGitStore.setState({
     repos: [
-      makeRepo('api', { changes: [makeChange('src/a.cs'), makeChange('README.md', { isStaged: true })] }),
+      makeRepo('api', {
+        changes: [
+          makeChange('src/a.cs'),
+          makeChange('README.md', { isStaged: true, indexStatus: 'M', workTreeStatus: ' ' })
+        ]
+      }),
       makeRepo('mobil', { branch: 'develop', branches: ['develop', 'main'], changes: [makeChange('App.tsx')] })
     ]
   });

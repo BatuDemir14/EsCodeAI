@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { SidebarPanel } from '../../../shared/ui/SidebarPanel';
 import { useWorkspaceStore } from '../../explorer/store';
 import { useGitStore } from '../store';
+import { GitErrorDialog } from './GitErrorDialog';
 import { GitNotARepo, GitRepoBody, GitRepoGroup } from './GitRepoGroup';
 
 /** Source control: one repository for a single folder, one group per root for a multi-root workspace. */
@@ -29,6 +30,7 @@ export const GitPanel: React.FC = () => {
           <GitNotARepo rootPath={only?.rootPath} message="Current folder is not a Git repository." />
         )}
       </div>
+      <GitErrorDialog />
     </SidebarPanel>
   );
 };

@@ -63,17 +63,33 @@ describe('gitStore', () => {
     expect(checkout).toHaveBeenCalledExactlyOnceWith('/ws/mobil', 'develop', false);
   });
 
-  it('viewDiff reads the diff and the file from the given root and titles it with the address', async () => {
+  it('viewDiff compares the git version with the file (not the patch text) from the given root', async () => {
     const workspace = makeWorkspace(['api', 'mobil']);
     useWorkspaceStore.setState({ workspaceId: workspace.id, roots: workspace.roots, workspacePath: '/ws/api' });
-    const diff = vi.spyOn(apiClient, 'getGitDiff').mockResolvedValue({ diff: '+x' });
-    const read = vi.spyOn(apiClient, 'readFile').mockResolvedValue({ path: 'App.tsx', content: 'x' });
+    const base = vi.spyOn(apiClient, 'getGitBaseFile').mockResolvedValue({ content: 'old\n' });
+    const read = vi.spyOn(apiClient, 'readFile').mockResolvedValue({ path: 'App.tsx', content: 'new\n' });
 
     await useGitStore.getState().viewDiff('App.tsx', false, '/ws/mobil');
 
-    expect(diff).toHaveBeenCalledExactlyOnceWith('/ws/mobil', 'App.tsx', false);
+    expect(base).toHaveBeenCalledExactlyOnceWith('/ws/mobil', 'App.tsx', false);
     expect(read).toHaveBeenCalledExactlyOnceWith('/ws/mobil', 'App.tsx');
-    expect(useEditorStore.getState().activeDiffView?.title).toBe('Git Diff: mobil:App.tsx');
+    const view = useEditorStore.getState().activeDiffView;
+    expect(view?.title).toBe('Git Diff: mobil:App.tsx');
+    expect(view?.original).toBe('old\n');
+    expect(view?.modified).toBe('new\n');
+  });
+
+  it('a staged diff compares HEAD with the staged version', async () => {
+    const base = vi
+      .spyOn(apiClient, 'getGitBaseFile')
+      .mockImplementation(async (_w, _p, staged) => ({ content: staged ? 'head\n' : 'staged\n' }));
+    const read = vi.spyOn(apiClient, 'readFile');
+
+    await useGitStore.getState().viewDiff('a.cs', true, '/ws');
+
+    expect(base).toHaveBeenCalledTimes(2);
+    expect(read).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().activeDiffView).toMatchObject({ original: 'head\n', modified: 'staged\n' });
   });
 
   it('generateCommitMessage uses the selected provider and model', async () => {

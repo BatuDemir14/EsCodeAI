@@ -98,6 +98,16 @@ public sealed class GitCliService : IGitService
         return res.StdErr.StartsWith("EsCode:", StringComparison.Ordinal) ? res.StdErr : res.StdOut;
     }
 
+    public async Task<string> GetFileAtBaseAsync(string workspaceRoot, string relativePath, bool staged, CancellationToken ct = default)
+    {
+        _workspaceService.ValidateAndResolvePath(workspaceRoot, relativePath);
+        if (relativePath.Contains('"')) return string.Empty;
+        // ":path" is the index version, "HEAD:path" the committed one; "./" keeps the path relative to the repository root.
+        var spec = (staged ? "HEAD:./" : ":./") + relativePath.Replace('\\', '/');
+        var res = await RunGitAsync(workspaceRoot, $"show \"{spec}\"", ct);
+        return res.ExitCode == 0 ? res.StdOut : string.Empty;
+    }
+
     public async Task StageAsync(string workspaceRoot, string relativePath, CancellationToken ct = default)
     {
         _workspaceService.ValidateAndResolvePath(workspaceRoot, relativePath);

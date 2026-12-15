@@ -49,6 +49,7 @@ POST /api/diffs/accept-all
 POST /api/diffs/reject-all
 POST /api/diffs/{id}/accept
 POST /api/diffs/{id}/reject
+GET /api/git/base-file
 POST /api/git/checkout
 POST /api/git/commit
 GET /api/git/diff

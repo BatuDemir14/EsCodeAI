@@ -26,7 +26,10 @@ internal static class GitConfigScanner
 
     private static readonly string[] CommandKeys = ["core.fsmonitor", "core.hookspath", "sequence.editor", "core.gitproxy", "diff.external"];
 
-    public static Result Scan(GitRepositoryLocation repo, string emptyConfigFile)
+    /// <param name="keepLfsClean">The hardened global config keeps the standard git-lfs clean filter
+    /// (<see cref="GitUserSettingsSnapshot"/>): the <c>lfs</c> name used by the attribute files is then not neutralised,
+    /// unless the repository config itself defines <c>filter.lfs</c>.</param>
+    public static Result Scan(GitRepositoryLocation repo, string emptyConfigFile, bool keepLfsClean = false)
     {
         var overrides = new List<string>();
         var filters = new HashSet<string>(StringComparer.Ordinal);
@@ -66,7 +69,9 @@ internal static class GitConfigScanner
         }
 
         // Every filter defined in the repository config, plus (defense in depth) every name the attribute files use.
+        var definedByRepository = filters.Contains("lfs");
         filters.UnionWith(FilterNames(repo));
+        if (keepLfsClean && !definedByRepository) filters.Remove("lfs");
         foreach (var name in filters)
         {
             overrides.Add($"filter.{name}.required=false");

@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 
 export const TOAST_DURATION_MS = 3500;
+/** Long messages (errors) stay longer so they can be read. */
+export const LONG_TOAST_DURATION_MS = 8000;
 
 interface ToastState {
   message: string | null;
@@ -11,7 +13,9 @@ export const useToastStore = create<ToastState>((set) => ({
   message: null,
   showToast: (message) => {
     set({ message });
-    setTimeout(() => set({ message: null }), TOAST_DURATION_MS);
+    const duration = message.length > 80 || message.includes('\n') ? LONG_TOAST_DURATION_MS : TOAST_DURATION_MS;
+    // An older toast's timer must not hide a newer message early.
+    setTimeout(() => set((s) => (s.message === message ? { message: null } : s)), duration);
   }
 }));
 

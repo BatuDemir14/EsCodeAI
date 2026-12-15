@@ -9,6 +9,7 @@ import { useDiagnosticsStore } from '../features/diagnostics/store';
 import { useInlineCompletionStore } from '../features/editor/inlineCompletion/store';
 import { useEditorStore } from '../features/editor/store';
 import { useWorkspaceStore } from '../features/explorer/store';
+import { useBranchSwitchStore } from '../features/git/branchSwitch';
 import { useGitStore } from '../features/git/store';
 import { useSettingsStore } from '../features/settings/store';
 import { useAgentTerminalStore } from '../features/terminal/agentTerminalStore';
@@ -29,6 +30,7 @@ const stores = [
   useInlineCompletionStore,
   useWorkspaceStore,
   useGitStore,
+  useBranchSwitchStore,
   useSettingsStore,
   useTerminalStore,
   usePtyTabsStore,

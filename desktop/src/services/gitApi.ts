@@ -29,6 +29,11 @@ export const gitApi = {
       method: 'POST',
       body: JSON.stringify({ workspacePath, providerId, modelId })
     }),
+  /** The git version of a file (index, or HEAD when `staged`) for the left side of the diff view. */
+  getGitBaseFile: (workspacePath: string, path: string, staged: boolean) =>
+    requestJson<{ content: string }>(
+      `/git/base-file?workspacePath=${encodeURIComponent(workspacePath)}&path=${encodeURIComponent(path)}&staged=${staged}`
+    ),
   gitCheckout: (workspacePath: string, branchName: string, createNew: boolean) =>
     requestJson<{ success: boolean; output: string }>('/git/checkout', {
       method: 'POST',

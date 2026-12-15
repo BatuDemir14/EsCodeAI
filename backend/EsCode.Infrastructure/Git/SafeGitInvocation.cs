@@ -8,7 +8,8 @@ namespace EsCode.Infrastructure.Git;
 /// are project content and could make git run commands.
 /// <list type="bullet">
 /// <item><see cref="GitInvocationKind.Hardened"/> (reads, the agent's git tools, background work): no system or global
-/// config (<c>GIT_CONFIG_NOSYSTEM</c>, <c>GIT_CONFIG_GLOBAL</c> = an empty file of this process, <c>GIT_ATTR_NOSYSTEM</c>,
+/// config (<c>GIT_CONFIG_NOSYSTEM</c>, <c>GIT_CONFIG_GLOBAL</c> = a private file holding only the harmless settings of the
+/// user's system/global config, see <see cref="GitUserSettingsSnapshot"/>; <c>GIT_ATTR_NOSYSTEM</c>,
 /// <c>core.attributesFile</c> = that file); every command-valued key of the repository config and every filter driver
 /// named in its attribute files is overridden (see <see cref="GitConfigScanner"/>; includes refuse the call); fsmonitor,
 /// external diff, pager, ssh command and hooks are neutralised (<c>core.hooksPath=/dev/null</c>, a private empty folder
@@ -52,11 +53,13 @@ internal static class SafeGitInvocation
     {
         var repo = GitRepositoryLocator.Find(workingDir);
         // core.quotePath=false: non-ASCII names (e.g. Turkish) come back as written, not octal-escaped.
+        string? userSettings = null;
         var configs = new List<string> { "core.fsmonitor=false", "core.untrackedCache=false", "diff.external=", "core.pager=cat", "safe.bareRepository=explicit", "core.quotePath=false" };
         if (kind == GitInvocationKind.Hardened)
         {
             if (repo is null) return (null, "fatal: not a git repository (EsCode found no repository for this folder)");
-            var scan = GitConfigScanner.Scan(repo, EmptyConfigFile);
+            userSettings = GitUserSettingsSnapshot.ConfigFile(PrivateDirectory.Value, EmptyConfigFile);
+            var scan = GitConfigScanner.Scan(repo, EmptyConfigFile, keepLfsClean: GitUserSettingsSnapshot.KeepsLfsClean(userSettings));
             if (scan.Refusal is not null) return (null, scan.Refusal);
             // Repository overrides first: the fixed values below win for the keys both set.
             configs.InsertRange(0, scan.Overrides);
@@ -96,7 +99,8 @@ internal static class SafeGitInvocation
         if (kind == GitInvocationKind.Hardened)
         {
             psi.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
-            psi.Environment["GIT_CONFIG_GLOBAL"] = EmptyConfigFile;
+            // The harmless part of the user's system/global config (line endings, safe.directory…), see GitUserSettingsSnapshot.
+            psi.Environment["GIT_CONFIG_GLOBAL"] = userSettings ?? EmptyConfigFile;
             psi.Environment["GIT_ATTR_NOSYSTEM"] = "1";
         }
         return (psi, null);

@@ -18,11 +18,13 @@ public sealed class IndexController : ControllerBase
 {
     private readonly ICodeIndexService _index;
     private readonly WorkspaceRootResolver _roots;
+    private readonly ICodeGraphAskService _ask;
 
-    public IndexController(ICodeIndexService index, WorkspaceRootResolver roots)
+    public IndexController(ICodeIndexService index, WorkspaceRootResolver roots, ICodeGraphAskService ask)
     {
         _index = index;
         _roots = roots;
+        _ask = ask;
     }
 
     /// <summary>Queues a build of every targeted root and returns their status at once (<c>202</c>).</summary>
@@ -94,6 +96,32 @@ public sealed class IndexController : ControllerBase
             depth ?? CodeGraphQuery.DefaultDepth,
             maxNodes ?? CodeGraphQuery.DefaultMaxNodes,
             string.IsNullOrWhiteSpace(direction) ? CodeGraphQuery.DirectionBoth : direction)));
+    }
+
+    /// <summary>
+    /// Answers a question about the graph around the selected file (<c>nodeId</c>) or the search on screen
+    /// (<c>query</c>) with the chosen model. Read-only: reads the index and source files and calls the model once,
+    /// without tools. Expected failures (no index, no model, model offline) come back as <c>200</c> with a status
+    /// and a Turkish message; see <see cref="CodeGraphAskStatus"/>.
+    /// </summary>
+    [HttpPost("graph/ask")]
+    public async Task<ActionResult<CodeGraphAskResponse>> Ask([FromBody] CodeGraphAskDto dto, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Question))
+        {
+            return BadRequest(new ApiError("question is required."));
+        }
+
+        var roots = await ResolveAsync(dto.WorkspacePath, dto.WorkspaceId, rootId: null, ct);
+        return Ok(await _ask.AskAsync(roots, new CodeGraphAskRequest(
+            dto.Question,
+            dto.NodeId,
+            dto.Query,
+            dto.Depth ?? CodeGraphQuery.DefaultDepth,
+            string.IsNullOrWhiteSpace(dto.Direction) ? CodeGraphQuery.DirectionBoth : dto.Direction,
+            dto.ProviderId,
+            dto.ModelId,
+            dto.History), ct));
     }
 
     private IndexRootStatusDto Describe(WorkspaceRoot root)

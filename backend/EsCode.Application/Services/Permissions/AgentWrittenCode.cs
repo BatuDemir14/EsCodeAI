@@ -5,9 +5,9 @@ namespace EsCode.Application.Services.Permissions;
 /// <summary>
 /// Recognises commands that would execute code the agent wrote in the current turn (issue #55): running tests after
 /// the agent created or changed a test file (a test entry point executes those tests), or naming a file the agent
-/// wrote as an operand (<c>node tools/gen.js</c>), or running any build/test entry point after the agent changed a
-/// configuration, setup or build-script file it executes (<see cref="BuildConfigFiles"/>). In Auto mode such commands
-/// are asked about first. Remaining tradeoff: an entry point after ordinary source edits still runs unasked, and
+/// wrote as an operand (<c>node tools/gen.js</c>), or any command at all (except provably read-only ones, which never
+/// reach these rules) after the agent changed a configuration, setup or build-script file this turn
+/// (<see cref="BuildConfigFiles"/>). In Auto mode such commands are asked about first. Remaining tradeoff: an entry point after ordinary source edits still runs unasked, and
 /// tests execute that agent-edited source; that is the point of Auto mode (issue #55).
 /// </summary>
 public static partial class AgentWrittenCode
@@ -48,10 +48,12 @@ public static partial class AgentWrittenCode
     public static string? AskReason(string command, IReadOnlyList<string> writtenFiles)
     {
         if (writtenFiles.Count == 0) return null;
-        if (BuildConfigFiles.IsBuildOrTestCommand(command) && writtenFiles.FirstOrDefault(BuildConfigFiles.IsConfigFile) is { } config)
+        // Fail closed: once the agent wrote or kept a build/test configuration or setup file this turn, every
+        // command that is not provably read-only asks until the turn ends; any command could execute it.
+        if (writtenFiles.FirstOrDefault(BuildConfigFiles.IsConfigFile) is { } config)
         {
             return $"Ajan bu turda derleme/test yapılandırmasını ya da kurulum dosyasını değiştirdi ({config}); " +
-                   "bu komut o yapılandırmayı çalıştıracağı için önce sorulur.";
+                   "tur bitene kadar salt okunur olmayan her komut önce sorulur.";
         }
         if (IsTestCommand(command) && writtenFiles.Any(IsTestFile))
         {
@@ -72,7 +74,8 @@ public static partial class AgentWrittenCode
         return null;
     }
 
-    private static string Normalize(string path)
+    /// <summary>A written-file path or command word as one comparable form: <c>/</c> separators, no <c>./</c>, no <c>root:</c> prefix.</summary>
+    public static string Normalize(string path)
     {
         var p = path.Replace('\\', '/');
         while (p.StartsWith("./", StringComparison.Ordinal)) p = p[2..];

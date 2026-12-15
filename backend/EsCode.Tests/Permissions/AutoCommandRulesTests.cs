@@ -145,4 +145,64 @@ public sealed class AutoCommandRulesTests
     [InlineData("docs/makefile-guide.md", false)]
     [InlineData("src/config.js", false)]
     public void ConfigFiles_AreRecognised(string path, bool expected) => Assert.Equal(expected, BuildConfigFiles.IsConfigFile(path));
+
+    public static TheoryData<string> AnyCommand => new()
+    {
+        "FOO=1 npm test", "env npm test", "npm install", "npx vitest", "cd x && npm test", "dotnet run",
+        "python -m pytest", "make", "cargo test", "npm test", "echo report > report.txt"
+    };
+
+    [Theory]
+    [MemberData(nameof(AnyCommand))]
+    public void AfterAConfigWrite_EveryCommandTheRulesSee_Asks(string command) =>
+        Assert.Contains("yapılandırma", Reason(command, "src/cart.js", "app:Package.JSON"));
+
+    [Theory]
+    [MemberData(nameof(AnyCommand))]
+    public void WithoutAConfigWrite_TheRulesAddNothing(string command) =>
+        Assert.Null(Reason(command, "src/cart.js", "src/Shop/Cart.cs"));
+
+    [Theory]
+    [MemberData(nameof(AnyCommand))]
+    public async Task AfterAConfigWrite_NoShortcutSkipsTheQuestion(string command)
+    {
+        // The evaluator would approve and the user allowlisted the prefix: still asked, and the evaluator is not consulted.
+        var evaluator = new ScriptedEvaluator(new PermissionEvaluation(PermissionVerdict.InScopeSafe, "fine"));
+        var settings = new EsCode.Domain.Entities.AppSettings
+        {
+            PermissionEvaluatorModelId = PermissionTestSupport.EvaluatorModel,
+            TerminalApprovalPolicy = "auto_all",
+            CommandAllowlist = [command.Split(' ')[0]]
+        };
+        var context = PermissionTestSupport.Context(EsCode.Domain.Enums.PermissionModes.Auto, written: ["jest.config.js"], workspace: Root, settings: settings);
+        var policy = new TerminalPermissionPolicy(new AutoModeApprover(evaluator));
+        var assessment = EsCode.Infrastructure.Guards.TerminalCommandGate.Assess(command, Root);
+
+        Assert.True(await policy.RequiresApprovalAsync(context, assessment, command, settings, CancellationToken.None));
+        Assert.Empty(evaluator.Checks);
+    }
+
+    [Theory]
+    [InlineData("ls")]
+    [InlineData("pwd")]
+    public async Task AfterAConfigWrite_ProvablyReadOnlyCommandsStillRun(string command)
+    {
+        Directory.CreateDirectory(Root);
+        var context = PermissionTestSupport.Context(EsCode.Domain.Enums.PermissionModes.Auto, written: ["package.json"], workspace: Root);
+        var assessment = EsCode.Infrastructure.Guards.TerminalCommandGate.Assess(command, Root);
+        Assert.Equal(CommandSafety.Safe, assessment.Level);
+
+        Assert.False(await new TerminalPermissionPolicy(new AutoModeApprover(new ScriptedEvaluator()))
+            .RequiresApprovalAsync(context, assessment, command, context.Settings, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("app:package.json")]
+    [InlineData("web\\package.json")]
+    [InlineData("./PACKAGE.JSON")]
+    [InlineData("package.json.")]
+    [InlineData("package.json. .")]
+    [InlineData("api:src\\Shop\\Shop.CSPROJ")]
+    [InlineData("tools/.cargo/config.toml")]
+    public void ConfigFiles_AreRecognisedInEveryWrittenForm(string path) => Assert.True(BuildConfigFiles.IsConfigFile(path));
 }

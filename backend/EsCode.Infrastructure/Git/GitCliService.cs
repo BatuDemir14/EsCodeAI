@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using EsCode.Application.Interfaces;
 using EsCode.Domain.Models;
@@ -254,20 +253,10 @@ public sealed class GitCliService : IGitService
     /// Runs git with the issue #52 overrides. Reads use <see cref="GitInvocationKind.Hardened"/> (the default); only the
     /// write operations the human starts from the Git panel pass <see cref="GitInvocationKind.UserWrite"/>, so their hooks run.
     /// </summary>
-    private static async Task<(int ExitCode, string StdOut, string StdErr)> RunGitAsync(
+    private static Task<(int ExitCode, string StdOut, string StdErr)> RunGitAsync(
         string workingDir,
         string arguments,
         CancellationToken ct,
         GitInvocationKind kind = GitInvocationKind.Hardened)
-    {
-        var (psi, refusal) = SafeGitInvocation.Create(workingDir, arguments, kind);
-        if (psi is null) return (128, string.Empty, refusal ?? "git was not run");
-
-        using var proc = new Process { StartInfo = psi };
-        proc.Start();
-        var stdOutTask = proc.StandardOutput.ReadToEndAsync(ct);
-        var stdErrTask = proc.StandardError.ReadToEndAsync(ct);
-        await proc.WaitForExitAsync(ct);
-        return (proc.ExitCode, await stdOutTask, await stdErrTask);
-    }
+        => GitProcess.RunAsync(workingDir, arguments, ct, kind);
 }

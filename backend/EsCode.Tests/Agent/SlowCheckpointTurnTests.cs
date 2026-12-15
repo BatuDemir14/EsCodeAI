@@ -1,6 +1,7 @@
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services;
+using EsCode.Application.Services.Agent;
 using EsCode.Domain.Entities;
 
 namespace EsCode.Tests.Agent;
@@ -43,7 +44,7 @@ public sealed class SlowCheckpointTurnTests
 
         Assert.Equal(1, checkpoints.Captures);
         var types = events.Select(e => e.Type).ToList();
-        var notice = events.FindIndex(e => e.Type == "checkpoint_wait" && e.Text == AgentOrchestrator.CheckpointWaitNotice);
+        var notice = events.FindIndex(e => e.Type == "checkpoint_wait" && e.Text == PendingTurnCheckpoint.WaitNotice);
         var firstTool = types.IndexOf("tool_start");
         Assert.True(notice >= 0, string.Join(' ', types));
         Assert.True(firstTool > notice, "a tool ran before the restore point was ready: " + string.Join(' ', types));
@@ -60,7 +61,7 @@ public sealed class SlowCheckpointTurnTests
         var events = await AgentTestHost.CollectAsync(host.Get<IAgentOrchestrator>().RunChatTurnAsync(
             new ChatTurnRequest("fast-1", "Hello", "ask", "local-lmstudio", "mock-model", host.Workspace)));
 
-        Assert.DoesNotContain(events, e => e.Type == "checkpoint_wait" && e.Text == AgentOrchestrator.CheckpointWaitNotice);
+        Assert.DoesNotContain(events, e => e.Type == "checkpoint_wait" && e.Text == PendingTurnCheckpoint.WaitNotice);
         Assert.Equal("done", events[^1].Type);
     }
 

@@ -144,6 +144,9 @@ export function toErrorInfo(text: string, kind: AgentErrorInfo['kind'] = 'Unknow
 
 function reduceTurnEvent<S extends ChatStreamState>(state: S, evt: AgentStreamEvent): S {
   switch (evt.type) {
+    case 'text_replace':
+      // The backend took text back out of the answer (code the model pasted into the chat is written to a file).
+      return { ...state, streamingText: evt.text ?? '' };
     case 'session':
       return evt.text ? { ...state, resolvedSessionId: evt.text } : state;
     case 'reasoning':

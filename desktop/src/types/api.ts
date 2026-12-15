@@ -390,6 +390,7 @@ export interface AgentStreamEvent {
     | 'compaction_failed'
     | 'checkpoint'
     | 'checkpoint_wait'
+    | 'text_replace'
     | 'todos'
     | 'hook'
     | 'error'

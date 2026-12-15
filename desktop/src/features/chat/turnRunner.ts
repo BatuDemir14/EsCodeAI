@@ -88,7 +88,12 @@ export async function runTurn(set: ChatSet, get: ChatGet, tabId: string, args: T
       if (evt.text) batcher.push(evt);
       return;
     }
-    if (evt.type === 'tool_start' || evt.type === 'tool_result' || evt.type === 'terminal_approval') {
+    if (
+      evt.type === 'tool_start' ||
+      evt.type === 'tool_result' ||
+      evt.type === 'terminal_approval' ||
+      evt.type === 'text_replace'
+    ) {
       batcher.flush();
     }
     if ((evt.type === 'tool_start' || evt.type === 'tool_result') && evt.tool) {

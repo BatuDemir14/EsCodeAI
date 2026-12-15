@@ -54,6 +54,7 @@ POST /api/git/checkout
 POST /api/git/commit
 GET /api/git/diff
 POST /api/git/discard
+POST /api/git/discard-paths
 POST /api/git/fetch
 POST /api/git/generate-commit-message
 POST /api/git/init
@@ -63,11 +64,19 @@ GET /api/git/remote
 POST /api/git/remote
 POST /api/git/stage
 POST /api/git/stage-all
+POST /api/git/stage-paths
 POST /api/git/stash
+POST /api/git/stash-paths
 POST /api/git/stash-pop
+GET /api/git/stashes
+POST /api/git/stashes/apply
+POST /api/git/stashes/drop
+POST /api/git/stashes/pop
 GET /api/git/status
 GET /api/git/status-all
 POST /api/git/unstage
+POST /api/git/unstage-all
+POST /api/git/unstage-paths
 GET /api/health
 GET /api/hooks
 POST /api/hooks/approve

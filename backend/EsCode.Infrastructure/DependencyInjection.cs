@@ -84,6 +84,7 @@ public static class DependencyInjection
         services.AddSingleton<ICodeIndexService, CodeIndexService>();
         services.AddSingleton<IWorkspaceService, WorkspaceService>();
         services.AddSingleton<IGitService, GitCliService>();
+        services.AddSingleton<IGitBatchService, GitBatchCliService>();
         services.AddSingleton<IContextEngine, ContextEngine>();
         services.AddSingleton<IDiffReviewService, DiffReviewService>();
         services.AddSingleton<ITerminalService, ProcessTerminalService>();

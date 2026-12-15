@@ -81,15 +81,16 @@ public sealed class BackgroundApprovalRelay
             return;
         }
 
-        if (_approvals.ResolveApproval(approvalId, TerminalApprovalDecision.Reject))
+        // Clear the job's question before the waiting call resumes (resolving lets it continue at once), so nobody
+        // sees a rejected question still pending; the user's own answer clears it through the listener instead.
+        _jobs.UpdateJob(job.Id, j =>
         {
-            _jobs.UpdateJob(job.Id, j =>
-            {
-                if (j.PendingApproval?.ApprovalId == approvalId) j.PendingApproval = null;
-                if (j.Status == AgentTaskStatus.WaitingForApproval) j.Status = AgentTaskStatus.Running;
-                j.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Onay {timeout.TotalSeconds:0} saniye içinde yanıtlanmadı; reddedildi.");
-            });
-        }
+            if (j.PendingApproval?.ApprovalId != approvalId) return;
+            j.PendingApproval = null;
+            if (j.Status == AgentTaskStatus.WaitingForApproval) j.Status = AgentTaskStatus.Running;
+            j.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Onay {timeout.TotalSeconds:0} saniye içinde yanıtlanmadı; reddedildi.");
+        });
+        _approvals.ResolveApproval(approvalId, TerminalApprovalDecision.Reject);
     }
 
     private static string Short(string text) => text.Length <= 120 ? text : text[..120] + " …";

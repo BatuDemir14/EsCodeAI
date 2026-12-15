@@ -14,8 +14,9 @@ internal static partial class LlmFailureLog
 {
     public const int MaxMessageLength = 300;
 
-    // sk-... (OpenAI/Anthropic style), AIza... (Google API keys), "Bearer <token>".
-    [GeneratedRegex(@"(sk-[A-Za-z0-9_\-]{8,}|AIza[0-9A-Za-z_\-]{20,}|Bearer\s+[A-Za-z0-9._\-~+/]+=*)")]
+    // sk-... (OpenAI/Anthropic style), sk_... (LCW GPT; not inside a word such as "task_"), AIza... (Google API
+    // keys), "Bearer <token>".
+    [GeneratedRegex(@"(sk-[A-Za-z0-9_\-]{8,}|(?<![A-Za-z0-9_])sk_[A-Za-z0-9_\-]{8,}|AIza[0-9A-Za-z_\-]{20,}|Bearer\s+[A-Za-z0-9._\-~+/]+=*)")]
     private static partial Regex SecretLike();
 
     public static void Write(ILogger logger, LlmCallContext context, LlmApiException error, int attempt, long elapsedMs)

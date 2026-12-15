@@ -29,7 +29,7 @@ export interface LlmModelInfo extends ModelStatusFields {
 export interface ProviderViewDto extends ProviderOptionFields {
   id: string;
   name: string;
-  kind: number; // 0 = OpenAiCompatible, 1 = Anthropic
+  kind: number; // 0 = OpenAiCompatible, 1 = Anthropic, 2 = LcwGpt
   baseUrl: string;
   hasApiKey: boolean;
   maskedApiKey: string;

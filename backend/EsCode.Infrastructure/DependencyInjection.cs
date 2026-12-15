@@ -79,6 +79,7 @@ public static class DependencyInjection
 
         services.AddSingleton<ILlmClient, OpenAiCompatibleLlmClient>();
         services.AddSingleton<ILlmClient, AnthropicLlmClient>();
+        services.AddSingleton<ILlmClient, LcwGptLlmClient>();
         services.AddSingleton<ILlmClientFactory, LlmClientFactory>();
 
         services.AddSingleton<ICodeIndexService, CodeIndexService>();

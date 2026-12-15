@@ -119,6 +119,7 @@ public static class DependencyInjection
         // Permission modes (issue #55): the optional model evaluator of Auto mode and the policies that use it.
         services.AddSingleton<IPermissionEvaluator, EsCode.Application.Services.Permissions.ModelPermissionEvaluator>();
         services.AddSingleton<EsCode.Application.Services.Permissions.AutoModeApprover>();
+        services.AddSingleton<EsCode.Application.Services.Permissions.TurnWrittenFiles>();
         services.AddSingleton<EsCode.Application.Services.Permissions.TerminalPermissionPolicy>();
         services.AddSingleton<IToolHandler, WriteFileTool>();
         services.AddSingleton<IToolHandler, BatchWriteFilesTool>();

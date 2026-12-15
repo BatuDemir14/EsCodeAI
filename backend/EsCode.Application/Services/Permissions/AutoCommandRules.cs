@@ -35,7 +35,8 @@ public static partial class AutoCommandRules
         CommandAssessment assessment,
         string command,
         IReadOnlyList<string> workspaceRoots,
-        IReadOnlyList<string> writtenFiles)
+        IReadOnlyList<string> writtenFiles,
+        IReadOnlyList<string>? writtenCanonicalPaths = null)
     {
         if (assessment.Hits.Count > 0)
         {
@@ -60,7 +61,7 @@ public static partial class AutoCommandRules
             return $"Komut çalışma alanı dışındaki bir yola başvuruyor ({outside}).";
         }
 
-        return AgentWrittenCode.AskReason(command ?? string.Empty, writtenFiles);
+        return AgentWrittenCode.AskReason(command ?? string.Empty, writtenFiles, writtenCanonicalPaths);
     }
 
     /// <summary>

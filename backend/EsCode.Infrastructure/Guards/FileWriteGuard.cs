@@ -1,6 +1,7 @@
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Guards;
+using EsCode.Application.Services.Permissions;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Models;
 
@@ -24,9 +25,11 @@ public sealed class FileWriteGuard
     private readonly IDiffReviewService _diffs;
     private readonly ITerminalApprovalService _approvals;
     private readonly AgentFileLedger _ledger;
+    private readonly TurnWrittenFiles? _written;
 
-    public FileWriteGuard(IWorkspaceService workspace, IDiffReviewService diffs, ITerminalApprovalService approvals, AgentFileLedger ledger)
+    public FileWriteGuard(IWorkspaceService workspace, IDiffReviewService diffs, ITerminalApprovalService approvals, AgentFileLedger ledger, TurnWrittenFiles? written = null)
     {
+        _written = written;
         _workspace = workspace;
         _diffs = diffs;
         _approvals = approvals;
@@ -152,9 +155,14 @@ public sealed class FileWriteGuard
     public bool IsAgentCreation(ToolExecutionContext context, WorkspaceFileLocation location) =>
         IsNew(location) || (RealPath.Resolve(location.FullPath) is { } real && IsOwnNewFile(context, real));
 
-    /// <summary>Records what the agent wrote to a file it created this turn (see <see cref="IsAgentCreation"/>).</summary>
+    /// <summary>
+    /// Records every write's canonical path for the turn, and what the agent wrote to a file it created this turn (see
+    /// <see cref="IsAgentCreation"/>).
+    /// </summary>
     public void RecordWrite(ToolExecutionContext context, WorkspaceFileLocation location, bool agentCreation, string content)
     {
+        // Every write (issue #55): the canonical path the tool resolved, for Auto mode's rules about config files.
+        _written?.Record(context.TurnId, RealPath.Resolve(location.FullPath) ?? Path.GetFullPath(location.FullPath));
         if (!agentCreation || RealPath.Resolve(location.FullPath) is not { } real) return;
         _ledger.Record(context.TurnId, real, _workspace.ComputeSha256(content));
     }

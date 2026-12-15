@@ -60,7 +60,7 @@ public sealed class AutoCommandRulesTests
     [Theory]
     [InlineData("node tools/gen.js", "tools/gen.js")]
     [InlineData("python3 ./scripts/seed.py --dry-run", "scripts/seed.py")]
-    [InlineData("bash setup.sh", "app:setup.sh")]
+    [InlineData("bash ./tools/setup.sh", "tools/setup.sh")]
     public void RunningAFileTheAgentWroteThisTurn_Asks(string command, string written) =>
         Assert.Contains("yazdığı bir dosya", Reason(command, written));
 
@@ -205,4 +205,25 @@ public sealed class AutoCommandRulesTests
     [InlineData("api:src\\Shop\\Shop.CSPROJ")]
     [InlineData("tools/.cargo/config.toml")]
     public void ConfigFiles_AreRecognisedInEveryWrittenForm(string path) => Assert.True(BuildConfigFiles.IsConfigFile(path));
+
+    [Theory]
+    [InlineData("jest.config.js::$DATA")]
+    [InlineData("C:/ws/web/jest.config.js:hidden:$DATA")]
+    [InlineData("C:\\ws\\web\\JEST~1.JS")]
+    [InlineData("/ws/web/PACKAG~1")]
+    [InlineData("vitest.config.ts.")]
+    [InlineData("/ws/web/vitest.config.ts .")]
+    [InlineData("/ws/web/notes.txt:payload")]
+    [InlineData("/ws/tools/.cargo/config")]
+    public void ConfigFiles_FailClosedOnStreamsShortNamesAndTrailingDots(string path) => Assert.True(BuildConfigFiles.IsConfigFile(path));
+
+    [Theory]
+    [InlineData("/ws/web/src/cart.js")]
+    [InlineData("C:\\ws~old\\src\\cart.js")]
+    [InlineData("/ws/jest.config.js.d/readme.md")]
+    public void OnlyTheLastSegmentDecides(string path) => Assert.False(BuildConfigFiles.IsConfigFile(path));
+
+    [Fact]
+    public void CanonicalPathsAloneMakeCommandsAsk() =>
+        Assert.Contains("yapılandırma", AutoCommandRules.AskReason(Clean, "echo hi > out.txt", [Root], [], [Path.Combine(Root, "jest.config.js")]));
 }

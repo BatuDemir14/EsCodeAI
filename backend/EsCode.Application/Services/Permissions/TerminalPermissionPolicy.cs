@@ -21,10 +21,12 @@ public sealed class TerminalPermissionPolicy
     public const string Action = "terminal";
 
     private readonly AutoModeApprover _approver;
+    private readonly TurnWrittenFiles? _written;
 
-    public TerminalPermissionPolicy(AutoModeApprover approver)
+    public TerminalPermissionPolicy(AutoModeApprover approver, TurnWrittenFiles? written = null)
     {
         _approver = approver;
+        _written = written;
     }
 
     public async Task<bool> RequiresApprovalAsync(
@@ -39,7 +41,7 @@ public sealed class TerminalPermissionPolicy
         if (assessment.Level == CommandSafety.Safe) return false;
 
         var roots = context.Workspace.Roots.Select(r => r.Path).ToList();
-        if (AutoCommandRules.AskReason(assessment, command, roots, scope.WrittenFiles()) is { } reason)
+        if (AutoCommandRules.AskReason(assessment, command, roots, scope.WrittenFiles(), _written?.For(context.TurnId)) is { } reason)
         {
             scope.Record(Action, command, PermissionDecisionInfo.Asked, PermissionDecisionInfo.ByRules, reason);
             return true;

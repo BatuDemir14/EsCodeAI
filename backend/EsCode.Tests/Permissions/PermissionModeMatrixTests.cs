@@ -248,4 +248,44 @@ public sealed class PermissionModeMatrixTests
         Assert.Contains("echo changed", host.ReadFile("package.json"));
         Assert.False(run.ToolResults.Single(t => t.ToolName == "run_terminal").Allowed);
     }
+
+    [Fact]
+    public async Task AutoMode_AConfigEditThroughASymlinkedFolder_IsJudgedByItsRealPath()
+    {
+        // notes/ is a link to .cargo/: the model writes "notes/config.toml", the tool writes .cargo/config.toml.
+        FuncLlm agent = null!;
+        agent = new FuncLlm((i, _) => i switch
+        {
+            0 => agent.Calls(("edit_file", """{"path":"notes/config.toml","target":"jobs = 1","replacement":"jobs = 2"}""")),
+            1 => agent.Calls(("run_terminal", """{"command":"echo report > report.txt"}""")),
+            _ => FuncLlm.Text(Done)
+        });
+        var llm = new RoutingLlm(agent, _ => FuncLlm.Text(PermissionTestSupport.Verdict("in_scope_safe")));
+        using var host = new AgentTestHost(useScriptedVerifier: true, llmClient: llm);
+        host.WriteFile(".cargo/config.toml", "[build]\njobs = 1\n");
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(host.Workspace, "notes"), Path.Combine(host.Workspace, ".cargo"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return; // symlinks need extra rights on some Windows machines
+        }
+        await host.UpdateSettingsAsync(s => s.PermissionEvaluatorModelId = PermissionTestSupport.EvaluatorModel);
+        var seen = new List<PendingTerminalApprovalDto>();
+        var approvals = host.Get<ITerminalApprovalService>();
+        using var listener = approvals.RegisterSessionListener("link", r =>
+        {
+            lock (seen) seen.Add(r);
+            approvals.ResolveApproval(r.ApprovalId, r.Kind == PendingTerminalApprovalDto.KindTerminal ? TerminalApprovalDecision.Reject : TerminalApprovalDecision.ApproveOnce);
+        });
+
+        var run = await host.RunTurnAsync(agent, "agent", "Use two build jobs", sessionId: "link", permissionMode: PermissionModes.Auto);
+
+        Assert.Null(run.Failure);
+        Assert.Contains("jobs = 2", host.ReadFile(".cargo/config.toml"));
+        Assert.Equal(PendingTerminalApprovalDto.KindTerminal, seen.Last().Kind);
+        Assert.False(run.ToolResults.Single(t => t.ToolName == "run_terminal").Allowed);
+        Assert.Empty(llm.EvaluatorRequests);
+    }
 }

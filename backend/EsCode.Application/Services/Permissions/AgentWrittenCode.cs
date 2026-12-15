@@ -45,12 +45,14 @@ public static partial class AgentWrittenCode
     }
 
     /// <summary>The reason to ask, or null when the command runs nothing the agent wrote this turn.</summary>
-    public static string? AskReason(string command, IReadOnlyList<string> writtenFiles)
+    /// <param name="writtenFiles">Workspace-relative paths of this turn's diffs.</param>
+    /// <param name="writtenCanonicalPaths">Canonical full paths the write tools resolved this turn (symlinks resolved).</param>
+    public static string? AskReason(string command, IReadOnlyList<string> writtenFiles, IReadOnlyList<string>? writtenCanonicalPaths = null)
     {
-        if (writtenFiles.Count == 0) return null;
+        if (writtenFiles.Count == 0 && writtenCanonicalPaths is not { Count: > 0 }) return null;
         // Fail closed: once the agent wrote or kept a build/test configuration or setup file this turn, every
         // command that is not provably read-only asks until the turn ends; any command could execute it.
-        if (writtenFiles.FirstOrDefault(BuildConfigFiles.IsConfigFile) is { } config)
+        if ((writtenCanonicalPaths ?? []).Concat(writtenFiles).FirstOrDefault(BuildConfigFiles.IsConfigFile) is { } config)
         {
             return $"Ajan bu turda derleme/test yapılandırmasını ya da kurulum dosyasını değiştirdi ({config}); " +
                    "tur bitene kadar salt okunur olmayan her komut önce sorulur.";

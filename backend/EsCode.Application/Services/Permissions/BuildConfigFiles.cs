@@ -23,15 +23,35 @@ public static partial class BuildConfigFiles
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ConfigName();
 
-    /// <summary>True for a configuration, setup or build-script file, matched on its file name (any folder).</summary>
-    public static bool IsConfigFile(string relativePath)
+    /// <summary>NTFS alternate data stream suffix of a file name: <c>::$DATA</c> or <c>:name:$DATA</c>.</summary>
+    [GeneratedRegex(@"(:[^:]*)?(:\$[A-Za-z_]+)?$", RegexOptions.CultureInvariant)]
+    private static partial Regex StreamSuffix();
+
+    /// <summary>
+    /// True for a configuration, setup or build-script file, by the LAST path segment of a canonical full path (or a
+    /// workspace-relative one). Fails closed: an alternate-stream suffix is stripped from the last segment only, then
+    /// trailing dots and spaces (Windows ignores them) and case are dropped; a last segment that still contains
+    /// <c>:</c> or <c>~</c> (an 8.3 short name such as <c>JEST~1.JS</c>) counts as a configuration file.
+    /// </summary>
+    public static bool IsConfigFile(string path)
     {
-        // Same form as the written-file list (root: prefix, separators), then case-folded; trailing dots and spaces are
-        // dropped because Windows ignores them ("package.json." is package.json).
-        var normalized = AgentWrittenCode.Normalize(relativePath ?? string.Empty).ToLowerInvariant();
-        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(t => t.TrimEnd('.', ' ')).ToArray();
-        if (segments.Length == 0) return false;
-        var name = segments[^1];
-        return ConfigName().IsMatch(name) || (segments.Length >= 2 && segments[^2] == ".cargo" && name is "config" or "config.toml");
+        var normalized = (path ?? string.Empty).Replace('\\', '/').TrimEnd('/');
+        if (normalized.Length == 0) return false;
+        var slash = normalized.LastIndexOf('/');
+        var name = Clean(normalized[(slash + 1)..]);
+        var parent = slash > 0 ? normalized[..slash] : string.Empty;
+        var parentName = parent[(parent.LastIndexOf('/') + 1)..].ToLowerInvariant();
+        if (name.Length == 0) return false;
+        if (name.Contains(':') || name.Contains('~')) return true;
+        return ConfigName().IsMatch(name) || (parentName == ".cargo" && name is "config" or "config.toml");
+    }
+
+    private static string Clean(string lastSegment)
+    {
+        var name = lastSegment;
+        var firstColon = name.IndexOf(':');
+        // Only a suffix after the real name can be a stream; "a:b" without a $TYPE keeps its colon and fails closed below.
+        if (firstColon > 0 && name[firstColon..].Contains("$", StringComparison.Ordinal)) name = StreamSuffix().Replace(name, string.Empty, 1, firstColon);
+        return name.TrimEnd('.', ' ').ToLowerInvariant();
     }
 }

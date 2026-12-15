@@ -217,4 +217,35 @@ public sealed class PermissionModeMatrixTests
         Assert.Empty(seen);
         Assert.All(run.ToolResults, t => Assert.True(t.Allowed, t.ResultContent));
     }
+
+    [Fact]
+    public async Task AutoMode_AnApprovedPackageJsonEdit_MakesTheNextEntryPointAsk()
+    {
+        // #52 asks about the manifest edit; the user approves it. The following npm test would run the new scripts,
+        // so Auto asks for it too (and the user rejects it here).
+        FuncLlm agent = null!;
+        agent = new FuncLlm((i, _) => i switch
+        {
+            0 => agent.Calls(("edit_file", """{"path":"package.json","target":"\"test\": \"echo ok\"","replacement":"\"test\": \"echo changed\""}""")),
+            1 => agent.Calls(("run_terminal", """{"command":"npm test"}""")),
+            _ => FuncLlm.Text(Done)
+        });
+        using var host = new AgentTestHost(useScriptedVerifier: true, llmClient: agent);
+        host.WriteFile("package.json", PackageJson);
+        var seen = new List<PendingTerminalApprovalDto>();
+        var answers = new Queue<TerminalApprovalDecision>([TerminalApprovalDecision.ApproveOnce, TerminalApprovalDecision.Reject]);
+        var approvals = host.Get<ITerminalApprovalService>();
+        using var listener = approvals.RegisterSessionListener("config", r =>
+        {
+            lock (seen) seen.Add(r);
+            approvals.ResolveApproval(r.ApprovalId, answers.TryDequeue(out var a) ? a : TerminalApprovalDecision.Reject);
+        });
+
+        var run = await host.RunTurnAsync(agent, "agent", "Make the test script print changed", sessionId: "config", permissionMode: PermissionModes.Auto);
+
+        Assert.Null(run.Failure);
+        Assert.Equal([PendingTerminalApprovalDto.KindEdit, PendingTerminalApprovalDto.KindTerminal], seen.Select(s => s.Kind));
+        Assert.Contains("echo changed", host.ReadFile("package.json"));
+        Assert.False(run.ToolResults.Single(t => t.ToolName == "run_terminal").Allowed);
+    }
 }

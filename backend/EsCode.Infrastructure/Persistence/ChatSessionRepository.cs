@@ -128,6 +128,16 @@ public sealed class ChatSessionRepository : IChatRepository
         return Task.FromResult(session);
     }
 
+    public Task<bool> SetPermissionModeAsync(string sessionId, string? permissionMode, CancellationToken ct = default)
+    {
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE chat_sessions SET permission_mode = $perm WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", sessionId);
+        cmd.Parameters.AddWithValue("$perm", (object?)PermissionModes.Parse(permissionMode) ?? DBNull.Value);
+        return Task.FromResult(cmd.ExecuteNonQuery() > 0);
+    }
+
     public Task AppendMessageAsync(ChatMessage message, CancellationToken ct = default)
     {
         using var conn = _db.OpenConnection();

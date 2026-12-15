@@ -114,4 +114,23 @@ public sealed class PermissionModePersistenceTests
         Assert.Equal("Old chat", old!.Title);
         Assert.Null(old.PermissionMode);
     }
+
+    [Fact]
+    public async Task SettingOnlyTheMode_KeepsTheSessionsUpdatedTime_AndItsPlaceInTheHistory()
+    {
+        using var temp = new TempDatabase();
+        var repo = new ChatSessionRepository(temp.CreateInitialized());
+        await repo.CreateOrUpdateSessionAsync(new ChatSession { Id = "older" });
+        await Task.Delay(20);
+        await repo.CreateOrUpdateSessionAsync(new ChatSession { Id = "newer" });
+        var before = (await repo.GetSessionAsync("older"))!.UpdatedAtUtc;
+
+        Assert.True(await repo.SetPermissionModeAsync("older", PermissionModes.Auto));
+        Assert.False(await repo.SetPermissionModeAsync("missing", PermissionModes.Auto));
+
+        var older = (await repo.GetSessionAsync("older"))!;
+        Assert.Equal(PermissionModes.Auto, older.PermissionMode);
+        Assert.Equal(before, older.UpdatedAtUtc);
+        Assert.Equal(["newer", "older"], (await repo.GetSessionsAsync()).Select(s => s.Id));
+    }
 }

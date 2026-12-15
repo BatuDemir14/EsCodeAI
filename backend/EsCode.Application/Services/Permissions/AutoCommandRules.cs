@@ -25,6 +25,9 @@ public static partial class AutoCommandRules
     [GeneratedRegex(@"^[A-Za-z]:[\\/]")]
     private static partial Regex DrivePath();
 
+    [GeneratedRegex(@"[A-Za-z]:[\\/]")]
+    private static partial Regex DriveAnywhere();
+
     private static readonly HashSet<string> NullDevices = new(StringComparer.OrdinalIgnoreCase) { "/dev/null", "nul", "$null" };
 
     /// <summary>The reason to ask, or null when the rules have nothing against the command.</summary>
@@ -42,7 +45,9 @@ public static partial class AutoCommandRules
         var words = Separators().Split(command ?? string.Empty)
             .Select(w => w.Trim('\'', '"'))
             .Where(w => w.Length > 0)
-            .SelectMany(w => w.Contains('=') ? [w, w[(w.IndexOf('=') + 1)..]] : new[] { w })
+            .SelectMany(Candidates)
+            .Where(w => w.Length > 0)
+            .Distinct(StringComparer.Ordinal)
             .ToList();
 
         if (SecretRedactor.ReferencesEnvFile(command) || words.Any(w => SecretPath().IsMatch(w)))
@@ -58,13 +63,54 @@ public static partial class AutoCommandRules
         return AgentWrittenCode.AskReason(command ?? string.Empty, writtenFiles);
     }
 
+    /// <summary>
+    /// The word itself and every value an option may carry, so a path hidden in an option is checked too (fail closed):
+    /// <c>--out=/etc/x</c>, <c>-o/abs/path</c>, <c>-C../..</c>, <c>--prefix=..\x</c>, <c>/out:C:\x</c>, <c>-Dk=a,/etc</c>.
+    /// Values are the option body, everything after each <c>=</c> and <c>:</c> (a drive letter's colon excepted, so
+    /// <c>--out=C:\x</c> yields <c>C:\x</c>), everything after the letter of a short option, every drive-letter path inside
+    /// a value, and the comma-separated parts of a value. Each is checked as a path; relative ones without <c>..</c> stay
+    /// inside the working directory.
+    /// </summary>
+    private static IEnumerable<string> Candidates(string word)
+    {
+        yield return word;
+        bool dashOption = word.StartsWith('-');
+        bool slashOption = word.StartsWith('/') && word.IndexOf(':') > 1;
+        string body = dashOption ? word.TrimStart('-') : slashOption ? word[1..] : word;
+        var values = new List<string>();
+        if (dashOption || slashOption) values.Add(body);
+        for (int i = 0; i < body.Length; i++)
+        {
+            if (body[i] is '=' or ':' && !IsDriveColon(body, i)) values.Add(body[(i + 1)..]);
+        }
+        if (dashOption && !word.StartsWith("--", StringComparison.Ordinal) && body.Length > 1) values.Add(body[1..]);
+        foreach (var value in values)
+        {
+            yield return value;
+            // A drive letter anywhere in a value starts a candidate path (fooC:\x, a;C:/y).
+            foreach (Match drive in DriveAnywhere().Matches(value)) yield return value[drive.Index..];
+            if (!value.Contains(',')) continue;
+            foreach (var part in value.Split(',')) yield return part;
+        }
+    }
+
+    /// <summary>
+    /// The colon of a drive letter (<c>C:\</c>, <c>C:/</c>): not a separator. The drive path itself is a candidate (see
+    /// <see cref="DriveAnywhere"/>), so nothing is lost by not splitting there.
+    /// </summary>
+    private static bool IsDriveColon(string body, int i) =>
+        body[i] == ':' && i >= 1 && char.IsAsciiLetter(body[i - 1]) && i + 1 < body.Length && body[i + 1] is '\\' or '/';
+
     private static bool IsOutside(string word, IReadOnlyList<string> roots)
     {
         if (NullDevices.Contains(word)) return false;
-        if (word.StartsWith('~') || word.StartsWith('$') || word.StartsWith('%') || word.StartsWith(@"\\", StringComparison.Ordinal)) return true;
+        if (word.StartsWith('~') || word.StartsWith('$') || word.StartsWith('%') || word.StartsWith('\\')) return true;
         var segments = word.Replace('\\', '/').Split('/');
         if (segments.Contains("..")) return true;
-        bool absolute = word.StartsWith('/') || DrivePath().IsMatch(word);
+        bool drive = DrivePath().IsMatch(word);
+        // A drive path means nothing inside a workspace on macOS/Linux: never resolve it against the backend's folder.
+        if (drive && !OperatingSystem.IsWindows()) return true;
+        bool absolute = word.StartsWith('/') || drive;
         if (!absolute) return false;
         try
         {

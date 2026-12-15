@@ -75,4 +75,74 @@ public sealed class AutoCommandRulesTests
     [InlineData("src/latest.js", false)]
     [InlineData("src/contest.ts", false)]
     public void TestFiles_AreRecognised(string path, bool expected) => Assert.Equal(expected, AgentWrittenCode.IsTestFile(path));
+
+    [Theory]
+    [InlineData("node build.js --out=/etc/x")]
+    [InlineData("gcc main.c -o/abs/path")]
+    [InlineData("npm install --prefix=..\\x")]
+    [InlineData("make -C../..")]
+    [InlineData("git -C../.. status")]
+    [InlineData("csc /out:C:\\x\\app.exe main.cs")]
+    [InlineData("msbuild /p:OutDir=C:\\x\\ app.csproj")]
+    [InlineData("tool -Dpaths=src,/etc/passwd")]
+    [InlineData("tool --target=fooC:\\x")]
+    [InlineData("cc -I/usr/include x.c")]
+    [InlineData("tool --root=\\\\server\\share")]
+    [InlineData("tool --data=\\abs\\file")]
+    [InlineData("tool --map=src:../../outside")]
+    [InlineData("OUT=/var/tmp/x node build.js")]
+    public void PathsHiddenInOptionValues_Ask(string command) => Assert.Contains("çalışma alanı dışındaki", Reason(command));
+
+    [Theory]
+    [InlineData("node build.js --out=dist/app.js")]
+    [InlineData("gcc main.c -o build/out")]
+    [InlineData("tsc -p tsconfig.json --outDir=dist")]
+    [InlineData("npm run lint -- --format=stylish")]
+    public void RelativeOptionValuesInsideTheWorkspace_Pass(string command) => Assert.Null(Reason(command));
+
+    [Fact]
+    public void AbsoluteOptionValuesInsideTheWorkspace_Pass()
+    {
+        Assert.Null(Reason($"node build.js --out={Path.Combine(Root, "dist", "app.js")}"));
+        Assert.Null(Reason($"tool -o{Path.Combine(Root, "out")}"));
+    }
+
+    [Theory]
+    [InlineData("npm test", "package.json")]
+    [InlineData("npm run build", "package.json")]
+    [InlineData("npx jest", "jest.config.js")]
+    [InlineData("npx vitest run", "vitest.config.ts")]
+    [InlineData("npm test", "src/setupTests.ts")]
+    [InlineData("pytest -q", "tests/conftest.py")]
+    [InlineData("python -m pytest", "pytest.ini")]
+    [InlineData("python3 -m unittest", "pyproject.toml")]
+    [InlineData("dotnet test", "Shop.Tests/test.runsettings")]
+    [InlineData("dotnet build", "Directory.Build.props")]
+    [InlineData("dotnet test", "src/Shop/Shop.csproj")]
+    [InlineData("dotnet build", "build/Custom.targets")]
+    [InlineData("cargo test", "build.rs")]
+    [InlineData("go test ./...", "go.mod")]
+    [InlineData("make", "Makefile")]
+    [InlineData("./gradlew test", "app/build.gradle.kts")]
+    [InlineData("npx tsc --noEmit", "tsconfig.json")]
+    public void EntryPointsAfterTheAgentChangedTheirConfigurationOrSetup_Ask(string command, string config) =>
+        Assert.Contains("yapılandırma", Reason(command, "src/cart.js", config));
+
+    [Theory]
+    [InlineData("npm test")]
+    [InlineData("dotnet build")]
+    [InlineData("pytest -q")]
+    public void EntryPointsAfterOrdinarySourceEdits_Pass(string command) =>
+        Assert.Null(Reason(command, "src/cart.js", "src/Shop/Cart.cs", "app/models.py", "README.md"));
+
+    [Theory]
+    [InlineData("package.json", true)]
+    [InlineData("web/package.json", true)]
+    [InlineData("conftest.py", true)]
+    [InlineData("Directory.Build.targets", true)]
+    [InlineData("Shop.sln", true)]
+    [InlineData("src/package.ts", false)]
+    [InlineData("docs/makefile-guide.md", false)]
+    [InlineData("src/config.js", false)]
+    public void ConfigFiles_AreRecognised(string path, bool expected) => Assert.Equal(expected, BuildConfigFiles.IsConfigFile(path));
 }

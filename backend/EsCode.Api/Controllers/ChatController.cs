@@ -88,10 +88,8 @@ public sealed class ChatController : ControllerBase
     {
         var mode = PermissionModes.Parse(body?.Mode);
         if (mode is null) return BadRequest(new { error = "Bilinmeyen izin kipi; ask, accept_edits ya da auto olmalı." });
-        var session = await _chatRepository.GetSessionAsync(id, ct);
-        if (session is null) return NotFound();
-        session.PermissionMode = mode;
-        await _chatRepository.CreateOrUpdateSessionAsync(session, ct);
+        // Only the mode changes: the session keeps its place in the history (its updated time is not touched).
+        if (!await _chatRepository.SetPermissionModeAsync(id, mode, ct)) return NotFound();
         return Ok(new { id, permissionMode = mode });
     }
 

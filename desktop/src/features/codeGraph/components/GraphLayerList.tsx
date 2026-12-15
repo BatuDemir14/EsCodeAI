@@ -9,6 +9,8 @@ export interface GraphLayerListProps {
   onOpenNode: (node: CodeGraphNode) => void;
   onExpandNode?: (node: CodeGraphNode) => void;
   onRemoveNode?: (node: CodeGraphNode) => void;
+  /** Files whose "+" found nothing new. */
+  exhaustedIds?: ReadonlySet<string>;
   showRoots: boolean;
   /** Layers start opened (the graph view) or closed (the chat card). */
   defaultOpen: boolean;
@@ -35,6 +37,7 @@ export const GraphLayerList: React.FC<GraphLayerListProps> = ({
   onOpenNode,
   onExpandNode,
   onRemoveNode,
+  exhaustedIds,
   showRoots,
   defaultOpen
 }) => {
@@ -71,8 +74,13 @@ export const GraphLayerList: React.FC<GraphLayerListProps> = ({
                       <button
                         type="button"
                         className="icon-btn"
-                        title={`Komşuları genişlet: ${HELP.expand}`}
-                        aria-label={`${nodeTitle(node)} komşularını genişlet`}
+                        title={exhaustedIds?.has(node.id) ? HELP.expandDone : `Komşuları genişlet: ${HELP.expand}`}
+                        aria-label={
+                          exhaustedIds?.has(node.id)
+                            ? `${nodeTitle(node)}: tüm komşular zaten grafikte`
+                            : `${nodeTitle(node)} komşularını genişlet`
+                        }
+                        aria-disabled={exhaustedIds?.has(node.id) || undefined}
                         onClick={() => onExpandNode(node)}
                       >
                         <Plus size={12} />

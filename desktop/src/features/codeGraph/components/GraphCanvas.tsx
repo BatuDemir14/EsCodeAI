@@ -16,6 +16,8 @@ export interface GraphCanvasProps {
   onRemoveNode?: (node: CodeGraphNode) => void;
   /** A click on a file picks it for a question instead of opening it. */
   selecting?: boolean;
+  /** Files whose "+" found nothing new. */
+  exhaustedIds?: ReadonlySet<string>;
   expandingId?: string | null;
   showRoots: boolean;
   /** Zoom with the plain mouse wheel. Off inside scrolling content, where Ctrl/⌘ + wheel zooms instead. */
@@ -40,6 +42,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
   onExpandNode,
   onRemoveNode,
   selecting = false,
+  exhaustedIds,
   expandingId = null,
   showRoots,
   wheelZoom = false,
@@ -168,6 +171,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
               onExpand={onExpandNode}
               onRemove={onRemoveNode}
               selecting={selecting}
+              exhaustedIds={exhaustedIds}
             />
           </g>
         </svg>

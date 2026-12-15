@@ -54,4 +54,40 @@ describe('indexApi', () => {
       `GET ${BASE_URL}/index/graph?workspacePath=%2Fwork%2Fmy+api&nodeId=api%3Asrc%2Fa+b.ts`
     ]);
   });
+
+  it('streams a graph question: events in order, the final response returned, the abort signal passed on', async () => {
+    const sse =
+      'data: {"type":"context","handles":{"N1":"ws:src/a.ts"},"modelId":"gemini"}\n\n' +
+      'data: {"type":"delta","text":"## Ö"}\n\ndata: {"type":"delta","text":"zet"}\n\n' +
+      'data: {"type":"done","response":{"status":"ok","answer":null}}\n\n';
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(sse, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    const events: string[] = [];
+
+    const response = await indexApi.askStream(
+      { workspacePath: '/w' },
+      { question: 'Ne?', query: 'a' },
+      (e) => events.push(e.type === 'delta' ? `delta:${e.text}` : e.type),
+      controller.signal
+    );
+
+    expect(events).toEqual(['context', 'delta:## Ö', 'delta:zet', 'done']);
+    expect(response.status).toBe('ok');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe(`${BASE_URL}/index/graph/ask/stream`);
+    expect(init?.signal).toBe(controller.signal);
+    expect(JSON.parse(String(init?.body))).toEqual({ workspacePath: '/w', question: 'Ne?', query: 'a' });
+  });
+
+  it('fails a stream that ends without a final response', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => new Response('data: {"type":"delta","text":"x"}\n\n'))
+    );
+
+    await expect(indexApi.askStream({ workspacePath: '/w' }, { question: 'Ne?' }, () => undefined)).rejects.toThrow(
+      'Yanıt akışı tamamlanmadan kesildi.'
+    );
+  });
 });

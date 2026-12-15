@@ -33,7 +33,9 @@ const GraphNotice: React.FC<{ children: React.ReactNode; role?: 'status' | 'aler
  */
 const CodeGraphView: React.FC = () => {
   const roots = useWorkspaceRoots();
-  const { graph, status, error, expandingId, guideOpen, undoStack, baseGraph } = useCodeGraphStore();
+  const { graph, status, error, expandingId, guideOpen, undoStack, baseGraph, notice, exhaustedIds } =
+    useCodeGraphStore();
+  const exhausted = useMemo(() => new Set(exhaustedIds), [exhaustedIds]);
   const { closeView, expand, removeNode, undo, resetGraph } = useCodeGraphStore.getState();
   const showRoots = roots.length > 1;
   const { panelOpen: asking, selectedId, entries } = useCodeGraphAskStore();
@@ -112,6 +114,7 @@ const CodeGraphView: React.FC = () => {
         onOpenNode={openNode}
         onExpandNode={onExpand}
         onRemoveNode={onRemove}
+        exhaustedIds={exhausted}
         selecting={asking}
         className="cg-canvas-main"
         highlight={asking ? highlight : null}
@@ -154,6 +157,7 @@ const CodeGraphView: React.FC = () => {
             >
               <RotateCcw size={11} aria-hidden="true" /> Grafiği temizle
             </button>
+            {notice && <span className="cg-notice-line">{notice}</span>}
             {graph.unindexedRoots.length > 0 && (
               <span className="cg-warning">İndekslenmemiş kökler grafikte yok: {graph.unindexedRoots.join(', ')}</span>
             )}
@@ -180,6 +184,7 @@ const CodeGraphView: React.FC = () => {
                 onOpenNode={openNode}
                 onExpandNode={onExpand}
                 onRemoveNode={onRemove}
+                exhaustedIds={exhausted}
               />
             </aside>
           )}

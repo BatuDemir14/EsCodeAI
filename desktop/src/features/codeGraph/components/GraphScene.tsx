@@ -23,6 +23,8 @@ export interface GraphSceneProps {
   onRemove?: (node: CodeGraphNode) => void;
   /** A click picks the file for a question instead of opening it. */
   selecting?: boolean;
+  /** Files whose "+" found nothing new: their "+" is shown as done. */
+  exhaustedIds?: ReadonlySet<string>;
 }
 
 const EXPAND_SIZE = 16;
@@ -35,17 +37,19 @@ function NodeAction(props: {
   help: string;
   path: string;
   busy?: boolean;
+  done?: boolean;
   onAct: () => void;
 }) {
-  const { className, x, label, help, path, busy, onAct } = props;
+  const { className, x, label, help, path, busy, done, onAct } = props;
   return (
     <g
-      className={`cg-node-action ${className}`}
+      className={`cg-node-action ${className}${done ? ' is-exhausted' : ''}`}
       transform={`translate(${x} 4)`}
       role="button"
       tabIndex={0}
       aria-label={label}
       aria-busy={busy}
+      aria-disabled={done || undefined}
       onClick={(e) => {
         e.stopPropagation();
         onAct();
@@ -68,6 +72,7 @@ function NodeAction(props: {
 function GraphNodeBox({ placed, props, dimmed }: { placed: PlacedNode; props: GraphSceneProps; dimmed: boolean }) {
   const { node, layer } = placed;
   const { onOpen, onExpand, onRemove, onActivate, showRoots, expandingId, highlight, selectedId, selecting } = props;
+  const exhausted = props.exhaustedIds?.has(node.id) ?? false;
   const marks = `${highlight?.nodes.has(node.id) ? ' is-highlight' : ''}${selectedId === node.id ? ' is-selected' : ''}`;
   const location = `${showRoots ? `${node.root}:` : ''}${node.path}`;
   const asked = `${highlight?.nodes.has(node.id) ? ', yanıtta geçiyor' : ''}${selectedId === node.id ? ', soru için seçili' : ''}`;
@@ -113,8 +118,11 @@ function GraphNodeBox({ placed, props, dimmed }: { placed: PlacedNode; props: Gr
         <NodeAction
           className="cg-node-expand"
           x={NODE_WIDTH - EXPAND_SIZE - 5}
-          label={`${nodeTitle(node)} komşularını genişlet`}
-          help={`Komşuları genişlet: ${HELP.expand}`}
+          label={
+            exhausted ? `${nodeTitle(node)}: tüm komşular zaten grafikte` : `${nodeTitle(node)} komşularını genişlet`
+          }
+          help={exhausted ? HELP.expandDone : `Komşuları genişlet: ${HELP.expand}`}
+          done={exhausted}
           path={`M 4 ${EXPAND_SIZE / 2} H ${EXPAND_SIZE - 4} M ${EXPAND_SIZE / 2} 4 V ${EXPAND_SIZE - 4}`}
           busy={expandingId === node.id}
           onAct={() => onExpand(node)}

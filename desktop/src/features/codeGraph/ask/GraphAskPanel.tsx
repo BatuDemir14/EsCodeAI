@@ -6,6 +6,9 @@ import { buildModelOptions } from '../../chat/modelOptions';
 import { useSettingsStore } from '../../settings/store';
 import { openGraphNode, useCodeGraphStore } from '../store';
 import { formatForChat, nodeLabel, statusAction } from './answerView';
+import { AnswerMarkdown } from './AnswerMarkdown';
+import { nameHandles } from './answerView';
+import { AskPending } from './AskPending';
 import { GraphAnswerCard } from './GraphAnswerCard';
 import { askModel, useCodeGraphAskStore } from './store';
 import type { CodeGraphAnswerLink, CodeGraphAskEntry } from './types';
@@ -51,7 +54,8 @@ const AskError: React.FC<{ entry: CodeGraphAskEntry; onBuildIndexes: () => void 
  */
 export const GraphAskPanel: React.FC<GraphAskPanelProps> = ({ onBuildIndexes }) => {
   const { question, selectedId, entries } = useCodeGraphAskStore();
-  const { setQuestion, selectNode, setModel, ask, clear, closePanel } = useCodeGraphAskStore.getState();
+  const { setQuestion, selectNode, setModel, ask, clear, closePanel, cancel, continueAnswer } =
+    useCodeGraphAskStore.getState();
   const graph = useCodeGraphStore((s) => s.graph);
   const providers = useSettingsStore((s) => s.providers);
   useCodeGraphAskStore((s) => s.model); // re-render when the model changes
@@ -134,17 +138,28 @@ export const GraphAskPanel: React.FC<GraphAskPanelProps> = ({ onBuildIndexes }) 
               {entry.focusId && <strong>{nodeLabel(graph, entry.focusId)}: </strong>}
               {entry.question}
             </div>
-            {entry.state === 'pending' && (
-              <div className="cg-ask-hint" role="status">
-                Model yanıtlıyor…
+            {entry.state === 'pending' && <AskPending entry={entry} graph={graph} onCancel={cancel} onOpen={open} />}
+            {entry.state === 'cancelled' && (
+              <div className="cg-ask-cancelled">
+                <div className="cg-ask-hint" role="status">
+                  İptal edildi.
+                </div>
+                {entry.streamText && (
+                  <AnswerMarkdown
+                    text={nameHandles(entry.streamText, entry.handles, graph)}
+                    graph={graph}
+                    onOpen={open}
+                  />
+                )}
               </div>
             )}
-            {entry.response?.answer ? (
+            {entry.state === 'done' && entry.response?.answer ? (
               <GraphAnswerCard
                 answer={entry.response.answer}
                 graph={graph}
                 context={entry.response.context}
                 onOpen={open}
+                onContinue={pending ? undefined : () => void continueAnswer(entry.id)}
               />
             ) : (
               entry.response && <AskError entry={entry} onBuildIndexes={onBuildIndexes} />

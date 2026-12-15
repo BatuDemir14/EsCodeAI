@@ -15,6 +15,7 @@ export const HELP = {
   undo: 'Son “+” ile ekleme ya da “×” ile çıkarma işlemini geri alır.',
   reset: 'Eklediğiniz ve çıkardığınız dosyaları bırakıp grafiği arama sonucuna döndürür.',
   expand: 'Bu dosyanın doğrudan bağlı olduğu ve onu kullanan dosyaları grafiğe ekler.',
+  expandDone: 'Bu dosyanın tüm komşuları zaten grafikte; “+” yeni dosya eklemez.',
   remove: 'Bu dosyayı ve yalnızca onun üzerinden eklenmiş dosyaları grafikten çıkarır (koddan silmez).',
   nodeOpen: 'Tıklayın: dosyayı editörde bu satırda açar.',
   nodeSelect: 'Tıklayın: dosyayı bir sonraki sorunun odağı olarak seçer.',

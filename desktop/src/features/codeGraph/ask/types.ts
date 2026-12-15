@@ -27,6 +27,8 @@ export interface CodeGraphAnswer {
   /** Every graph file the answer refers to: what the drawing highlights. */
   nodeIds: string[];
   rawText: string;
+  /** The model stopped at the output limit; "Devam et" asks it to go on. */
+  truncated?: boolean;
 }
 
 export interface CodeGraphAskContextInfo {
@@ -62,6 +64,19 @@ export interface CodeGraphAskRequest {
   providerId?: string;
   modelId?: string;
   history?: CodeGraphAskTurn[];
+  /** The text of an answer cut off at the limit: the model goes on from there. */
+  continueFrom?: string;
+}
+
+/** One server-sent event of a streamed question. */
+export interface CodeGraphAskEvent {
+  type: 'context' | 'delta' | 'done';
+  text?: string | null;
+  /** Handle (`N3`) → node id, to show file names in the text while it streams. */
+  handles?: Record<string, string> | null;
+  providerName?: string | null;
+  modelId?: string | null;
+  response?: CodeGraphAskResponse | null;
 }
 
 /** One question of the panel and what came back. */
@@ -70,6 +85,12 @@ export interface CodeGraphAskEntry {
   question: string;
   /** The file the question was about, if one was selected. */
   focusId: string | null;
-  state: 'pending' | 'done';
+  state: 'pending' | 'done' | 'cancelled';
   response: CodeGraphAskResponse | null;
+  /** Answer text received so far (while streaming, and what was left when cancelled). */
+  streamText: string;
+  handles: Record<string, string>;
+  /** `Date.now()` when the request started, for the elapsed seconds. */
+  startedAt: number;
+  modelLabel: string | null;
 }

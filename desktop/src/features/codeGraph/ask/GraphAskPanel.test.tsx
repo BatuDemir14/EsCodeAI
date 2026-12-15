@@ -95,7 +95,7 @@ beforeEach(() => {
 
 describe('GraphAskPanel', () => {
   it('asks about the selected file with the current model and shows the answer as a card', async () => {
-    const api = vi.spyOn(indexApi, 'ask').mockResolvedValue(okResponse());
+    const api = vi.spyOn(indexApi, 'askStream').mockResolvedValue(okResponse());
     const { container } = render(<CodeGraphView />);
     const panel = screen.getByRole('complementary', { name: 'Modele sor' });
     expect(within(panel).getByRole('combobox', { name: 'Soru modeli' })).toBeInTheDocument();
@@ -118,7 +118,9 @@ describe('GraphAskPanel', () => {
         direction: 'both',
         providerId: 'local-lmstudio',
         history: []
-      })
+      }),
+      expect.any(Function),
+      expect.any(AbortSignal)
     );
     const card = await within(panel).findByRole('article', { name: 'Modelin yanıtı' });
     expect(within(card).getByText('PaymentService ödemeyi alır ve depoya kaydeder.')).toBeInTheDocument();
@@ -132,7 +134,7 @@ describe('GraphAskPanel', () => {
   });
 
   it('highlights the files and edges the answer refers to and dims the rest', async () => {
-    vi.spyOn(indexApi, 'ask').mockResolvedValue(okResponse());
+    vi.spyOn(indexApi, 'askStream').mockResolvedValue(okResponse());
     const { container } = render(<CodeGraphView />);
 
     await ask();
@@ -145,7 +147,7 @@ describe('GraphAskPanel', () => {
   });
 
   it('opens a file chip in the editor at its line', async () => {
-    vi.spyOn(indexApi, 'ask').mockResolvedValue(okResponse());
+    vi.spyOn(indexApi, 'askStream').mockResolvedValue(okResponse());
     const openFile = vi.spyOn(useEditorStore.getState(), 'openFile').mockResolvedValue();
     render(<CodeGraphView />);
     const user = await ask();
@@ -159,7 +161,7 @@ describe('GraphAskPanel', () => {
   });
 
   it('sends earlier answers with a follow-up, clears, and hands the Q&A to the chat', async () => {
-    const api = vi.spyOn(indexApi, 'ask').mockResolvedValue(okResponse());
+    const api = vi.spyOn(indexApi, 'askStream').mockResolvedValue(okResponse());
     render(<CodeGraphView />);
     const user = await ask('Ne yapıyor?');
     await screen.findByRole('article', { name: 'Modelin yanıtı' });
@@ -170,7 +172,9 @@ describe('GraphAskPanel', () => {
       expect.objectContaining({
         query: 'payment',
         history: [{ question: 'Ne yapıyor?', answer: 'PaymentService ödemeyi alır ve depoya kaydeder.' }]
-      })
+      }),
+      expect.any(Function),
+      expect.any(AbortSignal)
     );
     await vi.waitFor(() => expect(screen.getAllByRole('article', { name: 'Modelin yanıtı' })).toHaveLength(2));
 
@@ -187,7 +191,7 @@ describe('GraphAskPanel', () => {
   });
 
   it('shows a prose answer from a small model as text, with the raw reply on demand', async () => {
-    vi.spyOn(indexApi, 'ask').mockResolvedValue(
+    vi.spyOn(indexApi, 'askStream').mockResolvedValue(
       okResponse({
         answer: {
           ...okResponse().answer!,
@@ -209,7 +213,7 @@ describe('GraphAskPanel', () => {
   });
 
   it('offers to index when the workspace has no index', async () => {
-    vi.spyOn(indexApi, 'ask').mockResolvedValue(failed('not-indexed', 'Bu çalışma alanı henüz indekslenmedi.'));
+    vi.spyOn(indexApi, 'askStream').mockResolvedValue(failed('not-indexed', 'Bu çalışma alanı henüz indekslenmedi.'));
     const build = vi.spyOn(useCodeIndexStore.getState(), 'build').mockResolvedValue();
     render(<CodeGraphView />);
 
@@ -220,7 +224,7 @@ describe('GraphAskPanel', () => {
   });
 
   it('says when the backend cannot be reached', async () => {
-    vi.spyOn(indexApi, 'ask').mockRejectedValue(new Error('Failed to fetch'));
+    vi.spyOn(indexApi, 'askStream').mockRejectedValue(new Error('Failed to fetch'));
     render(<CodeGraphView />);
 
     await ask('Ne?');
@@ -228,7 +232,7 @@ describe('GraphAskPanel', () => {
   });
 
   it('sends the user to Model Studio when the model is offline or missing', async () => {
-    vi.spyOn(indexApi, 'ask').mockResolvedValue(
+    vi.spyOn(indexApi, 'askStream').mockResolvedValue(
       failed('model-offline', 'LM Studio / gemma çalışmıyor ya da yanıt vermiyor.')
     );
     render(<CodeGraphView />);
@@ -242,7 +246,7 @@ describe('GraphAskPanel', () => {
 
   it('adds files the answer refers to that are not drawn yet', async () => {
     const extra = makeGraphNode('api:src/models/PaymentDto.ts');
-    vi.spyOn(indexApi, 'ask').mockResolvedValue(
+    vi.spyOn(indexApi, 'askStream').mockResolvedValue(
       okResponse({
         answer: { ...okResponse().answer!, nodeIds: [SERVICE, extra.id] },
         graph: makeGraph({ query: 'x', layers: [{ id: 'domain', label: 'Domain', nodes: [extra] }], edges: [] })

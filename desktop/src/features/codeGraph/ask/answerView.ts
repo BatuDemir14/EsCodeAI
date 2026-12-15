@@ -89,3 +89,25 @@ export function formatForChat(entries: CodeGraphAskEntry[], graph: CodeGraph | n
   }
   return parts.join('\n');
 }
+
+/** Replaces the prompt's file handles (`N30`, `` `N30` ``, `[N30]`) in streamed text with the files' paths in backticks. */
+export function nameHandles(text: string, handles: Record<string, string>, graph: CodeGraph | null): string {
+  if (!text || Object.keys(handles).length === 0) return text;
+  const paths = new Map(graph ? allNodes(graph).map((n) => [n.id, n.path]) : []);
+  return text.replace(/`?\[?\b(N\d{1,3})\b\]?`?/g, (match, handle: string) => {
+    const id = handles[handle];
+    const path = id ? (paths.get(id) ?? id.slice(id.indexOf(':') + 1)) : null;
+    return path ? `\`${path}\`` : match;
+  });
+}
+
+/** The graph file a path in an answer names (by path, by `root:path`, or by its end), if any. */
+export function findNodeByPath(graph: CodeGraph | null, path: string) {
+  if (!graph) return undefined;
+  const wanted = path.replace(/\\/g, '/').toLowerCase();
+  const nodes = allNodes(graph);
+  return (
+    nodes.find((n) => n.path.toLowerCase() === wanted || n.id.toLowerCase() === wanted) ??
+    nodes.find((n) => n.path.toLowerCase().endsWith(`/${wanted}`) || wanted.endsWith(`/${n.path.toLowerCase()}`))
+  );
+}

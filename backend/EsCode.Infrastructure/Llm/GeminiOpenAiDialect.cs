@@ -18,6 +18,9 @@ public sealed class GeminiOpenAiDialect : IOpenAiDialect
 
     public bool SupportsStreamOptions => true;
 
+    /// <summary>Gemini's OpenAI-compatible endpoint documents <c>response_format</c> with <c>json_object</c>.</summary>
+    public bool SupportsJsonResponseFormat => true;
+
     public string ResolveApiRoot(string? baseUrl) => (baseUrl ?? string.Empty).Trim().TrimEnd('/');
 
     public string NormalizeModelId(string modelId)

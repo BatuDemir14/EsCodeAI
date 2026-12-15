@@ -1,7 +1,9 @@
 using System.Text;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Agent;
 using EsCode.Domain.Entities;
+using EsCode.Domain.Enums;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -45,7 +47,11 @@ public sealed class CodeGraphAskService : ICodeGraphAskService
     /// <summary>Longest wait for the model's whole answer; local models on a laptop can be slow.</summary>
     public TimeSpan Timeout { get; init; } = CodeGraphAskLimits.DefaultTimeout;
 
-    public async Task<CodeGraphAskResponse> AskAsync(IReadOnlyList<WorkspaceRoot> roots, CodeGraphAskRequest request, CancellationToken ct = default)
+    public async Task<CodeGraphAskResponse> AskAsync(
+        IReadOnlyList<WorkspaceRoot> roots,
+        CodeGraphAskRequest request,
+        Func<CodeGraphAskEvent, Task>? onEvent = null,
+        CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request.NodeId) && string.IsNullOrWhiteSpace(request.Query))
         {
@@ -93,10 +99,38 @@ public sealed class CodeGraphAskService : ICodeGraphAskService
         }
 
         var messages = CodeGraphAskPrompt.Build(request.Question, context, request.NodeId, request.History);
+        var continuing = !string.IsNullOrEmpty(request.ContinueFrom);
+        if (continuing)
+        {
+            messages.Add(new LlmChatMessage("assistant", request.ContinueFrom!));
+            messages.Add(new LlmChatMessage("user", CodeGraphAskPrompt.ContinueInstruction));
+        }
+
+        if (onEvent is not null)
+        {
+            await onEvent(new CodeGraphAskEvent(CodeGraphAskEvent.Context, Handles: context.Handles, ProviderName: provider.Name, ModelId: modelId));
+        }
+
         string text;
+        bool cutOff;
         try
         {
-            text = await CallAsync(provider, apiKey, modelId, messages, ct);
+            var maxOutput = TokenBudgetCalculator.Resolve(provider, modelId, settings).MaxOutputTokens;
+            var call = new LlmCompletionRequest(
+                provider,
+                apiKey,
+                modelId,
+                messages,
+                Tools: null,
+                Temperature,
+                Math.Clamp(maxOutput, 512, CodeGraphAskLimits.MaxOutputTokens),
+                // OpenAI-compatible endpoints (Gemini 3.x above all) think by default and the thinking counts against
+                // the output cap: ask for little. Rejected by a model, the client retries without it.
+                provider.Kind == LlmProviderKind.OpenAiCompatible ? ThinkingLevel.Low : ThinkingLevel.Off,
+                // A continuation goes on with the text it was given; JSON mode would start a new object.
+                JsonResponse: !continuing);
+            (text, cutOff) = await CallAsync(call, provider.Kind, onEvent, ct);
+            if (continuing) text = request.ContinueFrom + text;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -118,23 +152,37 @@ public sealed class CodeGraphAskService : ICodeGraphAskService
             return Offline(provider, modelId, graph, "Modele bağlanılamadı.");
         }
 
-        var answer = CodeGraphAnswerParser.Parse(text, graph, context);
+        var answer = CodeGraphAnswerParser.Parse(text, graph, context, cutOff);
         return new CodeGraphAskResponse(CodeGraphAskStatus.Ok, null, answer, graph, info, provider.Id, provider.Name, modelId);
     }
 
-    private async Task<string> CallAsync(LlmProviderConfig provider, string apiKey, string modelId, List<LlmChatMessage> messages, CancellationToken ct)
+    /// <summary>The answer text and whether it stopped at the output limit (or at the length the service reads).</summary>
+    private async Task<(string Text, bool CutOff)> CallAsync(
+        LlmCompletionRequest call,
+        LlmProviderKind kind,
+        Func<CodeGraphAskEvent, Task>? onEvent,
+        CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(Timeout);
-        var client = _clients.CreateClient(provider.Kind);
-        var call = new LlmCompletionRequest(provider, apiKey, modelId, messages, Tools: null, Temperature, CodeGraphAskLimits.MaxOutputTokens);
+        var client = _clients.CreateClient(kind);
         var answer = new StringBuilder();
+        bool cutOff = false;
         await foreach (var chunk in client.StreamChatAsync(call, timeout.Token))
         {
-            if (!string.IsNullOrEmpty(chunk.ContentDelta)) answer.Append(chunk.ContentDelta);
-            if (answer.Length >= CodeGraphAskLimits.MaxAnswerChars) break;
+            if (!string.IsNullOrEmpty(chunk.ContentDelta))
+            {
+                answer.Append(chunk.ContentDelta);
+                if (onEvent is not null) await onEvent(new CodeGraphAskEvent(CodeGraphAskEvent.Delta, Text: chunk.ContentDelta));
+            }
+            if (string.Equals(chunk.FinishReason, LlmFinishReasons.Length, StringComparison.OrdinalIgnoreCase)) cutOff = true;
+            if (answer.Length >= CodeGraphAskLimits.MaxAnswerChars)
+            {
+                cutOff = true;
+                break;
+            }
         }
-        return answer.ToString();
+        return (answer.ToString(), cutOff);
     }
 
     private static CodeGraphAskResponse Failed(LlmApiException ex, LlmProviderConfig provider, string modelId, CodeGraphResult graph)

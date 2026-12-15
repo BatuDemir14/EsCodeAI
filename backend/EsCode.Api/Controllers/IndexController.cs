@@ -1,3 +1,4 @@
+using System.Text.Json;
 using EsCode.Api.Contracts;
 using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
@@ -113,16 +114,50 @@ public sealed class IndexController : ControllerBase
         }
 
         var roots = await ResolveAsync(dto.WorkspacePath, dto.WorkspaceId, rootId: null, ct);
-        return Ok(await _ask.AskAsync(roots, new CodeGraphAskRequest(
-            dto.Question,
-            dto.NodeId,
-            dto.Query,
-            dto.Depth ?? CodeGraphQuery.DefaultDepth,
-            string.IsNullOrWhiteSpace(dto.Direction) ? CodeGraphQuery.DirectionBoth : dto.Direction,
-            dto.ProviderId,
-            dto.ModelId,
-            dto.History), ct));
+        return Ok(await _ask.AskAsync(roots, ToRequest(dto), onEvent: null, ct));
     }
+
+    /// <summary>
+    /// The same question as <see cref="Ask"/>, answered as server-sent events (<c>data: {json}</c>): one
+    /// <c>context</c> event, <c>delta</c> events with the answer text as the model writes it, and a final <c>done</c>
+    /// event with the parsed response. Closing the request cancels the model call.
+    /// </summary>
+    [HttpPost("graph/ask/stream")]
+    public async Task AskStream([FromBody] CodeGraphAskDto dto, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Question))
+        {
+            Response.StatusCode = StatusCodes.Status400BadRequest;
+            await Response.WriteAsJsonAsync(new ApiError("question is required."), ct);
+            return;
+        }
+
+        var roots = await ResolveAsync(dto.WorkspacePath, dto.WorkspaceId, rootId: null, ct);
+        Response.Headers.ContentType = "text/event-stream";
+        Response.Headers.CacheControl = "no-cache";
+
+        async Task WriteAsync(CodeGraphAskEvent evt)
+        {
+            await Response.WriteAsync($"data: {JsonSerializer.Serialize(evt, StreamJson)}\n\n", ct);
+            await Response.Body.FlushAsync(ct);
+        }
+
+        var response = await _ask.AskAsync(roots, ToRequest(dto), WriteAsync, ct);
+        await WriteAsync(new CodeGraphAskEvent(CodeGraphAskEvent.Done, Response: response));
+    }
+
+    private static readonly JsonSerializerOptions StreamJson = new(JsonSerializerDefaults.Web);
+
+    private static CodeGraphAskRequest ToRequest(CodeGraphAskDto dto) => new(
+        dto.Question!,
+        dto.NodeId,
+        dto.Query,
+        dto.Depth ?? CodeGraphQuery.DefaultDepth,
+        string.IsNullOrWhiteSpace(dto.Direction) ? CodeGraphQuery.DirectionBoth : dto.Direction,
+        dto.ProviderId,
+        dto.ModelId,
+        dto.History,
+        dto.ContinueFrom);
 
     private IndexRootStatusDto Describe(WorkspaceRoot root)
     {

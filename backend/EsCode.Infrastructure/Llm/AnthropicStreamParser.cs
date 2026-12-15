@@ -58,6 +58,13 @@ internal sealed class AnthropicStreamParser
                     {
                         ReadUsage(deltaUsage);
                     }
+                    // "max_tokens" is reported as OpenAI's "length", so callers check one value for a cut-off answer.
+                    if (root.TryGetProperty("delta", out var stopDelta) && stopDelta.ValueKind == JsonValueKind.Object &&
+                        stopDelta.TryGetProperty("stop_reason", out var stop) && stop.ValueKind == JsonValueKind.String)
+                    {
+                        var reason = stop.GetString();
+                        chunks.Add(new LlmStreamChunk(FinishReason: reason == "max_tokens" ? LlmFinishReasons.Length : reason));
+                    }
                     break;
                 case "content_block_start":
                     if (root.TryGetProperty("content_block", out var block))

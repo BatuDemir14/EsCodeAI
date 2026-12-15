@@ -132,16 +132,10 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         await _turnInitializer.PrepareContextAndJobAsync(state, ct);
         yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
 
-        // Snapshot the workspace before anything in this turn can change it; a failed snapshot never stops the turn.
-        var capture = await _checkpointService.CaptureForTurnAsync(state.Session.Id, state.UserMessage.Id, state.OpenWorkspace, ct);
-        if (capture.Checkpoint is not null)
-        {
-            yield return new AgentStreamEvent("checkpoint", MessageId: state.UserMessage.Id, Checkpoint: capture.Checkpoint);
-        }
-        else if (capture.Notice is not null)
-        {
-            yield return new AgentStreamEvent("notice", Text: capture.Notice);
-        }
+        // Snapshot before tool calls can change files. It can take a long time on large OneDrive workspaces, so it
+        // runs in parallel with compaction / the first model round; the event is emitted before tools execute.
+        var pendingCheckpoint = new CheckpointPublishState(
+            _checkpointService.CaptureForTurnAsync(state.Session.Id, state.UserMessage.Id, state.OpenWorkspace, ct));
 
         string multitaskSynthesisContext = string.Empty;
         if (state.Mode.ModeType == AgentModeType.Multitask &&
@@ -200,6 +194,14 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                 }
 
                 var toolCalls = _toolCallParser.ResolveToolCalls(turn.ToolCalls, turn.Content);
+                if (toolCalls.Count > 0)
+                {
+                    await foreach (var checkpointEvt in PublishCheckpointWhenReady(pendingCheckpoint))
+                    {
+                        yield return checkpointEvt;
+                    }
+                }
+
                 if (toolCalls.Count == 0)
                 {
                     var (action, notice) = _selfCorrectionPolicy.Apply(state, turn.Content, iteration);
@@ -237,6 +239,11 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
                     yield return evt;
                 }
                 if (state.StoppedByLoopGuard) break;
+            }
+
+            await foreach (var checkpointEvt in PublishCheckpointWhenReady(pendingCheckpoint))
+            {
+                yield return checkpointEvt;
             }
 
             await foreach (var evt in _llmTurnStreamer.StreamBudgetWrapUpAsync(state))
@@ -308,4 +315,33 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
     /// <summary>Kept for callers of the original API; see <see cref="MultitaskCoordinator.ShouldSpawnSubAgents"/>.</summary>
     public static bool ShouldSpawnMultitaskSubAgents(string userPrompt, string workspace) =>
         MultitaskCoordinator.ShouldSpawnSubAgents(userPrompt, workspace);
+
+    private static async IAsyncEnumerable<AgentStreamEvent> PublishCheckpointWhenReady(
+        CheckpointPublishState pending,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var capture = await pending.TakeOnceAsync(ct);
+        if (capture is null) yield break;
+        if (capture.Checkpoint is not null)
+        {
+            yield return new AgentStreamEvent("checkpoint", MessageId: capture.Checkpoint.MessageId, Checkpoint: capture.Checkpoint);
+        }
+        else if (capture.Notice is not null)
+        {
+            yield return new AgentStreamEvent("notice", Text: capture.Notice);
+        }
+    }
+
+    private sealed class CheckpointPublishState(Task<CheckpointCaptureResult> task)
+    {
+        private Task<CheckpointCaptureResult>? _task = task;
+
+        public async Task<CheckpointCaptureResult?> TakeOnceAsync(CancellationToken ct)
+        {
+            if (_task is null) return null;
+            var pending = _task;
+            _task = null;
+            return await pending.WaitAsync(ct);
+        }
+    }
 }

@@ -47,11 +47,13 @@ export const LiveTurn: React.FC = () => {
             ? retryStatusText(retryStatus)
             : isCompacting
               ? 'Önceki mesajlar özetleniyor…'
-              : streamingTools.length > 0 && !streamingText
+              : streamingTools.length > 0 && !streamingText && !streamingReasoning
                 ? 'Araç çalıştırılıyor…'
-                : streamingText
+                : streamingText || streamingReasoning
                   ? 'Yanıt yazılıyor…'
-                  : 'Düşünüyor…'}
+                  : liveElapsedSec >= 8
+                    ? 'Model yanıtı hazırlanıyor…'
+                    : 'Düşünüyor…'}
         </span>
       </div>
       <WorkTraceCollapsible isLive elapsedSec={liveElapsedSec} reasoning={streamingReasoning} tools={streamingTools} />

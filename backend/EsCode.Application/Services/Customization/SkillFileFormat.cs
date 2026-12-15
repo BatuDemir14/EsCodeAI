@@ -3,8 +3,10 @@ using System.Text;
 namespace EsCode.Application.Services.Customization;
 
 /// <summary>
-/// The <c>SKILL.md</c> format: optional front matter between two <c>---</c> lines with <c>name</c> and
-/// <c>description</c> (other keys are ignored), then the Markdown instructions. The folder name is the slash name.
+/// The <c>SKILL.md</c> format: optional front matter between two <c>---</c> lines with <c>name</c> (display name),
+/// <c>command</c> (what the user types after '/') and <c>description</c> (other keys are ignored), then the Markdown
+/// instructions. Without <c>command</c> the folder name is the slash command; files written by the IDE put the skill in
+/// a folder named after its command.
 /// </summary>
 public static class SkillFileFormat
 {
@@ -13,8 +15,15 @@ public static class SkillFileFormat
     /// <summary>Front matter and body of a skill file; a file without front matter is all body.</summary>
     public static (string? Name, string? Description, string Body) Parse(string? text)
     {
+        var (name, description, _, body) = ParseAll(text);
+        return (name, description, body);
+    }
+
+    /// <summary>Front matter (name, description, command) and body of a skill file.</summary>
+    public static (string? Name, string? Description, string? Command, string Body) ParseAll(string? text)
+    {
         var lines = (text ?? string.Empty).TrimStart('﻿').Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-        string? name = null, description = null;
+        string? name = null, description = null, command = null;
         int bodyStart = 0;
         if (lines.Length > 1 && lines[0].TrimEnd() == "---")
         {
@@ -30,21 +39,33 @@ public static class SkillFileFormat
                     var value = Unquote(line[(colon + 1)..].Trim());
                     if (key == "name") name = value;
                     else if (key == "description") description = value;
+                    else if (key == "command") command = value;
                 }
                 bodyStart = close + 1;
             }
         }
 
         var body = string.Join('\n', lines.Skip(bodyStart)).Trim();
-        return (Blank(name), Blank(description), body);
+        return (Blank(name), Blank(description), Blank(command), body);
     }
 
     /// <summary>A complete <c>SKILL.md</c>: front matter (name, description), a blank line, the instructions.</summary>
-    public static string Compose(string name, string description, string instructions)
+    public static string Compose(string name, string description, string instructions) =>
+        Compose(name, null, description, instructions);
+
+    /// <summary>
+    /// A complete <c>SKILL.md</c> with a display <paramref name="name"/> and, when it differs from the name, the slash
+    /// <paramref name="command"/>: front matter, a blank line, the instructions.
+    /// </summary>
+    public static string Compose(string name, string? command, string description, string instructions)
     {
         var sb = new StringBuilder();
         sb.Append("---\n");
         sb.Append("name: ").Append(OneLine(name)).Append('\n');
+        if (!string.IsNullOrWhiteSpace(command) && !string.Equals(OneLine(command), OneLine(name), StringComparison.Ordinal))
+        {
+            sb.Append("command: ").Append(OneLine(command)).Append('\n');
+        }
         sb.Append("description: ").Append(OneLine(description)).Append('\n');
         sb.Append("---\n\n");
         sb.Append(instructions.Replace("\r\n", "\n").Trim()).Append('\n');

@@ -3,7 +3,7 @@ import { FileText, Pencil, Play, Sparkles, Trash2 } from 'lucide-react';
 import type { AgentSkill } from '../../../types/api';
 import { useAgentsStore } from '../../agents/store';
 import { useChatStore } from '../../chat/store';
-import { composeSkillFile, normalizeName, skillFilePath } from '../customizeFiles';
+import { composeSkillFile, normalizeName, skillFilePath, skillLabel } from '../customizeFiles';
 import { useWorkspaceFiles } from '../useWorkspaceFiles';
 import { CustomizeRow } from './CustomizeRow';
 import { CustomizeSection } from './CustomizeSection';
@@ -20,19 +20,20 @@ export const SkillsList: React.FC = () => {
   const [editing, setEditing] = useState<Editing>(null);
 
   const save = async (draft: SkillDraft) => {
-    const name = normalizeName(draft.name);
+    const command = normalizeName(draft.command);
     const existing = editing?.kind === 'edit' ? editing.skill : undefined;
     if (draft.scope === 'project') {
-      const path = existing?.filePath ?? skillFilePath(name);
-      if (!existing && (skills.some((s) => s.slashCommand === name) || (await files.exists(path)))) {
-        throw new Error(`/${name} adında bir skill zaten var.`);
+      const path = existing?.filePath ?? skillFilePath(command);
+      if (!existing && (skills.some((s) => s.slashCommand === command) || (await files.exists(path)))) {
+        throw new Error(`/${command} komutuyla bir skill zaten var.`);
       }
-      await files.write(path, composeSkillFile(name, draft.description, draft.instructions));
+      const folder = folderOf(path).split('/').pop();
+      await files.write(path, composeSkillFile(command, draft.name, draft.description, draft.instructions, folder));
     } else {
       await useAgentsStore.getState().saveSkill({
         ...(existing ?? { isEnabled: true }),
-        slashCommand: name,
-        name: existing?.name || name,
+        slashCommand: command,
+        name: draft.name || command,
         description: draft.description,
         instructionsMarkdown: draft.instructions
       });
@@ -75,7 +76,7 @@ export const SkillsList: React.FC = () => {
             <CustomizeRow
               key={s.id}
               icon={<Sparkles size={13} />}
-              name={`/${s.slashCommand}`}
+              name={skillLabel(s)}
               description={s.description || s.name}
               badge={isFile ? 'proje' : 'kullanıcı'}
               badgeTone={isFile ? 'project' : 'user'}

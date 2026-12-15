@@ -36,9 +36,31 @@ function oneLine(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
 }
 
-/** A SKILL.md: front matter (name, description), then the Markdown instructions. */
-export function composeSkillFile(name: string, description: string, instructions: string): string {
-  return `---\nname: ${normalizeName(name)}\ndescription: ${oneLine(description)}\n---\n\n${instructions.replace(/\r\n/g, '\n').trim()}\n`;
+/**
+ * A SKILL.md: front matter (display name, the slash command when it differs from the name, description), then the
+ * Markdown instructions. New files go in a folder named after the command.
+ */
+export function composeSkillFile(
+  command: string,
+  name: string,
+  description: string,
+  instructions: string,
+  /** Folder the file is in; when it is not the command, the command line is always written. */
+  folder?: string
+): string {
+  const slash = normalizeName(command);
+  const display = oneLine(name) || slash;
+  const needsCommand = display !== slash || (folder !== undefined && folder !== slash);
+  const commandLine = needsCommand ? `command: ${slash}\n` : '';
+  return `---\nname: ${display}\n${commandLine}description: ${oneLine(description)}\n---\n\n${instructions.replace(/\r\n/g, '\n').trim()}\n`;
+}
+
+/** How a skill is shown: `/command · Name`, or just `/command` when the name adds nothing. */
+export function skillLabel(skill: { slashCommand: string; name?: string | null }): string {
+  const name = skill.name?.trim();
+  return name && name.toLowerCase() !== skill.slashCommand.toLowerCase()
+    ? `/${skill.slashCommand} · ${name}`
+    : `/${skill.slashCommand}`;
 }
 
 /** A command file: front matter (description, optional mode), then the prompt (`$ARGUMENTS` = text after the name). */

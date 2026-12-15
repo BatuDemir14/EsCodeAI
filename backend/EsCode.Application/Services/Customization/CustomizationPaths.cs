@@ -26,6 +26,25 @@ public static partial class CustomizationPaths
     /// <summary>Lower-cases and trims a name the way the tools accept it (a leading '/' is dropped).</summary>
     public static string NormalizeName(string? name) => (name ?? string.Empty).Trim().TrimStart('/').ToLowerInvariant();
 
+    /// <summary>
+    /// A slash command made from a display name: "React Native Test" → "react-native-test" (Turkish letters folded to
+    /// ASCII, anything else outside the name rule becomes '-'). Empty when nothing usable is left.
+    /// </summary>
+    public static string CommandFromDisplayName(string? displayName)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var c in NormalizeName(displayName?.Replace('İ', 'i')))
+        {
+            char folded = c switch { 'ç' => 'c', 'ğ' => 'g', 'ı' => 'i', 'ö' => 'o', 'ş' => 's', 'ü' => 'u', _ => c };
+            bool ok = folded is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_' or '-';
+            if (ok) sb.Append(folded);
+            else if (sb.Length > 0 && sb[^1] != '-') sb.Append('-');
+        }
+        var slug = sb.ToString().Trim('-', '_');
+        if (slug.Length > MaxNameLength) slug = slug[..MaxNameLength].TrimEnd('-', '_');
+        return IsValidName(slug) ? slug : string.Empty;
+    }
+
     public static string SkillFile(string name) => $"{SkillsDirectory}/{name}/{SkillFileName}";
 
     public static string CommandFile(string name) => $"{CommandsDirectory}/{name}.md";

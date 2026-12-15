@@ -21,7 +21,7 @@ public sealed class IdeFeaturesPromptTests : IDisposable
         var ask = await assembler.BuildSystemPromptPartsAsync(await modes.GetModeAsync("ask"), _host.Workspace, "hi");
 
         Assert.Contains("## EsCode IDE features", agent.Stable, StringComparison.Ordinal);
-        Assert.Contains(".escode/skills/<name>/SKILL.md", agent.Stable, StringComparison.Ordinal);
+        Assert.Contains(".escode/skills/<command>/SKILL.md", agent.Stable, StringComparison.Ordinal);
         Assert.DoesNotContain(IdeFeaturesPromptSection.Text.Trim(), ask.Full, StringComparison.Ordinal);
     }
 

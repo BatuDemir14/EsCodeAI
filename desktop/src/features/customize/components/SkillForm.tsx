@@ -7,6 +7,9 @@ export type SkillScope = 'user' | 'project';
 
 export interface SkillDraft {
   scope: SkillScope;
+  /** What the user types after '/'; also the folder of a project skill. */
+  command: string;
+  /** Display name; empty means the command. */
   name: string;
   description: string;
   instructions: string;
@@ -25,11 +28,12 @@ export const SkillForm: React.FC<SkillFormProps> = ({ skill, hasWorkspace, onSav
   const [scope, setScope] = useState<SkillScope>(
     skill ? (editingFile ? 'project' : 'user') : hasWorkspace ? 'project' : 'user'
   );
-  const [name, setName] = useState(skill?.slashCommand ?? '');
+  const [command, setCommand] = useState(skill?.slashCommand ?? '');
+  const [name, setName] = useState(skill && skill.name !== skill.slashCommand ? skill.name : '');
   const [description, setDescription] = useState(skill?.description ?? '');
   const [instructions, setInstructions] = useState(skill?.instructionsMarkdown ?? '');
   const problem =
-    nameProblem(name, 'skill') ??
+    nameProblem(command, 'skill') ??
     (description.trim() ? null : 'Kısa bir açıklama yazın (ne yapar, ne zaman kullanılır).') ??
     (instructions.trim() ? null : 'Talimatlar gerekli.');
 
@@ -37,7 +41,15 @@ export const SkillForm: React.FC<SkillFormProps> = ({ skill, hasWorkspace, onSav
     <InlineForm
       title={skill ? `/${skill.slashCommand} skill'ini düzenle` : 'Yeni skill'}
       problem={problem}
-      onSubmit={() => onSave({ scope, name, description: description.trim(), instructions: instructions.trim() })}
+      onSubmit={() =>
+        onSave({
+          scope,
+          command,
+          name: name.trim(),
+          description: description.trim(),
+          instructions: instructions.trim()
+        })
+      }
       onCancel={onCancel}
     >
       {!skill && (
@@ -55,10 +67,17 @@ export const SkillForm: React.FC<SkillFormProps> = ({ skill, hasWorkspace, onSav
       )}
       <input
         className="input-field"
-        aria-label="Slash adı"
-        placeholder="slash-adi (ör. pdf-ozet)"
-        value={name}
+        aria-label="Slash komutu"
+        placeholder="/ sonrası yazılan komut (ör. rn-test)"
+        value={command}
         disabled={Boolean(skill)}
+        onChange={(e) => setCommand(e.target.value)}
+      />
+      <input
+        className="input-field"
+        aria-label="Görünen ad"
+        placeholder="Görünen ad (isteğe bağlı, ör. React Native Test)"
+        value={name}
         onChange={(e) => setName(e.target.value)}
       />
       <input

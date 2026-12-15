@@ -56,9 +56,46 @@ public sealed class CustomizationToolTests : IDisposable
         Assert.True(replaced.Success, replaced.ResultContent);
         Assert.Contains("Step two.", _host.ReadFile(".escode/skills/review-ui/SKILL.md"), StringComparison.Ordinal);
 
-        Assert.False((await CallAsync("save_skill", """{"name":"../evil","description":"x","instructions":"x"}""")).Success);
+        Assert.False((await CallAsync("save_skill", """{"command":"../evil","description":"x","instructions":"x"}""")).Success);
         Assert.False((await CallAsync("save_skill", """{"name":"clear","description":"x","instructions":"x"}""")).Success);
+        Assert.False((await CallAsync("save_skill", """{"name":"Temizle","command":"/clear","description":"x","instructions":"x"}""")).Success);
         Assert.False(Directory.Exists(Path.Combine(_host.Workspace, ".escode", "skills", "clear")));
+    }
+
+    [Fact]
+    public async Task SaveSkill_WithNameAndCommand_UsesTheCommandForTheFolderAndSlash()
+    {
+        var result = await CallAsync("save_skill", """
+            {"name":"react-native-test","command":"/rn-test","description":"Writes React Native tests.","instructions":"1. Find the component."}
+            """);
+
+        Assert.True(result.Success, result.ResultContent);
+        var text = _host.ReadFile(".escode/skills/rn-test/SKILL.md").Replace("\r\n", "\n");
+        Assert.StartsWith("---\nname: react-native-test\ncommand: rn-test\ndescription: Writes React Native tests.\n---\n", text, StringComparison.Ordinal);
+        var skill = Assert.Single(await _host.Get<IRulesSkillsService>().GetSkillsAsync(_host.Workspace), s => s.Source == "workspace");
+        Assert.Equal("rn-test", skill.SlashCommand);
+        Assert.Equal("react-native-test", skill.Name);
+
+        var list = await CallAsync("list_ide_customizations", "{}");
+        Assert.Contains("/rn-test · name \"react-native-test\"", list.ResultContent, StringComparison.Ordinal);
+
+        var clash = await CallAsync("save_skill", """{"name":"Other","command":"rn-test","description":"x","instructions":"y"}""");
+        Assert.False(clash.Success);
+    }
+
+    [Fact]
+    public async Task SaveSkill_WithOnlyADisplayName_DerivesTheCommand_AndWithOnlyACommand_UsesItAsName()
+    {
+        var byName = await CallAsync("save_skill", """{"name":"React Native Testi Yazıcı","description":"x.","instructions":"y"}""");
+        var byCommand = await CallAsync("save_skill", """{"command":"lint-fix","description":"x.","instructions":"y"}""");
+
+        Assert.True(byName.Success, byName.ResultContent);
+        Assert.True(byCommand.Success, byCommand.ResultContent);
+        var skills = await _host.Get<IRulesSkillsService>().GetSkillsAsync(_host.Workspace);
+        var named = Assert.Single(skills, s => s.SlashCommand == "react-native-testi-yazici");
+        Assert.Equal("React Native Testi Yazıcı", named.Name);
+        Assert.Equal("lint-fix", Assert.Single(skills, s => s.SlashCommand == "lint-fix").Name);
+        Assert.DoesNotContain("command:", _host.ReadFile(".escode/skills/lint-fix/SKILL.md"), StringComparison.Ordinal);
     }
 
     [Fact]

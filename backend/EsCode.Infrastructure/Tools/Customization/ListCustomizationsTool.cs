@@ -56,12 +56,15 @@ public sealed class ListCustomizationsTool : IToolHandler
                 if (skills.All(s => s.Id != skill.Id)) skills.Add(skill);
             }
         }
-        sb.AppendLine($"## Skills ({skills.Count}) — {CustomizationPaths.SkillsDirectory}/<name>/{CustomizationPaths.SkillFileName}, activated by /<name>");
+        sb.AppendLine($"## Skills ({skills.Count}) — {CustomizationPaths.SkillsDirectory}/<command>/{CustomizationPaths.SkillFileName}, activated by /<command>");
         foreach (var s in skills)
         {
             var where = s.FilePath is { } path ? path : "stored in the IDE by the user (not a file; do not change)";
             var off = s.IsEnabled ? string.Empty : " [disabled]";
-            sb.AppendLine($"- /{s.SlashCommand}{off}: {Short(s.Description.Length > 0 ? s.Description : s.Name)} ({where})");
+            var title = string.IsNullOrWhiteSpace(s.Name) || string.Equals(s.Name, s.SlashCommand, StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : $" · name \"{Short(s.Name)}\"";
+            sb.AppendLine($"- /{s.SlashCommand}{title}{off}: {Short(s.Description.Length > 0 ? s.Description : s.Name)} ({where})");
         }
 
         var commands = _commands.Load(roots).Commands.Where(c => c.Source != SlashCommand.BuiltInSource).ToList();

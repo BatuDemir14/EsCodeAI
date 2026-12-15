@@ -13,7 +13,7 @@ public static class IdeFeaturesPromptSection
 
         ## EsCode IDE features
         Only when the user asks for one of these, use the matching tool (call list_ide_customizations first); never write these files with write_file/edit_file:
-        - Skill (save_skill): reusable instructions in .escode/skills/<name>/SKILL.md, activated when the user types /<name>.
+        - Skill (save_skill): reusable instructions in .escode/skills/<command>/SKILL.md, activated when the user types /<command>; 'name' is only the display name.
         - Slash command (save_slash_command): a saved prompt in .escode/commands/<name>.md; $ARGUMENTS is replaced by the text after /<name>.
         - Rule (save_project_rule): an always-on convention in .escode/rules/<name>.md.
         - Hook (save_hook): a command in .escode/hooks.json run on PreToolUse, PostToolUse, UserPromptSubmit or Stop. It runs only after the user approves it; say so.

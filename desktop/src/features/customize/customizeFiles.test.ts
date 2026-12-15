@@ -5,6 +5,7 @@ import {
   composeSkillFile,
   firstRootAddress,
   nameProblem,
+  skillLabel,
   skillFilePath
 } from './customizeFiles';
 
@@ -23,13 +24,23 @@ describe('customizeFiles', () => {
   });
 
   it('composes SKILL.md and command files with one-line front matter', () => {
-    expect(composeSkillFile('Review', 'Line one\nline two', '  # Steps\r\n1. Do it  ')).toBe(
+    expect(composeSkillFile('Review', '', 'Line one\nline two', '  # Steps\r\n1. Do it  ')).toBe(
       '---\nname: review\ndescription: Line one line two\n---\n\n# Steps\n1. Do it\n'
     );
+    expect(composeSkillFile('/rn-test', 'react-native-test', 'Tests', 'Steps')).toBe(
+      '---\nname: react-native-test\ncommand: rn-test\ndescription: Tests\n---\n\nSteps\n'
+    );
+    expect(composeSkillFile('rn-test', '', 'Tests', 'Steps', 'react-native-test')).toContain('command: rn-test\n');
     expect(composeCommandFile('Fix tests', 'Fix $ARGUMENTS', 'agent')).toBe(
       '---\ndescription: Fix tests\nmode: agent\n---\n\nFix $ARGUMENTS\n'
     );
     expect(composeCommandFile('Fix tests', 'Fix it')).not.toContain('mode:');
+  });
+
+  it('labels a skill as /command · Name only when the name adds something', () => {
+    expect(skillLabel({ slashCommand: 'rn-test', name: 'React Native Test' })).toBe('/rn-test · React Native Test');
+    expect(skillLabel({ slashCommand: 'review', name: 'Review' })).toBe('/review');
+    expect(skillLabel({ slashCommand: 'review', name: '' })).toBe('/review');
   });
 
   it('addresses the first root only when several are open', () => {

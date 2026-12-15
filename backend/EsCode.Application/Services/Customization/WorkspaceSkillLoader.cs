@@ -43,16 +43,15 @@ public static class WorkspaceSkillLoader
             {
                 if (found.Count >= MaxSkills) return found;
                 var folderName = Path.GetFileName(Path.GetDirectoryName(file)) ?? string.Empty;
-                var slash = CustomizationPaths.NormalizeName(folderName);
-                if (slash.Length == 0 || !taken.Add(slash)) continue;
                 var text = await TryReadAsync(realRoot, file, ct);
-                if (text is null)
-                {
-                    taken.Remove(slash);
-                    continue;
-                }
+                if (text is null) continue;
 
-                var (name, description, body) = SkillFileFormat.Parse(text);
+                // The front matter's `command` is the slash command; without a valid one, the folder name is.
+                var (name, description, command, body) = SkillFileFormat.ParseAll(text);
+                var fromFrontMatter = CustomizationPaths.NormalizeName(command);
+                var slash = CustomizationPaths.IsValidName(fromFrontMatter) ? fromFrontMatter : CustomizationPaths.NormalizeName(folderName);
+                if (slash.Length == 0 || !taken.Add(slash)) continue;
+
                 found.Add(new AgentSkill
                 {
                     Id = $"ws-skill-{slash}",

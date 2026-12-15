@@ -14,10 +14,25 @@ describe('SkillsList', () => {
     useWorkspaceStore.setState({ workspaceId: '', workspacePath: '/ws/app', roots: [makeRoot('app')], refresh });
     useAgentsStore.setState({
       skills: [
-        makeSkill({ id: 'sk-1', slashCommand: 'review', description: 'Reviews a change.', source: 'user' }),
+        makeSkill({
+          id: 'sk-1',
+          slashCommand: 'review',
+          name: 'review',
+          description: 'Reviews a change.',
+          source: 'user'
+        }),
+        makeSkill({
+          id: 'ws-skill-rn-test',
+          slashCommand: 'rn-test',
+          name: 'React Native Test',
+          description: 'Writes RN tests.',
+          source: 'workspace',
+          filePath: '.escode/skills/react-native-test/SKILL.md'
+        }),
         makeSkill({
           id: 'ws-skill-pdf',
           slashCommand: 'pdf',
+          name: 'pdf-name',
           description: 'Summarises PDFs.',
           source: 'workspace',
           filePath: '.escode/skills/pdf/SKILL.md'
@@ -32,9 +47,10 @@ describe('SkillsList', () => {
     render(<SkillsList />);
 
     expect(screen.getByText('/review')).toBeInTheDocument();
-    expect(screen.getByText('/pdf')).toBeInTheDocument();
+    expect(screen.getByText('/pdf · pdf-name')).toBeInTheDocument();
+    expect(screen.getByText('/rn-test · React Native Test')).toBeInTheDocument();
     expect(screen.getByText('Summarises PDFs.')).toBeInTheDocument();
-    expect(screen.getByText('proje')).toBeInTheDocument();
+    expect(screen.getAllByText('proje')).toHaveLength(2);
     expect(screen.getByText('kullanıcı')).toBeInTheDocument();
   });
 
@@ -45,7 +61,7 @@ describe('SkillsList', () => {
     render(<SkillsList />);
 
     await user.click(screen.getByRole('button', { name: 'Yeni skill' }));
-    await user.type(screen.getByLabelText('Slash adı'), 'Api-Docs');
+    await user.type(screen.getByLabelText('Slash komutu'), 'Api-Docs');
     await user.type(screen.getByLabelText('Skill açıklaması'), 'Writes API docs.');
     await user.type(screen.getByLabelText('Skill talimatları'), '1. Read the controllers.');
     await user.click(screen.getByRole('button', { name: 'Kaydet' }));
@@ -60,13 +76,35 @@ describe('SkillsList', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it('writes a separate display name and slash command', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, 'readFile').mockRejectedValue(new Error('not found'));
+    const write = vi.spyOn(apiClient, 'writeFile').mockResolvedValue({ saved: true, path: '' });
+    render(<SkillsList />);
+
+    await user.click(screen.getByRole('button', { name: 'Yeni skill' }));
+    await user.type(screen.getByLabelText('Slash komutu'), 'e2e');
+    await user.type(screen.getByLabelText('Görünen ad'), 'Uçtan Uca Test');
+    await user.type(screen.getByLabelText('Skill açıklaması'), 'Runs e2e.');
+    await user.type(screen.getByLabelText('Skill talimatları'), 'Steps');
+    await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledWith(
+        '/ws/app',
+        '.escode/skills/e2e/SKILL.md',
+        '---\nname: Uçtan Uca Test\ncommand: e2e\ndescription: Runs e2e.\n---\n\nSteps\n'
+      )
+    );
+  });
+
   it('refuses a name that is already taken', async () => {
     const user = userEvent.setup();
     const write = vi.spyOn(apiClient, 'writeFile');
     render(<SkillsList />);
 
     await user.click(screen.getByRole('button', { name: 'Yeni skill' }));
-    await user.type(screen.getByLabelText('Slash adı'), 'pdf');
+    await user.type(screen.getByLabelText('Slash komutu'), 'pdf');
     await user.type(screen.getByLabelText('Skill açıklaması'), 'x');
     await user.type(screen.getByLabelText('Skill talimatları'), 'y');
     await user.click(screen.getByRole('button', { name: 'Kaydet' }));

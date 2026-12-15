@@ -3,6 +3,8 @@ import { ChevronDown } from 'lucide-react';
 import type { ChatMessage } from '../../../types/api';
 import { useCheckpointStore } from '../checkpointStore';
 import { useChatStore } from '../store';
+import { ForkNotice } from '../fork/ForkNotice';
+import { WaitingTurnNotice } from '../tabs/WaitingTurnNotice';
 import { ChatWelcome } from './ChatWelcome';
 import { CompactionDivider } from './CompactionDivider';
 import { LiveTurn } from './LiveTurn';
@@ -55,6 +57,7 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
         }}
         onClick={onBackgroundClick}
       >
+        <ForkNotice />
         {messages.length === 0 && !isStreaming && <ChatWelcome setPrompt={setPrompt} />}
 
         {messages.map((msg) =>
@@ -91,6 +94,7 @@ export const MessageList: React.FC<MessageListProps> = ({ setPrompt, onBackgroun
         )}
         <RestoreUndoBar sessionId={sessionId} />
 
+        <WaitingTurnNotice />
         {queuedPrompts.length > 0 && (
           <div className="work-trace-drawer" style={{ borderColor: 'rgba(234, 179, 8, 0.35)' }}>
             <span>

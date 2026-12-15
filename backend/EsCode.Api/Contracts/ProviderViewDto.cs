@@ -12,4 +12,6 @@ public sealed record ProviderViewDto(
     bool IsLocal,
     bool IsEnabled,
     string DefaultModel,
-    List<LlmModelInfo> Models);
+    List<LlmModelInfo> Models,
+    string? FallbackModel = null,
+    bool IsFreeTier = false);

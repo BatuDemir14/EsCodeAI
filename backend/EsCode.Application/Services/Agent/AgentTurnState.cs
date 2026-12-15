@@ -33,9 +33,15 @@ public sealed class AgentTurnState
     /// <summary>The workspace the turn runs against, with all of its roots.</summary>
     public Domain.Entities.Workspace OpenWorkspace { get; init; } = new();
     public required ModeProfile Mode { get; init; }
+    /// <summary>The session's permission mode for this turn (issue #55; see <see cref="Domain.Enums.PermissionModes"/>).</summary>
+    public string PermissionMode { get; init; } = Domain.Enums.PermissionModes.Ask;
     public required LlmProviderConfig Provider { get; init; }
     public required string ApiKey { get; init; }
-    public required string ModelId { get; init; }
+    /// <summary>Model the turn calls; switches to the provider's fallback model when the first one is overloaded.</summary>
+    public required string ModelId { get; set; }
+
+    /// <summary>True once this turn moved to the provider's fallback model (only once per turn).</summary>
+    public bool UsedOverloadFallback { get; set; }
     public required int AvailableInputBudget { get; init; }
     public required int MaxOutputTokens { get; init; }
     public required ChatSession Session { get; init; }
@@ -137,6 +143,10 @@ public sealed class AgentTurnState
     /// <summary>Set when a UserPromptSubmit hook blocked the prompt: the message shown to the user.</summary>
     public string? PromptBlockedByHook { get; set; }
 
+    // ---- Observability (issue #59) ----
+    /// <summary>Trace of this turn (model calls, tool calls, events); written in the background when the turn ends.</summary>
+    public Observability.TurnTrace Trace { get; } = new();
+
     // ---- Persistence flags ----
     public bool UserMessagePersisted { get; set; }
     public bool AssistantMessagePersisted { get; set; }
@@ -150,10 +160,27 @@ public sealed class AgentTurnState
         TotalCacheCreationTokens);
 
     /// <summary>Tool context for this turn; falls back to the single folder when no workspace was resolved.</summary>
-    public ToolExecutionContext CreateToolContext() =>
-        OpenWorkspace.Roots.Count > 0
-            ? new ToolExecutionContext(OpenWorkspace, Mode, Settings, Session.Id, UserMessage.Id)
-            : new ToolExecutionContext(Workspace, Mode, Settings, Session.Id, UserMessage.Id);
+    public ToolExecutionContext CreateToolContext()
+    {
+        var permissions = CreatePermissionScope();
+        return OpenWorkspace.Roots.Count > 0
+            ? new ToolExecutionContext(OpenWorkspace, Mode, Settings, Session.Id, UserMessage.Id, permissions)
+            : new ToolExecutionContext(Domain.Entities.Workspace.SingleRoot(Workspace), Mode, Settings, Session.Id, UserMessage.Id, permissions);
+    }
+
+    /// <summary>
+    /// The permission layer's view of this turn (issue #55). The user's typed message is the statement of intent; the
+    /// expansion of a slash command (possibly from a workspace file), tool results and file content are untrusted data.
+    /// A background job reviews its whole result before merging, so its edits are never kept without review.
+    /// </summary>
+    private PermissionScope CreatePermissionScope() => new(
+        PermissionMode,
+        Request.UserPrompt ?? UserPromptText,
+        autoAcceptEdits: Request.Background is null,
+        recentToolResults: () => (SlashCommand is null ? [] : new[] { "Slash command text: " + UserPromptText })
+            .Concat(ExecutedTools.TakeLast(3).Where(r => !r.ContainsSecretsHint).Select(r => r.ResultContent))
+            .ToList(),
+        writtenFiles: () => CreatedDiffs.Select(d => d.RelativePath).ToList());
 
     public bool CanWriteFiles =>
         Mode.Permissions.HasFlag(Domain.Enums.ToolPermissionFlags.WriteFiles) && Settings.AllowAgentFileWrite;

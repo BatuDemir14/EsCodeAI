@@ -67,6 +67,7 @@ public sealed class ToolLoopRunner : IToolLoopRunner
                 });
             }
 
+            long batchStartMs = state.Trace.ElapsedMs;
             var batchSw = Stopwatch.StartNew();
             (ToolExecutionRecord Record, List<PendingDiffChange> Diffs)[] batchResults;
             if (batch.Count > 1)
@@ -90,6 +91,8 @@ public sealed class ToolLoopRunner : IToolLoopRunner
                 var (execRecord, diffsFromCall) = batchResults[idx];
                 var updatedTodos = TodoTurnUpdate.Apply(state, call, execRecord);
                 state.ExecutedTools.Add(execRecord);
+                Observability.SecretSourceMarker.Mark(call, execRecord, state.OpenWorkspace.Roots.Count > 0 ? state.OpenWorkspace.Roots.Select(r => r.Path).ToList() : [state.Workspace]);
+                state.Trace.RecordToolCall(call, execRecord, batchStartMs);
 
                 _multiAgentManager.UpdateJob(state.MainJob.Id, j =>
                 {
@@ -147,6 +150,16 @@ public sealed class ToolLoopRunner : IToolLoopRunner
             state.StopReason = state.LoopGuard.StuckKind;
             yield return state.AppendDelta(
                 $"\n\n> 🛑 **{state.LoopGuard.StuckReason}** Yapılan değişiklikler korunarak işlem güvenli şekilde durduruldu.");
+            yield break;
+        }
+
+        if (state.Request.Background is { } background &&
+            state.TotalPromptTokens + state.TotalCompletionTokens >= background.TokenBudget)
+        {
+            state.BudgetExhausted = true;
+            state.StopReason = TurnStopReasons.TokenBudget;
+            state.MaxIterations = iteration + 1;
+            yield return state.AppendDelta("\n\n> 🛑 **Arka plan işinin token bütçesi doldu.** Yapılan değişiklikler korunarak iş durduruldu.");
             yield break;
         }
 

@@ -20,6 +20,25 @@ public sealed class AppSettings
     public bool AllowAgentTerminal { get; set; } = true;
     public string TerminalApprovalPolicy { get; set; } = "ask"; // "ask" | "auto_build" | "auto_all"
     public bool RequireApprovalForMutatingCommands { get; set; } = true;
+
+    /// <summary>
+    /// Permission mode new chat sessions start in (issue #55; see <see cref="PermissionModes"/>). Settings stored before
+    /// it existed read as "ask"; <see cref="TerminalApprovalPolicy"/> keeps its meaning for terminal commands in the
+    /// "ask" and "accept_edits" modes, so nothing changes for an existing user until they pick another mode.
+    /// </summary>
+    public string DefaultPermissionMode { get; set; } = PermissionModes.Ask;
+
+    /// <summary>Provider of the model that judges actions in Auto mode; null or empty uses the default provider.</summary>
+    public string? PermissionEvaluatorProviderId { get; set; }
+
+    /// <summary>
+    /// Model that judges actions in Auto mode (a small, cheap one is enough). Null or empty: no evaluator, so every
+    /// action that only policy asked about is still asked (fail closed).
+    /// </summary>
+    public string? PermissionEvaluatorModelId { get; set; }
+
+    /// <summary>Longest wait for the evaluator's answer (1-30 s, default 10); a timeout asks the user.</summary>
+    public int PermissionEvaluatorTimeoutSeconds { get; set; } = 10;
     public List<string> CommandAllowlist { get; set; } = new();
     public bool ApplyChangesImmediatelyWithCheckpoint { get; set; } = true;
     /// <summary>
@@ -46,8 +65,44 @@ public sealed class AppSettings
 
     /// <summary>A turn stops after this many tool calls were denied by the mode or the user (1-100, default 8).</summary>
     public int MaxDeniedToolCalls { get; set; } = 8;
+
+    /// <summary>
+    /// An agent edit that removes more lines than this from an existing file is not applied on its own but asked
+    /// about first (issue #52; 1-100000, default 30).
+    /// </summary>
+    public int LargeDeletionLineThreshold { get; set; } = 30;
+
+    /// <summary>
+    /// An agent edit that removes more than this share (percent) of an existing file's lines is asked about first
+    /// (issue #52; 1-100, default 40). Applies from 5 removed lines up, so small fixes in tiny files stay quiet.
+    /// </summary>
+    public int LargeDeletionPercentThreshold { get; set; } = 40;
+
+    /// <summary>
+    /// "Ajanın DELETE/DROP gibi yıkıcı veritabanı komutları çalıştırmasına izin ver". Off by default: such commands
+    /// (DELETE, DROP, TRUNCATE, ALTER, dropdb, Mongo delete*/drop*, Redis DEL/FLUSH*, migration drop/reset/rollback …)
+    /// are refused outright. On: they are always asked about (never run automatically), whatever the terminal policy.
+    /// </summary>
+    public bool AllowDestructiveSql { get; set; }
+
+    /// <summary>Parallel sub-agents of a Multitask turn, and background jobs running at the same time (more wait in a queue).</summary>
     public int MaxParallelSubAgents { get; set; } = 3;
+
+    /// <summary>A background job's question (terminal, MCP, web host) is rejected when unanswered this long (10-3600 s, default 300).</summary>
+    public int BackgroundJobApprovalTimeoutSeconds { get; set; } = 300;
+
+    /// <summary>Wall-clock limit of one background job (1-480 minutes, default 30).</summary>
+    public int BackgroundJobMaxMinutes { get; set; } = 30;
+
+    /// <summary>Token budget (prompt + completion) of one background job (10 000-10 000 000, default 500 000).</summary>
+    public int BackgroundJobTokenBudget { get; set; } = 500_000;
     public int AgentTimeoutSeconds { get; set; } = 180;
+
+    /// <summary>
+    /// Longest wait for a model provider to start answering a chat request (15-600 s, default 120). Turns with
+    /// a thinking level wait longer (see LlmTimeouts in the application layer), since the model thinks first.
+    /// </summary>
+    public int LlmFirstByteTimeoutSeconds { get; set; } = 120;
     public double DefaultTemperature { get; set; } = 0.2;
     public int DefaultMaxTokens { get; set; } = 8192;
 
@@ -81,6 +136,17 @@ public sealed class AppSettings
     /// <c>web_fetch</c> to read without asking ("always"). Every other host is asked about first.
     /// </summary>
     public List<string> WebFetchAllowedDomains { get; set; } = new();
+    /// <summary>Days a turn trace (model and tool calls, context breakdown) is kept on this computer (1-365, default 30).</summary>
+    public int TraceRetentionDays { get; set; } = 30;
+
+    /// <summary>Most disk space turn traces may take, in MB (5-1000, default 50); the oldest are removed first.</summary>
+    public int TraceMaxStorageMb { get; set; } = 50;
+
+    /// <summary>
+    /// Off by default. When on, the full text of every model request (prompt, history, tool results) is stored with the
+    /// turn trace for debugging. It stays on this computer and is never part of a session export.
+    /// </summary>
+    public bool TraceStoreFullRequests { get; set; }
     public List<string> CommandDenylist { get; set; } = new()
     {
         "format ", "shutdown", "del /s /q c:\\", "rm -rf /", "diskpart"

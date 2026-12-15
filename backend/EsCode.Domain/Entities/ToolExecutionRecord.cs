@@ -21,9 +21,22 @@ public sealed class ToolExecutionRecord
     public string? DisplayJson { get; set; }
 
     /// <summary>
+    /// Set by the agent loop when the call read a dotenv file (by its resolved real path) or its result looks like
+    /// dotenv content (issue #59). Exports then leave the result out entirely; nothing else changes.
+    /// </summary>
+    public bool ContainsSecretsHint { get; set; }
+
+    /// <summary>
     /// Hooks that ran around this call (issue #16). Carried from the tool broker to the tool loop, which streams
     /// each as a <c>hook</c> event; never stored with the message and never part of what the model reads.
     /// </summary>
     [JsonIgnore]
     public List<HookRunInfo>? HookRuns { get; set; }
+
+    /// <summary>
+    /// Decisions of the permission layer about this call (issue #55). Carried from the tool broker to the turn trace;
+    /// never stored with the message and never part of what the model reads.
+    /// </summary>
+    [JsonIgnore]
+    public List<PermissionDecisionInfo>? PermissionDecisions { get; set; }
 }

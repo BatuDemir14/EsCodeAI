@@ -57,6 +57,7 @@ internal sealed class McpToolHandler : IModeGatedToolHandler
             argumentsJson,
             context.SessionId,
             policy => _manager.SetToolPolicyAsync(_binding.ServerKey, _binding.ToolName, policy, ct),
+            context,
             ct);
         if (refusal is not null)
         {

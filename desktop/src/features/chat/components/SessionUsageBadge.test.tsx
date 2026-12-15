@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { makeSession } from '../../../test/factories';
 import { resetStores } from '../../../test/resetStores';
 import type { ChatMessage } from '../../../types/api';
+import { useLayoutStore } from '../../../app/layoutStore';
 import { useChatStore } from '../store';
 import { SessionUsageBadge } from './SessionUsageBadge';
 
@@ -79,5 +81,29 @@ describe('SessionUsageBadge', () => {
     render(<SessionUsageBadge />);
 
     expect(screen.queryByTestId('session-usage')).not.toBeInTheDocument();
+  });
+
+  it('says the price is not set and opens the Model Studio price fields', async () => {
+    useChatStore.setState({
+      activeSession: makeSession({ messages: [assistant({ promptTokens: 700, completionTokens: 50 })] })
+    });
+    render(<SessionUsageBadge />);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Fiyat tanımlı değil — Model Studio’dan girebilirsiniz' })
+    );
+
+    expect(useLayoutStore.getState().settingsModalCat).toBe('models');
+    expect(useLayoutStore.getState().settingsFocus).toBe('prices');
+  });
+
+  it('shows no price link when the cost is known', () => {
+    useChatStore.setState({
+      activeSession: makeSession({ messages: [assistant({ promptTokens: 700, estimatedCostUsd: 0 })] })
+    });
+    render(<SessionUsageBadge />);
+
+    expect(screen.getByTestId('session-usage')).toHaveTextContent('≈ $0.0000 · 700 token');
+    expect(screen.queryByRole('button', { name: /Fiyat tanımlı değil/ })).toBeNull();
   });
 });

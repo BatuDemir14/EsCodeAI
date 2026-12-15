@@ -61,7 +61,8 @@ public sealed class BenchmarkScriptedRunTests : IClassFixture<ScriptedRunFixture
             Assert.Equal(1, task.Turns);
             Assert.True(task.ModelRoundTrips >= 2);
             Assert.True(task.ToolCalls >= 1);
-            Assert.Contains("write_file", task.ToolCallsByTool.Keys);
+            // New files are created with write_file, existing starter files are changed with edit_file (issue #52).
+            Assert.True(task.ToolCallsByTool.ContainsKey("write_file") || task.ToolCallsByTool.ContainsKey("edit_file"));
             Assert.True(task.Tokens.Prompt > 0 && task.Tokens.Completion > 0);
             Assert.Null(task.EstimatedCostUsd);
             Assert.True(task.FilesChanged >= 1);

@@ -20,7 +20,7 @@ public sealed class ProjectRulesLoaderTests : IDisposable
     public void Dispose()
     {
         _host.Dispose();
-        try { Directory.Delete(_outside, recursive: true); } catch (IOException) { }
+        EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(_outside);
     }
 
     private IProjectRulesLoader Loader => _host.Get<IProjectRulesLoader>();

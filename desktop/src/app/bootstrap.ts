@@ -1,5 +1,6 @@
 import { useAgentsStore } from '../features/agents/store';
 import { useChatStore } from '../features/chat/store';
+import { normalizePermissionMode } from '../features/chat/permissionModes';
 import { useWorkspaceStore } from '../features/explorer/store';
 import {
   DEFAULT_MODEL_ID,
@@ -34,7 +35,10 @@ export async function bootstrapApp(): Promise<void> {
       selectedModelId: savedLastModel?.modelId || st.defaultModelId || provs[0]?.defaultModel || DEFAULT_MODEL_ID
     });
     useAgentsStore.setState({ rules: rls, mcpServers: mcps });
-    useChatStore.setState({ selectedModeId: st.defaultModeId || 'agent' });
+    useChatStore.setState({
+      selectedModeId: st.defaultModeId || 'agent',
+      permissionMode: normalizePermissionMode(st.defaultPermissionMode)
+    });
 
     // Auto-discover LM Studio loaded models silently on startup without overwriting user's saved last model
     if (provs.some((p) => p.id === DEFAULT_PROVIDER_ID)) {

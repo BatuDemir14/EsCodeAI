@@ -12,7 +12,8 @@ describe('resolveAllowedCwd', () => {
   let outside;
 
   beforeAll(() => {
-    base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'escode-roots-')));
+    // .native: on Windows it also expands 8.3 short names (C:\\Users\\RUNNER~1), as resolveAllowedCwd does.
+    base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'escode-roots-')));
     root = path.join(base, 'project');
     outside = path.join(base, 'elsewhere');
     fs.mkdirSync(path.join(root, 'src'), { recursive: true });

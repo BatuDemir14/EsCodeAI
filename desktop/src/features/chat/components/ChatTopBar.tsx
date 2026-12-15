@@ -5,16 +5,23 @@ import { useChatStore } from '../store';
 import { ContextUsageMeter } from './ContextUsageMeter';
 import { ProjectRulesBadge } from './ProjectRulesBadge';
 import { SessionUsageBadge } from './SessionUsageBadge';
+import { ExportSessionButton } from '../traces/ExportSessionButton';
+import { EditableSessionTitle } from '../history/EditableSessionTitle';
+import { SHORTCUT_ARIA, SHORTCUT_LABELS } from '../shortcuts/chatShortcuts';
+import { detectPlatform } from '../../../shared/helpers/platform';
 
 interface ChatTopBarProps {
-  showHistoryDrawer: boolean;
-  setShowHistoryDrawer: (next: boolean | ((prev: boolean) => boolean)) => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
 }
 
 /** Chat header: history toggle, search, session title, loaded rule files, context usage, session cost and pane controls. */
-export const ChatTopBar: React.FC<ChatTopBarProps> = ({ showHistoryDrawer, setShowHistoryDrawer, searchInputRef }) => {
+export const ChatTopBar: React.FC<ChatTopBarProps> = ({ searchInputRef }) => {
   const sessions = useChatStore((s) => s.sessions);
+  const showHistoryDrawer = useChatStore((s) => s.showHistory);
+  const setShowHistoryDrawer = useChatStore((s) => s.setShowHistory);
+  const platform = detectPlatform();
+  const labels = SHORTCUT_LABELS[platform];
+  const aria = SHORTCUT_ARIA[platform];
   const activeSession = useChatStore((s) => s.activeSession);
   const isExpandedWide = useLayoutStore((s) => s.chatWidth >= 620);
   const chat = useChatStore.getState();
@@ -27,8 +34,10 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({ showHistoryDrawer, setSh
         <button
           className="icon-btn"
           style={{ color: showHistoryDrawer ? '#f4f4f5' : '#8b8d97' }}
-          title={`Sohbet Geçmişi (${sessions.length})`}
+          title={`Sohbet Geçmişi (${sessions.length}) · ${labels.history}`}
           aria-label={`Sohbet Geçmişi (${sessions.length})`}
+          aria-expanded={showHistoryDrawer}
+          aria-keyshortcuts={aria.history}
           onClick={() => setShowHistoryDrawer((v) => !v)}
         >
           <PanelLeft size={15} />
@@ -45,13 +54,14 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({ showHistoryDrawer, setSh
         >
           <Search size={14} />
         </button>
-        <span className="chat-title-text">{activeSession?.title || 'Yeni Sohbet'}</span>
+        <EditableSessionTitle />
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
         <ProjectRulesBadge />
         <ContextUsageMeter />
         <SessionUsageBadge />
+        <ExportSessionButton sessionId={activeSession?.id} />
         <button
           className="icon-btn"
           title={isExpandedWide ? 'Normal Genişlik' : 'Chat Panelini Genişlet'}
@@ -62,11 +72,12 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({ showHistoryDrawer, setSh
         </button>
         <button
           className="icon-btn"
-          title="Yeni Sohbet (+)"
-          aria-label="Yeni Sohbet (+)"
+          title={`Yeni Sohbet · ${labels.newChat}`}
+          aria-label="Yeni Sohbet"
+          aria-keyshortcuts={aria.newChat}
           onClick={() => {
             setShowHistoryDrawer(false);
-            chat.newSession();
+            chat.newChatTab();
           }}
         >
           <Plus size={16} />

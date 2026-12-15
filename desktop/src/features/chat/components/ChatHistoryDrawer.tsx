@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
-import { Search, Trash2, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { useDraftState } from '../../../shared/hooks/useDraftState';
-import { formatRelativeTime } from '../../../shared/helpers/time';
 import type { ChatSession } from '../../../types/api';
+import { groupSessions } from '../history/historyGroups';
+import { HistoryItem } from '../history/HistoryItem';
 import { useChatStore } from '../store';
-import { pressable } from '../../../shared/helpers/a11y';
 
 /** Filters sessions by title, mode id or model id (case-insensitive). */
 export function filterSessions(sessions: ChatSession[], query: string): ChatSession[] {
@@ -23,17 +23,16 @@ interface ChatHistoryDrawerProps {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
 }
 
-/** Expandable chat history: search, resume a session, delete one or all. */
+/** Expandable chat history: search, pinned and date groups, resume, rename, pin and delete sessions. */
 export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({ onClose, searchInputRef }) => {
   const sessions = useChatStore((s) => s.sessions);
   const activeSession = useChatStore((s) => s.activeSession);
   const chat = useChatStore.getState();
   const [historySearch, setHistorySearch] = useDraftState('chat.historySearch', '');
-  const filteredSessions = useMemo(() => filterSessions(sessions, historySearch), [sessions, historySearch]);
-  const setShowHistoryDrawer = (_open: false) => onClose();
+  const groups = useMemo(() => groupSessions(filterSessions(sessions, historySearch)), [sessions, historySearch]);
 
   return (
-    <div className="chat-history-drawer">
+    <div className="chat-history-drawer" role="region" aria-label="Sohbet geçmişi">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: '#e4e4e7' }}>Geçmiş Sohbetler ({sessions.length})</span>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -50,90 +49,44 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({ onClose, s
               Tümünü Sil
             </button>
           )}
-          <button className="icon-btn" aria-label="Sohbet geçmişini kapat" onClick={() => setShowHistoryDrawer(false)}>
+          <button className="icon-btn" aria-label="Sohbet geçmişini kapat" onClick={onClose}>
             <X size={13} />
           </button>
         </div>
       </div>
 
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          background: '#111215',
-          border: '1px solid rgba(255,255,255,0.09)',
-          borderRadius: 7,
-          padding: '5px 8px'
-        }}
-      >
-        <Search size={12} color="#71717a" />
+      <div className="chat-history-search">
+        <Search size={12} color="#71717a" aria-hidden="true" />
         <input
           ref={searchInputRef}
-          style={{
-            flex: 1,
-            background: 'transparent',
-            border: 'none',
-            outline: 'none',
-            fontSize: 12,
-            color: '#f4f4f5'
-          }}
+          aria-label="Eski sohbetlerde ara"
           placeholder="Eski sohbetlerde ara..."
           value={historySearch}
           onChange={(e) => setHistorySearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') onClose();
+          }}
         />
       </div>
 
       <div className="chat-history-list">
-        {filteredSessions.length === 0 ? (
+        {groups.length === 0 ? (
           <div style={{ fontSize: 12, color: '#71717a', padding: '10px 4px', textAlign: 'center' }}>
             Kayıtlı sohbet bulunamadı.
           </div>
         ) : (
-          filteredSessions.map((s) => {
-            const isCurrent = s.id === activeSession?.id;
-            return (
-              <div
-                key={s.id}
-                className={`chat-history-item ${isCurrent ? 'active' : ''}`}
-                {...pressable(() => {
-                  void chat.selectSession(s.id);
-                  setShowHistoryDrawer(false);
-                })}
-              >
-                <div style={{ overflow: 'hidden', flex: 1 }}>
-                  <div
-                    style={{
-                      fontWeight: 500,
-                      fontSize: 12.5,
-                      color: '#f4f4f5',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap'
-                    }}
-                  >
-                    {s.title}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#71717a', marginTop: 2 }}>
-                    {s.activeModeId.toUpperCase()} · {formatRelativeTime(s.updatedAtUtc)}
-                  </div>
-                </div>
-
-                <button
-                  className="icon-btn"
-                  style={{ color: '#a1a1aa' }}
-                  title="Sohbeti Sil"
-                  aria-label="Sohbeti Sil"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void chat.deleteSession(s.id);
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            );
-          })
+          groups.map((group) => (
+            <section key={group.id} aria-labelledby={`history-group-${group.id}`} className="chat-history-group">
+              <h3 id={`history-group-${group.id}`} className="chat-history-group-title">
+                {group.label}
+              </h3>
+              <ul className="chat-history-group-list">
+                {group.sessions.map((s) => (
+                  <HistoryItem key={s.id} session={s} isCurrent={s.id === activeSession?.id} onOpened={onClose} />
+                ))}
+              </ul>
+            </section>
+          ))
         )}
       </div>
     </div>

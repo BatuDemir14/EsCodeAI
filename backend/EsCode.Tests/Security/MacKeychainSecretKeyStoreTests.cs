@@ -20,7 +20,7 @@ public sealed class MacKeychainSecretKeyStoreTests : IDisposable
     public void Dispose()
     {
         if (File.Exists(_keychain)) Security("delete-keychain", _keychain);
-        try { Directory.Delete(_directory, recursive: true); } catch (IOException) { }
+        EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(_directory);
     }
 
     private static int Security(params string[] args)

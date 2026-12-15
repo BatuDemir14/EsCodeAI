@@ -4,6 +4,6 @@ export function resolveSessionToken(env: Record<string, string | undefined>): st
 export function backendEnv(env: Record<string, string | undefined>, token: string): Record<string, string | undefined>;
 export function isTrustedRendererUrl(
   rawUrl: string,
-  options: { distIndexPath: string; devServerOrigins: string[]; isPackaged: boolean }
+  options: { distIndexPath: string; devServerOrigins: string[]; isPackaged: boolean; platform?: string }
 ): boolean;
 export function isLoopbackHttpUrl(rawUrl: string): boolean;

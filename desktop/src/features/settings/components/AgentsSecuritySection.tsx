@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import type { SettingsSectionProps } from '../types';
 import { CompactionSettings } from './CompactionSettings';
+import { LlmTimeoutSettings } from './LlmTimeoutSettings';
+import { TraceSettings } from './TraceSettings';
 import { LoopLimitSettings } from './LoopLimitSettings';
+import { PermissionModeSettings } from './PermissionModeSettings';
 import { WebFetchDomainSettings } from './WebFetchDomainSettings';
 
 export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, updateSetting }) => {
@@ -40,12 +43,15 @@ export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, u
         />
       </div>
 
+      <PermissionModeSettings draft={draft} updateSetting={updateSetting} />
+
       <div className="setting-row">
         <div>
           <strong>Terminal Komutu Onay Politikası (Approval Gate)</strong>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Agent veya otomatik doğrulayıcı terminalde paket kurma, derleme ve test komutu çalıştırmadan önce chat
-            üzerinden onay alınmasını kontrol eder.
+            &ldquo;Sor&rdquo; ve &ldquo;Düzenlemeleri kabul et&rdquo; kiplerinde agent veya otomatik doğrulayıcı
+            terminalde paket kurma, derleme ve test komutu çalıştırmadan önce chat üzerinden onay alınmasını kontrol
+            eder. Otomatik kipte bilinen derleme/test komutları sormadan çalışır.
           </div>
         </div>
         <select
@@ -142,9 +148,13 @@ export const AgentsSecuritySection: React.FC<SettingsSectionProps> = ({ draft, u
 
       <LoopLimitSettings draft={draft} updateSetting={updateSetting} />
 
+      <LlmTimeoutSettings draft={draft} updateSetting={updateSetting} />
+
       <CompactionSettings draft={draft} updateSetting={updateSetting} />
 
       <WebFetchDomainSettings draft={draft} updateSetting={updateSetting} />
+
+      <TraceSettings draft={draft} updateSetting={updateSetting} />
     </div>
   );
 };

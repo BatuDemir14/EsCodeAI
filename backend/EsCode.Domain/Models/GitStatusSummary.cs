@@ -9,4 +9,7 @@ public sealed class GitStatusSummary
     public List<GitChangedFile> Changes { get; set; } = new();
     public List<string> Branches { get; set; } = new();
     public List<GitCommitSummary> RecentCommits { get; set; } = new();
+
+    /// <summary>Set when the app refused to run git on the repository (issue #52, e.g. its config includes other files).</summary>
+    public string? Error { get; set; }
 }

@@ -1,0 +1,185 @@
+/* Chat session management (issue #60): tabs, grouped history, rename, fork notices. */
+.chat-tab-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(20, 21, 26, 0.9);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.chat-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
+  min-width: 0;
+  padding: 4px 6px 5px 9px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
+  background: transparent;
+  color: #9a9ca6;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.chat-tab:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.chat-tab[aria-selected='true'] {
+  background: rgba(36, 38, 46, 0.9);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #f4f4f5;
+}
+.chat-tab:focus-visible {
+  outline: 2px solid rgba(10, 132, 255, 0.8);
+  outline-offset: -2px;
+}
+.chat-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tab-status {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.chat-tab-status[data-state='streaming'] {
+  background: #0a84ff;
+  animation: chat-tab-pulse 1.2s ease-in-out infinite;
+}
+.chat-tab-status[data-state='waiting'] {
+  background: #eab308;
+}
+@keyframes chat-tab-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-tab-status[data-state='streaming'] {
+    animation: none;
+  }
+}
+.chat-tab-close {
+  display: inline-flex;
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 1px;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.chat-tab-close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+.chat-tab-new {
+  align-self: center;
+  margin-left: 2px;
+}
+
+.chat-history-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #111215;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+.chat-history-search input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: 12px;
+  color: #f4f4f5;
+}
+.chat-history-group-title {
+  margin: 6px 2px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #8b8d97;
+}
+.chat-history-group-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.chat-history-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+  font-size: 12.5px;
+  color: #f4f4f5;
+  overflow: hidden;
+}
+.chat-history-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-history-pin-mark {
+  color: #eab308;
+  flex-shrink: 0;
+}
+.chat-history-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0.55;
+}
+.chat-history-item:hover .chat-history-actions,
+.chat-history-item:focus-within .chat-history-actions {
+  opacity: 1;
+}
+.chat-rename-input {
+  width: 100%;
+  background: #111215;
+  border: 1px solid rgba(10, 132, 255, 0.6);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 12.5px;
+  color: #f4f4f5;
+  outline: none;
+}
+
+.chat-session-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #d4d4d8;
+  background: rgba(10, 132, 255, 0.08);
+  border: 1px solid rgba(10, 132, 255, 0.28);
+}
+.chat-session-notice[data-kind='waiting'] {
+  background: rgba(234, 179, 8, 0.08);
+  border-color: rgba(234, 179, 8, 0.35);
+}
+
+[data-theme='light'] .chat-tab-strip {
+  background: #f4f5f8;
+}
+[data-theme='light'] .chat-tab[aria-selected='true'] {
+  background: #ffffff;
+  color: #18181b;
+}
+[data-theme='light'] .chat-history-title,
+[data-theme='light'] .chat-session-notice {
+  color: #18181b;
+}

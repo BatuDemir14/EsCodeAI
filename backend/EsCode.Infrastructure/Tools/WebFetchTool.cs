@@ -59,7 +59,7 @@ public sealed class WebFetchTool : IToolHandler
         var approvedInThisFetch = new HashSet<string>(StringComparer.Ordinal);
         var outcome = await _fetcher.FetchAsync(
             url,
-            (hop, isRedirect, token) => _approvals.AuthorizeAsync(hop, isRedirect, context.SessionId, context.ActiveMode.Id, approvedInThisFetch, token),
+            (hop, isRedirect, token) => _approvals.AuthorizeAsync(hop, isRedirect, context.SessionId, context.ActiveMode.Id, approvedInThisFetch, context, token),
             ct);
         var display = JsonSerializer.Serialize(new
         {

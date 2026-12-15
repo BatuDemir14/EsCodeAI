@@ -27,6 +27,6 @@ public sealed class TempDatabase : IDisposable
             try { File.Delete(Path + suffix); } catch (IOException) { }
         }
 
-        try { Directory.Delete(KeyDirectory, recursive: true); } catch (IOException) { }
+        EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(KeyDirectory);
     }
 }

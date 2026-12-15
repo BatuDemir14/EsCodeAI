@@ -1,3 +1,4 @@
+import type { CodeGraphAskRequest, CodeGraphAskResponse } from '../features/codeGraph/ask/types';
 import type { CodeGraph, CodeGraphRequest, CodeGraphTarget } from '../features/codeGraph/types';
 import type { CodeIndexStatus } from '../features/codeIndex/types';
 import { requestJson } from './http';
@@ -29,5 +30,14 @@ export const indexApi = {
     if (request.maxNodes) params.set('maxNodes', String(request.maxNodes));
     if (request.direction) params.set('direction', request.direction);
     return requestJson<CodeGraph>(`/index/graph?${params.toString()}`);
-  }
+  },
+  /**
+   * Asks the chosen model about the graph around a selected file (`nodeId`) or the search (`query`). Read-only:
+   * the backend reads the index and source and calls the model once. Expected failures come back as a status.
+   */
+  ask: (where: CodeGraphTarget, request: CodeGraphAskRequest) =>
+    requestJson<CodeGraphAskResponse>('/index/graph/ask', {
+      method: 'POST',
+      body: JSON.stringify({ ...where, ...request })
+    })
 };

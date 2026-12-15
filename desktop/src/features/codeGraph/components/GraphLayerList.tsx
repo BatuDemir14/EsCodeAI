@@ -1,12 +1,14 @@
 import React, { useMemo } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { allNodes, describeNode, edgeKindName, layerName, nodeTitle, relationsOf } from '../graphData';
+import { HELP } from '../help';
 import type { CodeGraph, CodeGraphEdge, CodeGraphNode } from '../types';
 
 export interface GraphLayerListProps {
   graph: CodeGraph;
   onOpenNode: (node: CodeGraphNode) => void;
   onExpandNode?: (node: CodeGraphNode) => void;
+  onRemoveNode?: (node: CodeGraphNode) => void;
   showRoots: boolean;
   /** Layers start opened (the graph view) or closed (the chat card). */
   defaultOpen: boolean;
@@ -32,6 +34,7 @@ export const GraphLayerList: React.FC<GraphLayerListProps> = ({
   graph,
   onOpenNode,
   onExpandNode,
+  onRemoveNode,
   showRoots,
   defaultOpen
 }) => {
@@ -54,7 +57,7 @@ export const GraphLayerList: React.FC<GraphLayerListProps> = ({
                     <button
                       type="button"
                       className="cg-list-open"
-                      title={`Katman tahmini: ${node.layerRule}`}
+                      title={`${HELP.nodeOpen} Katman tahmini: ${node.layerRule}`}
                       aria-label={`${describeNode(node, layer)} dosyasını aç`}
                       onClick={() => onOpenNode(node)}
                     >
@@ -68,11 +71,22 @@ export const GraphLayerList: React.FC<GraphLayerListProps> = ({
                       <button
                         type="button"
                         className="icon-btn"
-                        title="Komşuları genişlet"
+                        title={`Komşuları genişlet: ${HELP.expand}`}
                         aria-label={`${nodeTitle(node)} komşularını genişlet`}
                         onClick={() => onExpandNode(node)}
                       >
                         <Plus size={12} />
+                      </button>
+                    )}
+                    {onRemoveNode && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title={`Grafikten çıkar: ${HELP.remove}`}
+                        aria-label={`${nodeTitle(node)} grafikten çıkar`}
+                        onClick={() => onRemoveNode(node)}
+                      >
+                        <X size={12} />
                       </button>
                     )}
                   </div>

@@ -266,7 +266,7 @@ public sealed class LcwGptLlmClient : ILlmClient
         if (start < text.Length) yield return text[start..];
     }
 
-  private static bool ContainsGluedDataStreamRecords(string text)
+    private static bool ContainsGluedDataStreamRecords(string text)
     {
         var matches = 0;
         for (var i = 0; i < text.Length; i++)

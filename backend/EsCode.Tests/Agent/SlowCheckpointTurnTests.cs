@@ -63,4 +63,27 @@ public sealed class SlowCheckpointTurnTests
         Assert.DoesNotContain(events, e => e.Type == "checkpoint_wait" && e.Text == AgentOrchestrator.CheckpointWaitNotice);
         Assert.Equal("done", events[^1].Type);
     }
+
+    [Fact]
+    public async Task TurnCheckpointsOff_TakesNoSnapshot()
+    {
+        var checkpoints = new SlowCheckpoints(TimeSpan.FromSeconds(10));
+        using var host = new AgentTestHost(checkpoints: checkpoints);
+        var settingsService = host.Get<ISettingsService>();
+        var settings = await settingsService.GetSettingsAsync();
+        settings.TurnCheckpointsEnabled = false;
+        await settingsService.SaveSettingsAsync(settings);
+        File.WriteAllText(Path.Combine(host.Workspace, "notes.txt"), "hello");
+        host.Llm.EnqueueToolCalls(("read_file", "{\"path\":\"notes.txt\"}"));
+        host.Llm.EnqueueText("Read it.");
+
+        var started = DateTime.UtcNow;
+        var events = await AgentTestHost.CollectAsync(host.Get<IAgentOrchestrator>().RunChatTurnAsync(
+            new ChatTurnRequest("off-1", "Read notes.txt", "agent", "local-lmstudio", "mock-model", host.Workspace)));
+
+        Assert.Equal(0, checkpoints.Captures);
+        Assert.DoesNotContain(events, e => e.Type is "checkpoint" or "checkpoint_wait");
+        Assert.Equal("done", events[^1].Type);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(8));
+    }
 }

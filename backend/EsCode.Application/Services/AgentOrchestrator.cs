@@ -134,8 +134,9 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
 
         // Snapshot before tool calls can change files. It can take a long time on large OneDrive workspaces, so it
         // runs in parallel with compaction / the first model round; the event is emitted before tools execute.
-        var pendingCheckpoint = new CheckpointPublishState(
-            _checkpointService.CaptureForTurnAsync(state.Session.Id, state.UserMessage.Id, state.OpenWorkspace, ct));
+        var pendingCheckpoint = new CheckpointPublishState(state.Settings.TurnCheckpointsEnabled
+            ? _checkpointService.CaptureForTurnAsync(state.Session.Id, state.UserMessage.Id, state.OpenWorkspace, ct)
+            : Task.FromResult(new CheckpointCaptureResult()));
 
         string multitaskSynthesisContext = string.Empty;
         if (state.Mode.ModeType == AgentModeType.Multitask &&

@@ -10,6 +10,7 @@ using EsCode.Application.Services.Diagnostics;
 using EsCode.Application.Services.Hooks;
 using EsCode.Application.Services.Observability;
 using EsCode.Application.Services.Rules;
+using EsCode.Application.Services.Sessions;
 using EsCode.Infrastructure.Checkpoints;
 using EsCode.Infrastructure.CodeIndex;
 using EsCode.Infrastructure.Diff;
@@ -174,6 +175,7 @@ public static class DependencyInjection
         services.AddSingleton<TurnInitializer>();
         services.AddSingleton<ConversationSummarizer>();
         services.AddSingleton<IChatCompactor, ChatCompactor>();
+        services.AddSingleton<ChatSessionForker>();
         services.AddSingleton<TurnCompactionStep>();
 
         // Workspace checkpoints (shadow Git repositories next to the state database)

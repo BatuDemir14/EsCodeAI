@@ -14,6 +14,10 @@ public sealed class ChatSession
     public string? PermissionMode { get; set; }
     public string? ProviderId { get; set; }
     public string? ModelId { get; set; }
+    /// <summary>Pinned sessions are listed above all others in the history (issue #60).</summary>
+    public bool IsPinned { get; set; }
+    /// <summary>For a fork (issue #60): the session it was branched from; null otherwise. The original may since be deleted.</summary>
+    public string? ForkedFromSessionId { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
     public List<ChatMessage> Messages { get; set; } = new();

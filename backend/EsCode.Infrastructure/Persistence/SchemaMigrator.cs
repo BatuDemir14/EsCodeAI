@@ -135,6 +135,12 @@ public sealed class SchemaMigrator
         // 7: per-session permission mode (issue #55); NULL = the settings default (DefaultPermissionMode)
         new("""
             ALTER TABLE chat_sessions ADD COLUMN permission_mode TEXT;
+        """),
+
+        // 8: chat session management (issue #60): pinned sessions and the session a fork was branched from
+        new("""
+            ALTER TABLE chat_sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE chat_sessions ADD COLUMN forked_from_session_id TEXT;
         """)
     ];
 

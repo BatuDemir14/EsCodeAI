@@ -143,4 +143,20 @@ public sealed class CodeGraphAnswerParserTests
         Assert.Equal(5, link.Line);
         Assert.Empty(answer.NodeIds);
     }
+
+    [Fact]
+    public void MarkdownWithAQuotedJsonExample_IsReadAsTheWholeMarkdown()
+    {
+        var raw = "## PaymentService\n" + string.Concat(Enumerable.Repeat("PaymentService ödemeyi yönetir ve N2 tarafından çağrılır. ", 8)) +
+                  "\nÖrnek kayıt: {\"summary\": \"örnek\"}\n\n- N3: veri katmanı\n";
+
+        var answer = CodeGraphAnswerParser.Parse(raw, Graph, Context, truncated: true);
+
+        Assert.False(answer.Structured);
+        Assert.True(answer.Truncated);
+        Assert.StartsWith("## PaymentService", answer.Summary);
+        Assert.Contains("- `src/repositories/paymentRepository.ts`: veri katmanı", answer.Summary);
+        Assert.Contains("`src/controllers/paymentController.ts` tarafından", answer.Summary);
+        Assert.Contains("api:src/repositories/paymentRepository.ts", answer.NodeIds);
+    }
 }

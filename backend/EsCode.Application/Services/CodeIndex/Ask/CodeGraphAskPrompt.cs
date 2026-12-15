@@ -24,10 +24,17 @@ public static class CodeGraphAskPrompt
         return words.Count(w => TurkishWords.Contains(w)) >= 2;
     }
 
+    /// <summary>The follow-up message that asks a model to go on with an answer cut off at the output limit.</summary>
+    public const string ContinueInstruction =
+        "Yanıtın uzunluk sınırında kesildi. Kaldığın yerden, son karakterden itibaren devam et; baştan başlama, tekrar etme.";
+
     public static string SystemPrompt(bool turkish)
     {
         var language = turkish ? "Turkish" : "the language of the question";
         return $$"""
+OUTPUT FORMAT FIRST: your whole reply is ONE JSON object. It starts with "{" and ends with "}". No markdown, no
+headings, no code fences, no text before or after it. The schema is below.
+
 You are EsCode's code graph explainer. Explain what a piece of code does and what it is connected to, using ONLY
 the files, edges and source snippets given below. Never invent files or line numbers; if something is not in the
 context, say that it is not visible in the graph.
@@ -47,7 +54,8 @@ Answer in {{language}} with ONE JSON object and nothing else (no markdown, no te
 - caller/consumer: uses the focus; callee/dependency: used by the focus.
 - "flow" is the main call chain in order (who calls whom), at most 6 handles.
 - "nodes" lists every handle your answer talks about.
-- Keep it short: at most 6 bullets and 10 connections.
+- Keep it short: at most 6 bullets and 10 connections, each string one sentence.
+- Only if you truly cannot write JSON, answer in short markdown instead (a summary, then bullet lists).
 """;
     }
 

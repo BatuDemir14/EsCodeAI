@@ -4,7 +4,13 @@ import { errorMessage } from '../../../shared/helpers/errors';
 import { useSettingsStore } from '../../settings/store';
 import { allNodes, mergeGraphs } from '../graphData';
 import { currentGraphTarget, useCodeGraphStore } from '../store';
-import type { CodeGraphAskEntry, CodeGraphAskResponse, CodeGraphAskTurn } from './types';
+import type {
+  CodeGraphAskEntry,
+  CodeGraphAskEvent,
+  CodeGraphAskRequest,
+  CodeGraphAskResponse,
+  CodeGraphAskTurn
+} from './types';
 
 /** The panel keeps this many questions; older ones drop off the top. */
 export const MAX_ENTRIES = 6;
@@ -26,6 +32,10 @@ export interface CodeGraphAskState {
   selectNode: (id: string | null) => void;
   setModel: (providerId: string, modelId: string) => void;
   ask: () => Promise<void>;
+  /** Asks the model to go on with an answer that was cut off at the output limit. */
+  continueAnswer: (entryId: number) => Promise<void>;
+  /** Stops the running question; its HTTP call (and the model call behind it) is aborted. */
+  cancel: () => void;
   clear: () => void;
 }
 
@@ -57,6 +67,56 @@ const failure = (message: string): CodeGraphAskResponse => ({
 });
 
 let entrySeq = 0;
+/** The running question's abort handle. */
+let running: { id: number; controller: AbortController } | null = null;
+
+/** Streams one request into entry `id`; with `continueFrom`, the entry's text so far is kept in front. */
+async function run(id: number, request: CodeGraphAskRequest): Promise<void> {
+  const target = currentGraphTarget();
+  if (!target) return;
+  const controller = new AbortController();
+  running = { id, controller };
+  const patch = (change: (e: CodeGraphAskEntry) => Partial<CodeGraphAskEntry>) =>
+    useCodeGraphAskStore.setState((s) => ({
+      entries: s.entries.map((e) => (e.id === id ? { ...e, ...change(e) } : e))
+    }));
+  const onEvent = (event: CodeGraphAskEvent) => {
+    if (event.type === 'context') {
+      patch(() => ({
+        handles: event.handles ?? {},
+        modelLabel: [event.providerName, event.modelId].filter(Boolean).join(' · ') || null
+      }));
+    } else if (event.type === 'delta' && event.text) {
+      const text = event.text;
+      patch((e) => ({ streamText: e.streamText + text }));
+    }
+  };
+
+  let response: CodeGraphAskResponse;
+  try {
+    response = await indexApi.askStream(target, request, onEvent, controller.signal);
+  } catch (err: unknown) {
+    if (controller.signal.aborted) {
+      patch(() => ({ state: 'cancelled' }));
+      return;
+    }
+    response = failure(`Sunucuya ulaşılamadı: ${errorMessage(err)}`);
+  } finally {
+    if (running?.id === id) running = null;
+  }
+
+  // Files the answer refers to that are not drawn yet join the graph, so they can be highlighted.
+  const current = useCodeGraphStore.getState().graph;
+  if (response.answer && response.graph && current) {
+    const known = new Set(allNodes(current).map((n) => n.id));
+    if (response.answer.nodeIds.some((n) => !known.has(n))) {
+      useCodeGraphStore.setState({ graph: mergeGraphs(current, response.graph) });
+    }
+  }
+  patch(() => ({ state: 'done', response }));
+}
+
+const busy = (entries: CodeGraphAskEntry[]) => entries.some((e) => e.state === 'pending');
 
 export const useCodeGraphAskStore = create<CodeGraphAskState>((set, get) => ({
   panelOpen: false,
@@ -70,13 +130,16 @@ export const useCodeGraphAskStore = create<CodeGraphAskState>((set, get) => ({
   setQuestion: (question) => set({ question }),
   selectNode: (selectedId) => set({ selectedId }),
   setModel: (providerId, modelId) => set({ model: { providerId, modelId } }),
-  clear: () => set({ entries: [], question: '' }),
+  clear: () => {
+    running?.controller.abort();
+    set({ entries: [], question: '' });
+  },
+  cancel: () => running?.controller.abort(),
 
   ask: async () => {
     const question = get().question.trim();
-    const target = currentGraphTarget();
     const { graph, depth, direction } = useCodeGraphStore.getState();
-    if (!question || !target || get().entries.some((e) => e.state === 'pending')) return;
+    if (!question || !currentGraphTarget() || busy(get().entries)) return;
 
     const focusId = get().selectedId;
     const history: CodeGraphAskTurn[] = get()
@@ -84,34 +147,46 @@ export const useCodeGraphAskStore = create<CodeGraphAskState>((set, get) => ({
       .slice(-HISTORY_TURNS)
       .map((e) => ({ question: e.question, answer: e.response!.answer!.summary }));
     const id = ++entrySeq;
+    const entry: CodeGraphAskEntry = {
+      id,
+      question,
+      focusId,
+      state: 'pending',
+      response: null,
+      streamText: '',
+      handles: {},
+      startedAt: Date.now(),
+      modelLabel: null
+    };
+    set((s) => ({ question: '', entries: [...s.entries, entry].slice(-MAX_ENTRIES) }));
+
+    await run(id, {
+      question,
+      ...(focusId ? { nodeId: focusId } : { query: graph?.query }),
+      depth,
+      direction,
+      ...askModel(),
+      history
+    });
+  },
+
+  continueAnswer: async (entryId) => {
+    const entry = get().entries.find((e) => e.id === entryId);
+    const rawText = entry?.response?.answer?.rawText;
+    if (!entry || !rawText || busy(get().entries)) return;
+    const { graph, depth, direction } = useCodeGraphStore.getState();
     set((s) => ({
-      question: '',
-      entries: [...s.entries, { id, question, focusId, state: 'pending' as const, response: null }].slice(-MAX_ENTRIES)
+      entries: s.entries.map((e) =>
+        e.id === entryId ? { ...e, state: 'pending', response: null, streamText: rawText, startedAt: Date.now() } : e
+      )
     }));
-
-    let response: CodeGraphAskResponse;
-    try {
-      response = await indexApi.ask(target, {
-        question,
-        ...(focusId ? { nodeId: focusId } : { query: graph?.query }),
-        depth,
-        direction,
-        ...askModel(),
-        history
-      });
-    } catch (err: unknown) {
-      response = failure(`Sunucuya ulaşılamadı: ${errorMessage(err)}`);
-    }
-
-    // Files the answer refers to that are not drawn yet join the graph, so they can be highlighted.
-    const current = useCodeGraphStore.getState().graph;
-    if (response.answer && response.graph && current) {
-      const known = new Set(allNodes(current).map((n) => n.id));
-      if (response.answer.nodeIds.some((n) => !known.has(n))) {
-        useCodeGraphStore.setState({ graph: mergeGraphs(current, response.graph) });
-      }
-    }
-
-    set((s) => ({ entries: s.entries.map((e) => (e.id === id ? { ...e, state: 'done', response } : e)) }));
+    await run(entryId, {
+      question: entry.question,
+      ...(entry.focusId ? { nodeId: entry.focusId } : { query: graph?.query }),
+      depth,
+      direction,
+      ...askModel(),
+      continueFrom: rawText
+    });
   }
 }));

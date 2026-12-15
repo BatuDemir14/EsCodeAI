@@ -16,4 +16,5 @@ public sealed record CodeGraphAskDto(
     string? Direction,
     string? ProviderId,
     string? ModelId,
-    List<CodeGraphAskTurn>? History);
+    List<CodeGraphAskTurn>? History,
+    string? ContinueFrom = null);

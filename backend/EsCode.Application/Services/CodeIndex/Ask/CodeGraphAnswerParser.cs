@@ -27,14 +27,30 @@ public static partial class CodeGraphAnswerParser
     private static readonly string[] FlowKeys = ["flow", "callChain", "call_chain", "akis", "akış", "chain"];
     private static readonly string[] NodeKeys = ["nodes", "nodeIds", "node_ids", "references", "files"];
 
-    public static CodeGraphAnswer Parse(string? raw, CodeGraphResult graph, CodeGraphAskContext context)
+    /// <param name="truncated">The model stopped at the output limit (finish reason <c>length</c>).</param>
+    public static CodeGraphAnswer Parse(string? raw, CodeGraphResult graph, CodeGraphAskContext context, bool truncated = false)
     {
         var resolver = new CodeGraphReferenceResolver(graph, context.Handles);
         var text = Clean(raw ?? string.Empty);
-        var rawText = Cap(text, CodeGraphAskLimits.MaxRawTextChars);
-
-        foreach (var candidate in JsonCandidates(text))
+        var answer = Read(text, resolver) with { Truncated = truncated };
+        string Names(string s) => CodeGraphHandleText.Replace(s, context.Handles, resolver);
+        return answer with
         {
+            Summary = Names(answer.Summary),
+            WhatItDoes = answer.WhatItDoes.Select(Names).ToList(),
+            Connections = answer.Connections.Select(l => l with { Note = l.Note is null ? null : Names(l.Note) }).ToList()
+        };
+    }
+
+    private static CodeGraphAnswer Read(string text, CodeGraphReferenceResolver resolver)
+    {
+        var rawText = Cap(text, CodeGraphAskLimits.MaxRawTextChars);
+        foreach (var (candidate, length) in JsonCandidates(text))
+        {
+            // JSON quoted inside a markdown answer (an example, one connection) is not the answer itself.
+            var outside = text.Length - length;
+            if (outside > Math.Max(200, length / 2)) continue;
+
             JsonElement root;
             try
             {
@@ -134,19 +150,22 @@ public static partial class CodeGraphAnswerParser
             if (connections.Count >= 12) break;
         }
 
-        // JSON cut off by the token limit: its summary is still the best plain-language part.
-        var field = SummaryField().Match(text);
+        // JSON cut off by the token limit: its summary is still the best plain-language part. Anything else is
+        // prose (usually markdown) and is kept whole: the desktop renders it.
+        var field = text.TrimStart('`', ' ', '\n', '\r').StartsWith('{') || text.StartsWith("json", StringComparison.OrdinalIgnoreCase)
+            ? SummaryField().Match(text)
+            : Match.Empty;
         var summary = field.Success ? Cap(Unescape(field.Groups["value"].Value), 2000)
-            : text.Length == 0 ? "Model boş yanıt döndürdü." : Cap(text, 4000);
+            : text.Length == 0 ? "Model boş yanıt döndürdü." : Cap(text, CodeGraphAskLimits.MaxProseChars);
         return new CodeGraphAnswer(false, summary, [], connections, [], referenced, rawText);
     }
 
     /// <summary>Fenced blocks first, then every balanced <c>{…}</c> in order (strings and escapes respected).</summary>
-    private static IEnumerable<string> JsonCandidates(string text)
+    private static IEnumerable<(string Json, int Length)> JsonCandidates(string text)
     {
         foreach (Match fence in Fence().Matches(text))
         {
-            yield return fence.Groups["body"].Value;
+            yield return (fence.Groups["body"].Value, fence.Length);
         }
 
         int start = text.IndexOf('{');
@@ -156,10 +175,10 @@ public static partial class CodeGraphAnswerParser
             int end = BalancedEnd(text, start);
             if (end < 0)
             {
-                yield return text[start..]; // cut off by the token limit: the lenient parse may still fail, then prose
+                yield return (text[start..], text.Length - start); // cut off: the lenient parse may still fail, then prose
                 yield break;
             }
-            yield return text[start..(end + 1)];
+            yield return (text[start..(end + 1)], end + 1 - start);
             start = text.IndexOf('{', end + 1);
         }
     }

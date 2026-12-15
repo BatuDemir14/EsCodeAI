@@ -49,6 +49,7 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         var fallbackUsed = false;
         var includeReasoning = request.Thinking != ThinkingLevel.Off;
         var reasoningDropped = false;
+        var includeJson = request.JsonResponse && dialect.SupportsJsonResponseFormat;
         HttpResponseMessage? response = null;
 
         while (response is null)
@@ -56,8 +57,9 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             LlmApiException? error = null;
             var shape = attempt;
             var withReasoning = includeReasoning;
+            var withJson = includeJson;
             await foreach (var step in _sender.SendAsync(
-                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect, withReasoning),
+                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect, withReasoning, withJson),
                 new LlmCallContext(request.Provider.Id, dialect.NormalizeModelId(request.ModelId), request.FirstByteTimeout),
                 ct))
             {
@@ -79,6 +81,14 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
 
             // A 400 is never swallowed silently: the body says which part of the request was rejected.
             LogBadRequest(endpoint, dialect, request, shape, error);
+
+            if (includeJson && OpenAiFallbackRules.IsResponseFormatRejection(error.ProviderMessage))
+            {
+                // The model or endpoint does not take a JSON response format: ask again without it (the prompt still asks for JSON).
+                LogFallback("response_format rejected; retrying without it", endpoint, request.ModelId);
+                includeJson = false;
+                continue;
+            }
 
             bool namesOtherFallback =
                 OpenAiFallbackRules.IsStreamOptionsRejection(error.ProviderMessage) ||

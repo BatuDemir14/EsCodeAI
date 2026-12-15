@@ -15,7 +15,8 @@ internal static class OpenAiRequestBuilder
         bool includeTools,
         bool includeStreamOptions,
         IOpenAiDialect dialect,
-        bool includeReasoning = true)
+        bool includeReasoning = true,
+        bool includeResponseFormat = true)
     {
         var payload = new Dictionary<string, object?>
         {
@@ -36,6 +37,11 @@ internal static class OpenAiRequestBuilder
         if (includeReasoning && ThinkingLevels.EffortName(request.Thinking) is { } effort)
         {
             payload["reasoning_effort"] = effort;
+        }
+
+        if (includeResponseFormat && request.JsonResponse && dialect.SupportsJsonResponseFormat)
+        {
+            payload["response_format"] = new { type = "json_object" };
         }
 
         if (includeTools && request.Tools is { Count: > 0 })

@@ -5,7 +5,7 @@ import { readJson, writeJson } from '../../shared/helpers/storage';
 import { isMultiRoot } from '../explorer/roots';
 import { useWorkspaceStore, workspaceRoots } from '../explorer/store';
 import { useEditorStore } from '../editor/store';
-import { mergeGraphs } from './graphData';
+import { allNodes, mergeGraphs, nodeCount, nodeTitle } from './graphData';
 import { recordAdded, removeFromGraph, type AddedBy } from './graphEdit';
 import type { CodeGraph, CodeGraphDirection, CodeGraphNode, CodeGraphTarget } from './types';
 
@@ -43,6 +43,10 @@ export interface CodeGraphState {
   undoStack: GraphSnapshot[];
   /** The "Nasıl kullanılır" guide is on screen. */
   guideOpen: boolean;
+  /** What the last "+" did, in words ("Yeni bağlantı yok…", "3 dosya eklendi"). */
+  notice: string | null;
+  /** Files whose "+" found nothing new: every neighbour is already on screen. */
+  exhaustedIds: string[];
 
   /** Opens the view; with a graph (from a chat card) it shows that one, with a query it searches. */
   openView: (initial?: { query?: string; graph?: CodeGraph }) => void;
@@ -91,6 +95,8 @@ export const useCodeGraphStore = create<CodeGraphState>((set, get) => ({
   addedBy: {},
   undoStack: [],
   guideOpen: false,
+  notice: null,
+  exhaustedIds: [],
 
   openView: (initial) => {
     if (initial?.graph) {
@@ -139,6 +145,14 @@ export const useCodeGraphStore = create<CodeGraphState>((set, get) => ({
     const target = currentGraphTarget();
     const base = get().graph;
     if (!target || !base || get().expandingId) return;
+    const title = (id: string) => {
+      const node = allNodes(base).find((n) => n.id === id);
+      return node ? nodeTitle(node) : id;
+    };
+    if (get().exhaustedIds.includes(nodeId)) {
+      set({ notice: `Yeni bağlantı yok: ${title(nodeId)} için tüm komşular zaten grafikte.` });
+      return;
+    }
 
     const seq = requestSeq;
     set({ expandingId: nodeId, error: null });
@@ -146,11 +160,21 @@ export const useCodeGraphStore = create<CodeGraphState>((set, get) => ({
       const neighbours = await indexApi.graph(target, { nodeId, depth: 1, maxNodes: 40, direction: get().direction });
       if (seq === requestSeq && get().graph === base) {
         const graph = mergeGraphs(base, neighbours);
-        set((s) => ({
-          graph,
-          addedBy: recordAdded(base, graph, nodeId, s.addedBy),
-          undoStack: [...s.undoStack, { graph: base, addedBy: s.addedBy }].slice(-MAX_UNDO)
-        }));
+        const files = nodeCount(graph) - nodeCount(base);
+        const links = graph.edges.length - base.edges.length;
+        if (files === 0 && links === 0) {
+          set((s) => ({
+            notice: `Yeni bağlantı yok: ${title(nodeId)} için tüm komşular zaten grafikte.`,
+            exhaustedIds: [...s.exhaustedIds, nodeId]
+          }));
+        } else {
+          set((s) => ({
+            graph,
+            notice: `${title(nodeId)}: ${files} dosya, ${links} bağlantı eklendi.`,
+            addedBy: recordAdded(base, graph, nodeId, s.addedBy),
+            undoStack: [...s.undoStack, { graph: base, addedBy: s.addedBy }].slice(-MAX_UNDO)
+          }));
+        }
       }
     } catch (err: unknown) {
       set({ error: errorMessage(err) });
@@ -163,12 +187,19 @@ export const useCodeGraphStore = create<CodeGraphState>((set, get) => ({
     const { graph, addedBy } = get();
     if (!graph) return;
     const next = removeFromGraph(graph, nodeId, addedBy);
-    set((s) => ({ ...next, undoStack: [...s.undoStack, { graph, addedBy }].slice(-MAX_UNDO) }));
+    set((s) => ({
+      ...next,
+      undoStack: [...s.undoStack, { graph, addedBy }].slice(-MAX_UNDO),
+      notice: null,
+      exhaustedIds: []
+    }));
   },
   undo: () => {
     const stack = get().undoStack;
     const last = stack[stack.length - 1];
-    if (last) set({ graph: last.graph, addedBy: last.addedBy, undoStack: stack.slice(0, -1) });
+    if (last) {
+      set({ graph: last.graph, addedBy: last.addedBy, undoStack: stack.slice(0, -1), notice: null, exhaustedIds: [] });
+    }
   },
   resetGraph: () => {
     const base = get().baseGraph;
@@ -178,6 +209,8 @@ export const useCodeGraphStore = create<CodeGraphState>((set, get) => ({
 }));
 
 /** A new search result: nothing added, nothing to undo. */
-function fresh(graph: CodeGraph): Pick<CodeGraphState, 'baseGraph' | 'addedBy' | 'undoStack'> {
-  return { baseGraph: graph, addedBy: {}, undoStack: [] };
+function fresh(
+  graph: CodeGraph
+): Pick<CodeGraphState, 'baseGraph' | 'addedBy' | 'undoStack' | 'notice' | 'exhaustedIds'> {
+  return { baseGraph: graph, addedBy: {}, undoStack: [], notice: null, exhaustedIds: [] };
 }

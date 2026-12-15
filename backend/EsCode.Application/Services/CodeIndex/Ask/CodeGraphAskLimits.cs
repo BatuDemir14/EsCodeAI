@@ -25,13 +25,17 @@ public static class CodeGraphAskLimits
     public const int MaxHistoryTurns = 4;
     public const int MaxHistoryChars = 1200;
 
-    public const int MaxOutputTokens = 1200;
+    /// <summary>Output cap for the answer (lower when the model's configured maximum is lower).</summary>
+    public const int MaxOutputTokens = 4096;
 
     /// <summary>The model's text is read up to this length; anything longer is cut.</summary>
-    public const int MaxAnswerChars = 24_000;
+    public const int MaxAnswerChars = 32_000;
 
     /// <summary>Raw text kept in the response.</summary>
-    public const int MaxRawTextChars = 8000;
+    public const int MaxRawTextChars = 16_000;
 
-    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(120);
+    /// <summary>A prose (markdown) answer is shown whole up to this length.</summary>
+    public const int MaxProseChars = 16_000;
+
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(180);
 }

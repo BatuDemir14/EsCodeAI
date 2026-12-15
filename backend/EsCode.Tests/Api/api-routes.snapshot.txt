@@ -88,6 +88,7 @@ DELETE /api/index
 POST /api/index/build
 GET /api/index/graph
 POST /api/index/graph/ask
+POST /api/index/graph/ask/stream
 GET /api/index/status
 POST /api/mcp/servers/{key}/approve
 GET /api/mcp/servers/{key}/log

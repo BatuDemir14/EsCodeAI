@@ -51,4 +51,19 @@ public sealed class CodeGraphAskApiTests : IClassFixture<EsCodeApiFactory>, IDis
         Assert.Contains("İndeksle", body.GetProperty("message").GetString());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("answer").ValueKind);
     }
+
+    [Fact]
+    public async Task AskStream_OnAFolderWithoutIndex_EndsWithADoneEventCarryingTheStatus()
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/index/graph/ask/stream", new { workspacePath = _folder, question = "Ne yapıyor?", query = "App" });
+
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+        var lines = (await response.Content.ReadAsStringAsync()).Split('\n').Where(l => l.StartsWith("data: ", StringComparison.Ordinal)).ToList();
+        var done = JsonElement.Parse(lines[^1]["data: ".Length..]);
+        Assert.Equal("done", done.GetProperty("type").GetString());
+        Assert.Equal("not-indexed", done.GetProperty("response").GetProperty("status").GetString());
+    }
 }

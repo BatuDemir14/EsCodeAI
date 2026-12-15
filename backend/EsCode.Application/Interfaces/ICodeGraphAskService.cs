@@ -10,5 +10,10 @@ namespace EsCode.Application.Interfaces;
 /// </summary>
 public interface ICodeGraphAskService
 {
-    Task<CodeGraphAskResponse> AskAsync(IReadOnlyList<WorkspaceRoot> roots, CodeGraphAskRequest request, CancellationToken ct = default);
+    /// <param name="onEvent">Receives the context, each piece of answer text as it streams, and the final response.</param>
+    Task<CodeGraphAskResponse> AskAsync(
+        IReadOnlyList<WorkspaceRoot> roots,
+        CodeGraphAskRequest request,
+        Func<CodeGraphAskEvent, Task>? onEvent = null,
+        CancellationToken ct = default);
 }

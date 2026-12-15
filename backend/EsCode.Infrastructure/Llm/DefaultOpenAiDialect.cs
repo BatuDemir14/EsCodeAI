@@ -7,6 +7,12 @@ public sealed class DefaultOpenAiDialect : IOpenAiDialect
 
     public bool SupportsStreamOptions => true;
 
+    /// <summary>
+    /// Off: LM Studio accepts only <c>json_schema</c> and some local servers reject the field outright, so plain
+    /// servers rely on the prompt alone.
+    /// </summary>
+    public bool SupportsJsonResponseFormat => false;
+
     /// <summary>Appends <c>/v1</c> unless the URL already names an API version or an <c>/api/</c> path.</summary>
     public string ResolveApiRoot(string? baseUrl)
     {

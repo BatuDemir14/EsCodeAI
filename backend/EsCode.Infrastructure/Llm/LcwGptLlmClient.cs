@@ -28,13 +28,16 @@ public sealed class LcwGptLlmClient : ILlmClient
 
     private readonly HttpClient _httpClient;
     private readonly LlmHttpSender _sender;
+    private readonly int _maxPromptChars;
 
     public LcwGptLlmClient(
         HttpClient httpClient,
         LlmRetryPolicy? retryPolicy = null,
         ILogger<LcwGptLlmClient>? logger = null,
-        TimeSpan? firstByteTimeout = null)
+        TimeSpan? firstByteTimeout = null,
+        int maxPromptChars = LcwGptPromptLayout.DefaultMaxPromptChars)
     {
+        _maxPromptChars = Math.Max(1_000, maxPromptChars);
         _httpClient = httpClient;
         _sender = new LlmHttpSender(
             httpClient,
@@ -63,7 +66,7 @@ public sealed class LcwGptLlmClient : ILlmClient
             effective = request with { Messages = XmlToolProtocol.InjectInstructions(messages, tools), Tools = null };
         }
 
-        var body = LcwGptRequestBuilder.BuildBody(effective);
+        var body = LcwGptRequestBuilder.BuildBody(effective, LcwGptPromptLayout.NewNonce(), _maxPromptChars);
         HttpResponseMessage? response = null;
         LlmApiException? error = null;
         await foreach (var step in _sender.SendAsync(

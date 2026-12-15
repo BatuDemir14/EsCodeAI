@@ -127,6 +127,33 @@ public sealed class LcwGptLlmClientTests : IDisposable
     }
 
     [Fact]
+    public async Task EachRequest_UsesAFreshHistoryNonce_AndKeepsHistoryOutOfTheSystemPrompt()
+    {
+        _handler.EnqueueResponse(_ => Ok("0:\"a\"\n", "text/plain")).EnqueueResponse(_ => Ok("0:\"b\"\n", "text/plain"));
+        List<LlmChatMessage> history =
+        [
+            new("system", "Sys"),
+            new("user", "first"),
+            new("assistant", "answer"),
+            new("user", "second")
+        ];
+
+        await CollectAsync(Client().StreamChatAsync(Request(messages: history)));
+        await CollectAsync(Client().StreamChatAsync(Request(messages: history)));
+
+        var nonces = _handler.RequestBodies.Select(b =>
+        {
+            var body = JsonElement.Parse(b);
+            Assert.DoesNotContain("first", body.GetProperty("systemPrompt").GetString()!, StringComparison.Ordinal);
+            var message = body.GetProperty("message").GetString()!;
+            Assert.EndsWith("second", message, StringComparison.Ordinal);
+            return System.Text.RegularExpressions.Regex.Match(message, "<conversation_history nonce=\"([0-9a-f]+)\">").Groups[1].Value;
+        }).ToList();
+        Assert.All(nonces, n => Assert.Equal(16, n.Length));
+        Assert.NotEqual(nonces[0], nonces[1]);
+    }
+
+    [Fact]
     public async Task NoTools_NoNotice()
     {
         _handler.EnqueueResponse(_ => Ok("0:\"ok\"\n", "text/plain"));

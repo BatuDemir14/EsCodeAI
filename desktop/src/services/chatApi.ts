@@ -1,4 +1,5 @@
 import type { AgentStreamEvent, ChatCompactionResult, ChatSession } from '../types/api';
+import type { PermissionMode } from '../types/permissions';
 import { apiFetch, requestJson } from './http';
 import { readSseStream } from './sse';
 
@@ -19,6 +20,8 @@ export interface ChatTurnPayload {
   approvedPlanPath?: string | null;
   /** 'off' | 'low' | 'medium' | 'high'; omitted = off. */
   thinkingLevel?: string;
+  /** Permission mode of the session (issue #55); stored with it. Omitted = the stored mode / the settings default. */
+  permissionMode?: PermissionMode;
 }
 
 export const chatApi = {
@@ -33,6 +36,12 @@ export const chatApi = {
     requestJson<ChatSession>('/chat/sessions', { method: 'POST', body: JSON.stringify(session) }),
   deleteChatSession: (id: string) =>
     requestJson<void>(`/chat/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** Stores the session's permission mode (issue #55) without running a turn. */
+  setSessionPermissionMode: (id: string, mode: PermissionMode) =>
+    requestJson<{ id: string; permissionMode: PermissionMode }>(
+      `/chat/sessions/${encodeURIComponent(id)}/permission-mode`,
+      { method: 'PUT', body: JSON.stringify({ mode }) }
+    ),
   /** Summarises the oldest messages of the session now; they stay stored and visible. */
   compactChatSession: (id: string) =>
     requestJson<ChatCompactionResult>(`/chat/sessions/${encodeURIComponent(id)}/compact`, { method: 'POST' }),

@@ -27,6 +27,8 @@ function setup() {
         onPromptChange={setPrompt}
         showMenu={showMenu}
         onShowMenuChange={setShowMenu}
+        permissionValue="ask"
+        onSelectPermission={() => undefined}
         activeFilePath={null}
         skills={skills}
         commands={commands}

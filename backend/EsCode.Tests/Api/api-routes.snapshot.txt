@@ -16,6 +16,7 @@ DELETE /api/chat/sessions/{id}
 GET /api/chat/sessions/{id}
 POST /api/chat/sessions/{id}/compact
 GET /api/chat/sessions/{id}/export
+PUT /api/chat/sessions/{id}/permission-mode
 GET /api/chat/sessions/{id}/traces
 GET /api/chat/sessions/{sessionId}/checkpoints
 GET /api/chat/sessions/{sessionId}/checkpoints/{checkpointId}/preview

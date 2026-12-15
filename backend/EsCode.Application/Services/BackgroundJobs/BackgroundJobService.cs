@@ -59,6 +59,9 @@ public sealed class BackgroundJobService : IBackgroundJobService, IDisposable
         if (!repository.IsAvailable) return BackgroundJobActionResult.Refused(repository.Reason!);
 
         var mode = await _modes.GetModeAsync(string.IsNullOrWhiteSpace(request.ModeId) ? "agent" : request.ModeId, ct);
+        // Issue #55: the job runs in the permission mode it was started with (the composer's), else the settings default.
+        var permissionMode = PermissionModes.Parse(request.PermissionMode)
+            ?? PermissionModes.Normalize((await _settings.GetSettingsAsync(ct)).DefaultPermissionMode);
         var title = AgentText.BuildTitle(request.Prompt);
         var job = new AgentJob
         {
@@ -66,6 +69,7 @@ public sealed class BackgroundJobService : IBackgroundJobService, IDisposable
             Role = "Arka plan işi",
             TaskPrompt = request.Prompt,
             ModeId = mode.Id,
+            PermissionMode = permissionMode,
             ModelId = request.Model?.Trim() ?? string.Empty,
             Status = AgentTaskStatus.Queued,
             Isolation = JobIsolationMode.Worktree,

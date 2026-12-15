@@ -30,4 +30,10 @@ public sealed class ToolCallTrace
     public string ResultPreview { get; set; } = string.Empty;
 
     public List<HookRunInfo> Hooks { get; set; } = [];
+
+    /// <summary>
+    /// Decisions of the permission layer about this call (issue #55): rules and evaluator verdicts (allowed, asked,
+    /// refused) with their reason. Empty outside Auto mode and in traces written before it existed.
+    /// </summary>
+    public List<PermissionDecisionInfo> Permissions { get; set; } = [];
 }

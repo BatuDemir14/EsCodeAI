@@ -5,6 +5,7 @@ using EsCode.Application.Services.Agent.Todos;
 using EsCode.Application.Services.Commands;
 using EsCode.Application.Services.Models;
 using EsCode.Domain.Entities;
+using EsCode.Domain.Enums;
 
 namespace EsCode.Application.Services.Agent;
 
@@ -99,6 +100,10 @@ public sealed class TurnInitializer
         availableInputBudget = TokenBudgetCalculator.ReserveForThinking(availableInputBudget, thinkingLevel);
 
         var session = await _chatRepository.GetSessionAsync(request.SessionId, ct);
+        // Issue #55: the mode the client sent wins; otherwise the session's stored mode; a new session takes the default.
+        var permissionMode = PermissionModes.Parse(request.PermissionMode)
+            ?? PermissionModes.Parse(session?.PermissionMode)
+            ?? PermissionModes.Normalize(settings.DefaultPermissionMode);
         if (session is null)
         {
             session = new ChatSession
@@ -108,6 +113,7 @@ public sealed class TurnInitializer
                 WorkspacePath = workspace,
                 WorkspaceId = workspaceId,
                 ActiveModeId = mode.Id,
+                PermissionMode = permissionMode,
                 ProviderId = provider.Id,
                 ModelId = modelId
             };
@@ -116,6 +122,7 @@ public sealed class TurnInitializer
         else
         {
             session.ActiveModeId = mode.Id;
+            session.PermissionMode = permissionMode;
             session.ProviderId = provider.Id;
             session.ModelId = modelId;
             if (!string.IsNullOrWhiteSpace(workspace))
@@ -142,6 +149,7 @@ public sealed class TurnInitializer
             Workspace = workspace,
             OpenWorkspace = openWorkspace,
             Mode = mode,
+            PermissionMode = permissionMode,
             Provider = provider,
             ApiKey = apiKey,
             ModelId = modelId,

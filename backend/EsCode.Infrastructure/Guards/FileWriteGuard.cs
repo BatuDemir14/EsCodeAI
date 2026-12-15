@@ -1,7 +1,9 @@
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Guards;
+using EsCode.Application.Services.Permissions;
 using EsCode.Domain.Entities;
+using EsCode.Domain.Models;
 
 namespace EsCode.Infrastructure.Guards;
 
@@ -23,9 +25,11 @@ public sealed class FileWriteGuard
     private readonly IDiffReviewService _diffs;
     private readonly ITerminalApprovalService _approvals;
     private readonly AgentFileLedger _ledger;
+    private readonly TurnWrittenFiles? _written;
 
-    public FileWriteGuard(IWorkspaceService workspace, IDiffReviewService diffs, ITerminalApprovalService approvals, AgentFileLedger ledger)
+    public FileWriteGuard(IWorkspaceService workspace, IDiffReviewService diffs, ITerminalApprovalService approvals, AgentFileLedger ledger, TurnWrittenFiles? written = null)
     {
+        _written = written;
         _workspace = workspace;
         _diffs = diffs;
         _approvals = approvals;
@@ -40,7 +44,11 @@ public sealed class FileWriteGuard
         {
             return $"Refused: the path '{location.Address}' could not be resolved safely inside the workspace (symlink or unreadable path). The file was not written.";
         }
-        if (GitInternalsRefusal(location, real) is { } gitRefusal) return gitRefusal;
+        if (GitInternalsRefusal(location, real) is { } gitRefusal)
+        {
+            RecordInAuto(context, location.Address, PermissionDecisionInfo.Refused, "Git iç dosyalarına hiçbir kipte yazılmaz.");
+            return gitRefusal;
+        }
         if (!RealPath.Exists(real) && !RealPath.Exists(location.FullPath)) return null;
         if (IsOwnNewFile(context, real)) return null;
 
@@ -65,7 +73,11 @@ public sealed class FileWriteGuard
         // An unresolvable path is matched as such: GuardPath treats it as protected.
         var guardPath = relative ?? "../" + location.RelativePath;
         // Always first: git internals are never written, whatever else the change looks like.
-        if (GitInternalsRefusal(location, real) is { } gitRefusal) return gitRefusal;
+        if (GitInternalsRefusal(location, real) is { } gitRefusal)
+        {
+            RecordInAuto(context, location.Address, PermissionDecisionInfo.Refused, "Git iç dosyalarına hiçbir kipte yazılmaz.");
+            return gitRefusal;
+        }
         if (original is not null && real is not null && IsOwnNewFile(context, real)) original = null;
 
         var unified = _diffs.GenerateUnifiedDiff(location.Address, original ?? string.Empty, proposed, out _, out int removed);
@@ -81,6 +93,8 @@ public sealed class FileWriteGuard
             ? "DİKKAT: Bu düzenleme dosyadan çok sayıda satır siliyor."
             : null;
         var guard = new ApprovalGuardInfo(hits, changed, location.Address, warning);
+        RecordInAuto(context, location.Address, PermissionDecisionInfo.Asked,
+            $"Korumalı içeriğe dokunan değişiklik ({guard.RuleCodes}); her kipte sorulur.");
         var decision = await _approvals.RequestGuardedApprovalAsync(
             context.SessionId,
             PendingTerminalApprovalDto.KindEdit,
@@ -94,6 +108,15 @@ public sealed class FileWriteGuard
         return $"Refused: the change to '{location.Address}' touches protected content ({guard.RuleCodes}: " +
                $"{string.Join("; ", hits.SelectMany(h => h.Details).Take(5))}) and the user declined it (or no one could approve it). " +
                "The file was not changed. Do not retry this change; finish the task without touching protected content, or explain to the user why it is needed.";
+    }
+
+    /// <summary>Auto mode shows every decision in the turn trace (issue #55); these are the guards' hard floor.</summary>
+    private static void RecordInAuto(ToolExecutionContext context, string address, string verdict, string reason)
+    {
+        if (context.Permissions is { IsAuto: true } scope)
+        {
+            scope.Record("edit", address, verdict, PermissionDecisionInfo.ByRules, reason);
+        }
     }
 
     /// <summary>
@@ -132,9 +155,14 @@ public sealed class FileWriteGuard
     public bool IsAgentCreation(ToolExecutionContext context, WorkspaceFileLocation location) =>
         IsNew(location) || (RealPath.Resolve(location.FullPath) is { } real && IsOwnNewFile(context, real));
 
-    /// <summary>Records what the agent wrote to a file it created this turn (see <see cref="IsAgentCreation"/>).</summary>
+    /// <summary>
+    /// Records every write's canonical path for the turn, and what the agent wrote to a file it created this turn (see
+    /// <see cref="IsAgentCreation"/>).
+    /// </summary>
     public void RecordWrite(ToolExecutionContext context, WorkspaceFileLocation location, bool agentCreation, string content)
     {
+        // Every write (issue #55): the canonical path the tool resolved, for Auto mode's rules about config files.
+        _written?.Record(context.TurnId, RealPath.Resolve(location.FullPath) ?? Path.GetFullPath(location.FullPath));
         if (!agentCreation || RealPath.Resolve(location.FullPath) is not { } real) return;
         _ledger.Record(context.TurnId, real, _workspace.ComputeSha256(content));
     }

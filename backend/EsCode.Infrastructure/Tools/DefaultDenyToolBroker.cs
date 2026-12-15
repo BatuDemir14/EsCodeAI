@@ -4,6 +4,7 @@ using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
+using EsCode.Domain.Models;
 
 using WorkspaceModel = EsCode.Domain.Entities.Workspace;
 
@@ -19,14 +20,17 @@ public sealed class DefaultDenyToolBroker : IToolBroker
     private readonly IAuditRepository _auditRepository;
     private readonly IEditDiagnosticsFeedback? _diagnosticsFeedback;
     private readonly IMcpClientManager? _mcp;
+    private readonly IDiffReviewService? _diffs;
 
     public DefaultDenyToolBroker(
         IEnumerable<IToolHandler> handlers,
         IModePolicyService modePolicyService,
         IAuditRepository auditRepository,
         IEditDiagnosticsFeedback? diagnosticsFeedback = null,
-        IMcpClientManager? mcp = null)
+        IMcpClientManager? mcp = null,
+        IDiffReviewService? diffs = null)
     {
+        _diffs = diffs;
         _handlers = handlers.ToDictionary(h => h.Name, StringComparer.OrdinalIgnoreCase);
         _modePolicyService = modePolicyService;
         _auditRepository = auditRepository;
@@ -112,10 +116,13 @@ public sealed class DefaultDenyToolBroker : IToolBroker
             };
         }
 
+        // Every call gets its own permission scope (issue #55), so its decisions land on this call in the trace.
+        var callContext = context.Permissions is null ? context : context with { Permissions = context.Permissions.ForCall() };
         try
         {
-            var result = await handler.ExecuteAsync(call.ArgumentsJson, context, ct);
-            var diagnosticsNote = await DescribeDiagnosticsAsync(handler, result, context, ct);
+            var result = await handler.ExecuteAsync(call.ArgumentsJson, callContext, ct);
+            result = await KeepEditsAsync(handler, result, callContext, ct);
+            var diagnosticsNote = await DescribeDiagnosticsAsync(handler, result, callContext, ct);
             sw.Stop();
 
             await LogAuditAsync(
@@ -154,7 +161,8 @@ public sealed class DefaultDenyToolBroker : IToolBroker
                 Success = result.Success,
                 DurationMs = sw.ElapsedMilliseconds,
                 ResultContent = payload,
-                DisplayJson = result.DisplayJson is { Length: <= MaxDisplayJsonChars } display ? display : null
+                DisplayJson = result.DisplayJson is { Length: <= MaxDisplayJsonChars } display ? display : null,
+                PermissionDecisions = DecisionsOf(callContext)
             };
         }
         catch (Exception ex)
@@ -169,9 +177,46 @@ public sealed class DefaultDenyToolBroker : IToolBroker
                 Allowed = !(ex is UnauthorizedAccessException),
                 Success = false,
                 DurationMs = sw.ElapsedMilliseconds,
-                ResultContent = $"Tool Error: {ex.Message}"
+                ResultContent = $"Tool Error: {ex.Message}",
+                PermissionDecisions = DecisionsOf(callContext)
             };
         }
+    }
+
+    private static List<PermissionDecisionInfo>? DecisionsOf(ToolExecutionContext context) =>
+        context.Permissions?.Decisions is { Count: > 0 } decisions ? [.. decisions] : null;
+
+    /// <summary>
+    /// Accept-edits and Auto mode (issue #55): the agent's file changes are kept right away instead of waiting in review.
+    /// A change that cannot be kept (e.g. the file changed on disk in between) stays in review as before.
+    /// </summary>
+    private async Task<ToolExecutionResult> KeepEditsAsync(IToolHandler handler, ToolExecutionResult result, ToolExecutionContext context, CancellationToken ct)
+    {
+        if (_diffs is null || context.Permissions is not { AutoAcceptEdits: true } || !result.Success ||
+            !handler.RequiredPermissions.HasFlag(ToolPermissionFlags.WriteFiles))
+        {
+            return result;
+        }
+
+        async Task<PendingDiffChange> KeepAsync(PendingDiffChange diff)
+        {
+            try
+            {
+                return await _diffs.AcceptDiffAsync(diff.Id, ct);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or UnauthorizedAccessException or IOException)
+            {
+                return diff;
+            }
+        }
+
+        if (result.CreatedDiffs is { Count: > 0 } many)
+        {
+            var kept = new List<PendingDiffChange>();
+            foreach (var diff in many) kept.Add(await KeepAsync(diff));
+            return result with { CreatedDiffs = kept };
+        }
+        return result.CreatedDiff is { } single ? result with { CreatedDiff = await KeepAsync(single) } : result;
     }
 
     /// <summary>

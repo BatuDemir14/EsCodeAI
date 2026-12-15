@@ -3,6 +3,7 @@ using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
 using EsCode.Application.Services.Guards;
+using EsCode.Application.Services.Permissions;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure.Guards;
@@ -17,14 +18,17 @@ public sealed class RunTerminalTool : IToolHandler
     private readonly ITerminalApprovalService _approvalService;
     private readonly ISettingsService _settingsService;
     private readonly TerminalCommandGate _gate;
+    private readonly TerminalPermissionPolicy _permissions;
 
     public RunTerminalTool(
         ITerminalService terminalService,
         IModePolicyService modePolicyService,
         ITerminalApprovalService approvalService,
         ISettingsService settingsService,
-        TerminalCommandGate gate)
+        TerminalCommandGate gate,
+        TerminalPermissionPolicy permissions)
     {
+        _permissions = permissions;
         _terminalService = terminalService;
         _modePolicyService = modePolicyService;
         _approvalService = approvalService;
@@ -94,9 +98,10 @@ public sealed class RunTerminalTool : IToolHandler
                 $"Mode '{context.ActiveMode.Name}' only permits read-only terminal inspection; mutating command '{cmd}' was blocked.");
         }
 
-        // Interactive User Approval Gate (respects TerminalApprovalPolicy & CommandAllowlist in Settings!).
-        // A destructive command was already approved once by the gate above; that approval never extends further.
-        if (!gate.Approved && CommandGuard.RequiresApproval(gate.Assessment, cmd, latestSettings))
+        // Interactive User Approval Gate: the session's permission mode (issue #55) on top of TerminalApprovalPolicy and
+        // the CommandAllowlist. A destructive command was already approved once by the gate above; that approval never
+        // extends further.
+        if (!gate.Approved && await _permissions.RequiresApprovalAsync(context, gate.Assessment, cmd, latestSettings, ct))
         {
             var info = gate.Assessment.Hits.Count > 0 ? new ApprovalGuardInfo(gate.Assessment.Hits, [], null, gate.Assessment.Warning) : null;
             var decision = info is null

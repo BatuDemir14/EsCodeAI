@@ -116,6 +116,11 @@ public static class DependencyInjection
         services.AddSingleton<EsCode.Infrastructure.Guards.AgentFileLedger>();
         services.AddSingleton<EsCode.Infrastructure.Guards.FileWriteGuard>();
         services.AddSingleton<EsCode.Infrastructure.Guards.TerminalCommandGate>();
+        // Permission modes (issue #55): the optional model evaluator of Auto mode and the policies that use it.
+        services.AddSingleton<IPermissionEvaluator, EsCode.Application.Services.Permissions.ModelPermissionEvaluator>();
+        services.AddSingleton<EsCode.Application.Services.Permissions.AutoModeApprover>();
+        services.AddSingleton<EsCode.Application.Services.Permissions.TurnWrittenFiles>();
+        services.AddSingleton<EsCode.Application.Services.Permissions.TerminalPermissionPolicy>();
         services.AddSingleton<IToolHandler, WriteFileTool>();
         services.AddSingleton<IToolHandler, BatchWriteFilesTool>();
         services.AddSingleton<IToolHandler, EditFileTool>();

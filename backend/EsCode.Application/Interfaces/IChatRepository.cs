@@ -14,6 +14,12 @@ public interface IChatRepository
     Task AppendMessageAsync(ChatMessage message, CancellationToken ct = default);
 
     /// <summary>
+    /// Stores only the permission mode of a session (issue #55); its updated time is left alone, so the history order
+    /// does not change. False when the session does not exist.
+    /// </summary>
+    Task<bool> SetPermissionModeAsync(string sessionId, string? permissionMode, CancellationToken ct = default);
+
+    /// <summary>
     /// Stores <paramref name="summary"/> and rewrites <paramref name="compactedMessages"/> (already flagged
     /// as compacted) in one transaction. No message is deleted.
     /// </summary>

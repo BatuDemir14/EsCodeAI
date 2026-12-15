@@ -2,9 +2,11 @@ import React from 'react';
 import { ArrowRight, GitBranch, Plus, Settings2, Square } from 'lucide-react';
 import type { ModeProfile, ProviderViewDto } from '../../../types/api';
 import { buildModelOptions, findModelOption } from '../modelOptions';
+import type { PermissionPickerValue } from '../permissionModes';
 import type { ThinkingLevel } from '../types';
 import { ModelPicker } from './ModelPicker';
 import { ModePicker } from './ModePicker';
+import { PermissionModePicker } from './PermissionModePicker';
 import { ThinkingPicker } from './ThinkingPicker';
 
 export interface ComposerToolbarProps {
@@ -15,6 +17,9 @@ export interface ComposerToolbarProps {
   modes: ModeProfile[];
   selectedModeId: string;
   onSelectMode: (modeId: string) => void;
+  /** Permission mode of the session, or Plan (issue #55). */
+  permissionValue: PermissionPickerValue;
+  onSelectPermission: (value: PermissionPickerValue) => void;
   thinkingLevel: ThinkingLevel;
   onSelectThinking: (level: ThinkingLevel) => void;
   /** The selected model rejected the thinking parameter. */
@@ -38,6 +43,8 @@ export const ComposerToolbar: React.FC<ComposerToolbarProps> = ({
   modes,
   selectedModeId,
   onSelectMode,
+  permissionValue,
+  onSelectPermission,
   thinkingLevel,
   onSelectThinking,
   thinkingUnsupported,
@@ -97,6 +104,8 @@ export const ComposerToolbar: React.FC<ComposerToolbarProps> = ({
         >
           {activeModelMeta?.supportsVision ? '👁 Vision' : 'Text'}
         </span>
+
+        <PermissionModePicker value={permissionValue} onSelect={onSelectPermission} />
 
         <ModePicker modes={modes} selectedModeId={selectedModeId} onSelect={onSelectMode} />
 

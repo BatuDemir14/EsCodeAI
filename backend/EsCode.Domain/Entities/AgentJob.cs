@@ -11,6 +11,8 @@ public sealed class AgentJob
     public string Role { get; set; } = string.Empty;
     public string TaskPrompt { get; set; } = string.Empty;
     public string ModeId { get; set; } = "agent";
+    /// <summary>Permission mode the job runs in (issue #55); null for chat turns and older jobs (then "ask").</summary>
+    public string? PermissionMode { get; set; }
     public string ModelId { get; set; } = string.Empty;
     public AgentTaskStatus Status { get; set; } = AgentTaskStatus.Pending;
     public string ResultSummary { get; set; } = string.Empty;

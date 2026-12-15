@@ -20,6 +20,25 @@ public sealed class AppSettings
     public bool AllowAgentTerminal { get; set; } = true;
     public string TerminalApprovalPolicy { get; set; } = "ask"; // "ask" | "auto_build" | "auto_all"
     public bool RequireApprovalForMutatingCommands { get; set; } = true;
+
+    /// <summary>
+    /// Permission mode new chat sessions start in (issue #55; see <see cref="PermissionModes"/>). Settings stored before
+    /// it existed read as "ask"; <see cref="TerminalApprovalPolicy"/> keeps its meaning for terminal commands in the
+    /// "ask" and "accept_edits" modes, so nothing changes for an existing user until they pick another mode.
+    /// </summary>
+    public string DefaultPermissionMode { get; set; } = PermissionModes.Ask;
+
+    /// <summary>Provider of the model that judges actions in Auto mode; null or empty uses the default provider.</summary>
+    public string? PermissionEvaluatorProviderId { get; set; }
+
+    /// <summary>
+    /// Model that judges actions in Auto mode (a small, cheap one is enough). Null or empty: no evaluator, so every
+    /// action that only policy asked about is still asked (fail closed).
+    /// </summary>
+    public string? PermissionEvaluatorModelId { get; set; }
+
+    /// <summary>Longest wait for the evaluator's answer (1-30 s, default 10); a timeout asks the user.</summary>
+    public int PermissionEvaluatorTimeoutSeconds { get; set; } = 10;
     public List<string> CommandAllowlist { get; set; } = new();
     public bool ApplyChangesImmediatelyWithCheckpoint { get; set; } = true;
     /// <summary>

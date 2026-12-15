@@ -130,6 +130,11 @@ public sealed class SchemaMigrator
                 request_text TEXT NOT NULL,
                 PRIMARY KEY (trace_id, call_index)
             );
+        """),
+
+        // 7: per-session permission mode (issue #55); NULL = the settings default (DefaultPermissionMode)
+        new("""
+            ALTER TABLE chat_sessions ADD COLUMN permission_mode TEXT;
         """)
     ];
 

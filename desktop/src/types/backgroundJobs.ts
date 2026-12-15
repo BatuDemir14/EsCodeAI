@@ -1,3 +1,4 @@
+import type { PermissionMode } from './permissions';
 import type { AgentJob } from './api';
 
 /** Agent job status codes (AgentTaskStatus on the backend). */
@@ -83,4 +84,6 @@ export interface StartBackgroundJobRequest {
   workspaceId: string;
   rootId?: string | null;
   isolation: 'worktree';
+  /** Permission mode the job runs in (issue #55); omitted = the settings default. */
+  permissionMode?: PermissionMode;
 }

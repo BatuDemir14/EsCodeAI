@@ -20,6 +20,11 @@ public sealed class TurnTraceRecord
     public long DurationMs { get; set; }
 
     public string ModeId { get; set; } = string.Empty;
+
+
+    /// <summary>Permission mode the turn ran in (issue #55): ask, accept_edits or auto; null in older traces.</summary>
+
+    public string? PermissionMode { get; set; }
     public string ProviderId { get; set; } = string.Empty;
     public string ProviderKind { get; set; } = string.Empty;
     public string ModelId { get; set; } = string.Empty;

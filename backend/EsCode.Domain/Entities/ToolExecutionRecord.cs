@@ -32,4 +32,11 @@ public sealed class ToolExecutionRecord
     /// </summary>
     [JsonIgnore]
     public List<HookRunInfo>? HookRuns { get; set; }
+
+    /// <summary>
+    /// Decisions of the permission layer about this call (issue #55). Carried from the tool broker to the turn trace;
+    /// never stored with the message and never part of what the model reads.
+    /// </summary>
+    [JsonIgnore]
+    public List<PermissionDecisionInfo>? PermissionDecisions { get; set; }
 }

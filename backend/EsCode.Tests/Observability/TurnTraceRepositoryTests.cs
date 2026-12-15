@@ -94,7 +94,8 @@ public sealed class TurnTraceRepositoryTests
 
         using (var conn = db.OpenConnection())
         {
-            Assert.Equal(6, SchemaMigrator.GetVersion(conn));
+            // Migrated up to the latest version (6 added turn traces; later migrations keep this data too).
+            Assert.Equal(SchemaMigrator.LatestVersion, SchemaMigrator.GetVersion(conn));
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT COUNT(*) FROM chat_messages WHERE id = 'keep-msg';";
             Assert.Equal(1L, Convert.ToInt64(cmd.ExecuteScalar()));

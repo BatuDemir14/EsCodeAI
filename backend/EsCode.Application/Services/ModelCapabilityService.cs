@@ -1,4 +1,5 @@
 using System.Text.Json;
+using EsCode.Application.Services.Models;
 using EsCode.Domain.Entities;
 
 namespace EsCode.Application.Services;
@@ -19,20 +20,21 @@ public static class ModelCapabilityService
         var modelInfo = provider.Models.FirstOrDefault(m =>
             string.Equals(m.Id, modelId, StringComparison.OrdinalIgnoreCase));
 
+        var limits = KnownModelLimits.Effective(provider, modelId);
         if (modelInfo is not null)
         {
             return new ModelProfile(
                 modelInfo.SupportsTools,
                 modelInfo.SupportsStreaming,
-                Math.Max(4096, modelInfo.ContextWindow),
-                Math.Max(512, modelInfo.MaxOutputTokens));
+                Math.Max(4096, limits.ContextWindow),
+                Math.Max(512, limits.MaxOutputTokens ?? KnownModelLimits.DefaultMaxOutputTokens));
         }
 
         return new ModelProfile(
             SupportsTools: true,
             SupportsStreaming: true,
-            ContextWindow: 32768,
-            MaxOutputTokens: 4096);
+            ContextWindow: limits.ContextWindow,
+            MaxOutputTokens: limits.MaxOutputTokens ?? KnownModelLimits.DefaultMaxOutputTokens);
     }
 
     public static bool TryValidateToolArgumentsJson(string? argumentsJson, out string? error)

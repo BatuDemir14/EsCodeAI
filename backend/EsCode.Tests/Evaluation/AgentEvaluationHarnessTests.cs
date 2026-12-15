@@ -58,20 +58,11 @@ public sealed class AgentEvaluationHarnessTests : IDisposable
     }
 
     [Fact]
-    public void P1_P2_ModelCapability_AiWorkspace_And_WebFetchSsrf_WorkCorrectly()
+    public void P1_P2_ModelCapability_And_WebFetchSsrf_WorkCorrectly()
     {
         // P1.1: Malformed JSON tool arguments rejected before execution
         Assert.False(EsCode.Application.Services.ModelCapabilityService.TryValidateToolArgumentsJson("{bad", out _));
         Assert.True(EsCode.Application.Services.ModelCapabilityService.TryValidateToolArgumentsJson("{\"path\":\"a.cs\"}", out _));
-
-        // P1.2: .ai/ workspace initialization & 0-token repo-map generation
-        var ws = Path.Combine(_tempRoot, "eval_ai_ws");
-        Directory.CreateDirectory(ws);
-        File.WriteAllText(Path.Combine(ws, "Service.cs"), "public class OrderService { }");
-        EsCode.Application.Services.AiWorkspaceService.EnsureInitializedAndRefreshIndex(ws);
-        Assert.True(File.Exists(Path.Combine(ws, ".ai", "manifest.json")));
-        var repoMap = EsCode.Application.Services.AiWorkspaceService.ReadCompactContextForPrompt(ws);
-        Assert.Contains("OrderService", repoMap);
 
         // P2.1: SSRF protection blocks localhost & private IPs, allows public HTTPS
         Assert.False(EsCode.Infrastructure.Tools.WebFetchTool.IsSafePublicUrl("http://127.0.0.1:5188/api/health", out _, out _));
@@ -188,7 +179,7 @@ public sealed class AgentEvaluationHarnessTests : IDisposable
         Directory.CreateDirectory(ws);
 
         var llm = new EvalMockLlmClient();
-        llm.EnqueueToolCall("run_terminal", "{\"command\":\"Write-Host 'eval-ok'\"}");
+        llm.EnqueueToolCall("run_terminal", "{\"command\":\"echo eval-ok; echo done\"}");
         llm.EnqueueText("Terminal command executed.");
 
         using var sp = BuildEvalProvider("eval_term.db", llm, ws, allowTerminal: true, approvalPolicy: "ask");
@@ -252,6 +243,7 @@ public sealed class AgentEvaluationHarnessTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddEsCodeCore(Path.Combine(_tempRoot, dbName));
+        services.AddSingleton(EsCode.Infrastructure.LanguageServers.LanguageServerOptions.Disabled);
         services.AddSingleton<ILlmClient>(llm);
         services.AddSingleton<ILlmClientFactory>(new EvalMockFactory(llm));
 

@@ -1,0 +1,110 @@
+/* Closed-by-default Code Block */
+.code-block-wrap {
+  background: rgba(24, 25, 31, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  margin: 6px 0;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+.code-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  background: rgba(32, 34, 42, 0.85);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #aeaeb2;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.code-block-head:hover {
+  background: rgba(42, 45, 56, 0.92);
+  color: #f5f5f7;
+}
+.code-block-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  overflow-x: auto;
+  max-height: 320px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #e5e5ea;
+}
+
+/* Docked "Files With Changes" Tray Right Above Composer */
+.changes-dock-tray {
+  margin: 0 12px 10px;
+  background: rgba(28, 30, 37, 0.78);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+.changes-dock-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.changes-dock-file-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.changes-dock-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 12px;
+  background: rgba(22, 23, 28, 0.72);
+}
+
+.reject-all-link {
+  background: transparent;
+  border: none;
+  color: #98989f;
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.reject-all-link:hover {
+  color: #ff453a;
+  background: rgba(255, 69, 58, 0.12);
+}
+
+.accept-all-pill {
+  background: #0a84ff;
+  border: none;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(10, 132, 255, 0.32);
+  transition:
+    background 0.12s,
+    transform 0.1s;
+}
+.accept-all-pill:hover {
+  background: #339aff;
+}

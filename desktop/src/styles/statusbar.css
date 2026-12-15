@@ -1,0 +1,35 @@
+/* Status Bar */
+.statusbar {
+  height: 24px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.status-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status-problems {
+  cursor: pointer;
+  gap: 8px;
+}
+.status-problems > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}

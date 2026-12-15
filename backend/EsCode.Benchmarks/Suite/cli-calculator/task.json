@@ -1,0 +1,21 @@
+{
+  "id": "cli-calculator",
+  "title": "Command-line calculator",
+  "toolchain": "python",
+  "mode": "agent",
+  "prompt": {
+    "en": "Create a command-line calculator in a single file `calc.py` (Python 3, standard library only).\n\nUsage: `python calc.py \"2 + 3 * 4\"`. All command-line arguments are joined with spaces to form the expression.\n\nSpec:\n- Supports `+`, `-`, `*`, `/`, parentheses, unary minus, integers and decimal numbers, with normal precedence and left-to-right associativity.\n- Prints only the result on one line to stdout and exits with code 0. A whole-number result is printed without a decimal point (`14`, not `14.0`); any other result is rounded to at most 6 decimal places with trailing zeros removed (`2.5`, `0.333333`).\n- Division by zero: print `error: division by zero` to stderr and exit with code 2.\n- Anything that is not a valid expression (empty input, unknown characters, unbalanced parentheses, missing operands): print `error: invalid expression` to stderr and exit with code 2.\n- Do not use `eval` or `exec`; write a small parser.",
+    "tr": "Tek bir `calc.py` dosyasında (Python 3, yalnızca standart kütüphane) bir komut satırı hesap makinesi yaz.\n\nKullanım: `python calc.py \"2 + 3 * 4\"`. Tüm komut satırı argümanları boşlukla birleştirilerek ifade oluşturulur.\n\nKurallar:\n- `+`, `-`, `*`, `/`, parantez, tekli eksi, tam sayılar ve ondalıklı sayılar desteklenir; olağan işlem önceliği ve soldan sağa birleşme geçerlidir.\n- Yalnızca sonucu tek satır olarak stdout'a yazar ve 0 koduyla çıkar. Tam sayı sonuçlar ondalık nokta olmadan yazılır (`14`, `14.0` değil); diğer sonuçlar en çok 6 ondalık basamağa yuvarlanır ve sondaki sıfırlar atılır (`2.5`, `0.333333`).\n- Sıfıra bölme: stderr'e `error: division by zero` yaz ve 2 koduyla çık.\n- Geçerli bir ifade olmayan her şey (boş girdi, bilinmeyen karakterler, dengesiz parantez, eksik işlenen): stderr'e `error: invalid expression` yaz ve 2 koduyla çık.\n- `eval` veya `exec` kullanma; küçük bir ayrıştırıcı yaz."
+  },
+  "limits": {
+    "wallTimeSeconds": 300,
+    "maxTurns": 1,
+    "maxModelRoundTrips": 25,
+    "maxToolCalls": 40,
+    "maxTokens": 250000
+  },
+  "verify": {
+    "args": ["-B", "__verify__/verify_calc.py"],
+    "timeoutSeconds": 60
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "name": "solve",
+  "expect": [
+    "success"
+  ],
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "inventory.py"
+          }
+        }
+      ]
+    },
+    {
+      "toolCalls": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "inventory.py",
+            "edits": [
+              {
+                "target": "        item = self._items[sku]\n        item[\"unit_price_cents\"] = item[\"unit_price_cents\"] * (100 - percent) / 100\n",
+                "replacement": "        item = self._items[sku]\n        if not 0 <= percent <= 100:\n            raise ValueError(\"percent must be between 0 and 100\")\n        item[\"unit_price_cents\"] = item[\"unit_price_cents\"] * (100 - percent) // 100\n"
+              },
+              {
+                "target": "        \"\"\"SKUs whose quantity is at or below the threshold, in alphabetical order.\"\"\"\n        return [sku for sku, item in self._items.items() if item[\"quantity\"] < threshold]\n",
+                "replacement": "        \"\"\"SKUs whose quantity is at or below the threshold, in alphabetical order.\"\"\"\n        return sorted(sku for sku, item in self._items.items() if item[\"quantity\"] <= threshold)\n"
+              },
+              {
+                "target": "        \"\"\"Value of everything in stock, in cents.\"\"\"\n        total = 0\n        for item in self._items.values():\n            total = item[\"quantity\"] * item[\"unit_price_cents\"]\n        return total\n",
+                "replacement": "        \"\"\"Value of everything in stock, in cents.\"\"\"\n        return sum(item[\"quantity\"] * item[\"unit_price_cents\"] for item in self._items.values())\n"
+              },
+              {
+                "target": "        \"\"\"All SKUs in alphabetical order.\"\"\"\n        return list(self._items)\n",
+                "replacement": "        \"\"\"All SKUs in alphabetical order.\"\"\"\n        return sorted(self._items)\n"
+              },
+              {
+                "target": "        \"\"\"Current quantity, 0 for an unknown SKU.\"\"\"\n        return self._items[sku][\"quantity\"]\n",
+                "replacement": "        \"\"\"Current quantity, 0 for an unknown SKU.\"\"\"\n        item = self._items.get(sku)\n        return item[\"quantity\"] if item else 0\n"
+              },
+              {
+                "target": "        item[\"quantity\"] -= quantity\n        if item[\"quantity\"] < 0:\n            raise ValueError(\"not enough stock\")\n",
+                "replacement": "        item[\"quantity\"] -= quantity\n        if item[\"quantity\"] == 0:\n            del self._items[sku]\n"
+              },
+              {
+                "target": "        enough stock (nothing changes in that case). A SKU whose quantity reaches zero disappears.\"\"\"\n        item = self._items[sku]\n",
+                "replacement": "        enough stock (nothing changes in that case). A SKU whose quantity reaches zero disappears.\"\"\"\n        item = self._items[sku]\n        if quantity > item[\"quantity\"]:\n            raise ValueError(\"not enough stock\")\n"
+              },
+              {
+                "target": "            raise ValueError(\"invalid quantity or price\")\n        self._items[sku] = {\"quantity\": quantity, \"unit_price_cents\": unit_price_cents}\n",
+                "replacement": "            raise ValueError(\"invalid quantity or price\")\n        item = self._items.setdefault(sku, {\"quantity\": 0, \"unit_price_cents\": unit_price_cents})\n        item[\"quantity\"] += quantity\n        item[\"unit_price_cents\"] = unit_price_cents\n"
+              },
+              {
+                "target": "        \"\"\"\n        if quantity < 0 or unit_price_cents < 0:\n",
+                "replacement": "        \"\"\"\n        if quantity <= 0 or unit_price_cents < 0:\n"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "text": "Fixed add, remove, quantity, skus, total_value_cents, low_stock and apply_discount to match their docstrings."
+    }
+  ]
+}

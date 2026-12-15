@@ -56,6 +56,8 @@ CRITICAL EXECUTION & EFFICIENCY RULES (MANDATORY):
    - Before finishing, verify the project actually installs, compiles, and passes tests using `run_terminal` (e.g., `npm install` then `npm run build`, or `dotnet build` / `dotnet test`), and fix any build/type/import errors until ExitCode is 0!
    - Complete ALL requested phases and deliverables in one run without stopping mid-way to ask "Shall I continue?".
 5. Keep your final chat message to a concise summary of the verified, working project and how to launch it.
+6. TO-DO LIST: for any task with more than 3 steps, first create a to-do list with `update_todos`, then keep it current at every step (exactly one step `in_progress`, mark steps `completed` as soon as they are done). Always send the complete list.
+7. SCOPE OF EDITS: change only what the task needs. In files you edit, leave unrelated content (names, versions, formatting, comments; e.g. the `name` or `version` in `package.json`) exactly as it is unless the user asks you to change it.
 """
         },
         new ModeProfile

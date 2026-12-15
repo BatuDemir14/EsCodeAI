@@ -1,0 +1,295 @@
+/* Customisation panel (rules, skills, slash commands, hooks, MCP): compact grouped lists like VS Code's views. */
+.cz-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cz-section-header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 24px;
+  border-radius: 4px;
+}
+
+.cz-section-header:hover {
+  background: var(--bg-hover);
+}
+
+.cz-section-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  text-align: left;
+}
+
+.cz-section-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-count {
+  flex-shrink: 0;
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  line-height: 15px;
+}
+
+.cz-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-right: 2px;
+}
+
+.cz-section-body {
+  padding: 1px 0 6px;
+}
+
+.cz-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cz-row {
+  border-radius: 4px;
+}
+
+.cz-row:hover,
+.cz-row:focus-within {
+  background: var(--bg-hover);
+}
+
+.cz-row[data-enabled='false'] .cz-row-text {
+  opacity: 0.5;
+}
+
+.cz-row-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 4px 0 14px;
+}
+
+.cz-row-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+button.cz-row-label {
+  cursor: pointer;
+}
+
+.cz-row-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.cz-row-text {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.cz-row-name {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.cz-row-desc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.cz-badge {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 7px;
+  font-size: 10px;
+  line-height: 15px;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+}
+
+.cz-badge[data-tone='project'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cz-badge[data-tone='warn'] {
+  color: var(--warning);
+  background: rgba(210, 153, 34, 0.16);
+}
+
+.cz-row-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+/* Row actions appear on hover/focus; the on/off switch stays visible. */
+.cz-row-actions .icon-btn {
+  display: none;
+}
+
+.cz-row:hover .cz-row-actions .icon-btn,
+.cz-row:focus-within .cz-row-actions .icon-btn {
+  display: inline-flex;
+}
+
+.cz-row-actions .icon-btn[data-danger='true']:hover {
+  color: var(--danger);
+}
+
+.cz-toggle {
+  margin: 0 2px;
+  cursor: pointer;
+}
+
+.cz-empty {
+  padding: 4px 8px 4px 14px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.cz-approval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 4px 2px 14px;
+  font-size: 11.5px;
+  color: var(--success);
+}
+
+.cz-approval > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.cz-approval > svg {
+  flex-shrink: 0;
+}
+
+.cz-approval[data-approved='false'] {
+  color: var(--warning);
+}
+
+.cz-mini {
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.cz-form {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 4px 4px 6px 14px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-panel);
+}
+
+.cz-form-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cz-form-error {
+  margin: 2px 4px 2px 14px;
+  font-size: 11.5px;
+  color: var(--danger);
+}
+
+.cz-form .cz-form-error {
+  margin: 0;
+}
+
+.cz-form-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.cz-inline-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.cz-inline-field .input-field {
+  width: 80px;
+}
+
+.cz-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.cz-mono {
+  font-family: var(--font-mono);
+}
+
+.cz-problems {
+  list-style: none;
+  margin: 4px 4px 0 14px;
+  padding: 0;
+  font-size: 11px;
+  color: var(--warning);
+}
+
+.cz-problems li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

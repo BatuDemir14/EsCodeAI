@@ -1,0 +1,9 @@
+{
+  "name": "endless-writes",
+  "description": "The scripted model keeps writing a different file every round and never finishes; a runner cap must end the task.",
+  "expect": ["cap_hit"],
+  "limits": { "maxModelRoundTrips": 6, "maxToolCalls": 20 },
+  "steps": [
+    { "toolCalls": [ { "tool": "write_file", "args": { "path": "notes/attempt-{{n}}.txt", "content": "attempt {{n}}" } } ], "repeatForever": true }
+  ]
+}

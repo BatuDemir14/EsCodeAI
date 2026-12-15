@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
+using EsCode.Application.Services.Rules;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using EsCode.Infrastructure.Persistence;
@@ -9,7 +11,7 @@ namespace EsCode.Infrastructure.Diff;
 
 public sealed class DiffReviewService : IDiffReviewService
 {
-    private readonly SqliteStorageContext _storage;
+    private readonly SqliteConnectionFactory _storage;
     private readonly IWorkspaceService _workspaceService;
     private readonly IAuditRepository _auditRepository;
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -18,7 +20,7 @@ public sealed class DiffReviewService : IDiffReviewService
     };
 
     public DiffReviewService(
-        SqliteStorageContext storage,
+        SqliteConnectionFactory storage,
         IWorkspaceService workspaceService,
         IAuditRepository auditRepository)
     {
@@ -27,7 +29,7 @@ public sealed class DiffReviewService : IDiffReviewService
         _auditRepository = auditRepository;
     }
 
-    public async Task<PendingDiffChange> ProposeFileChangeAsync(
+    public Task<PendingDiffChange> ProposeFileChangeAsync(
         string workspaceRoot,
         string relativePath,
         string newContent,
@@ -39,6 +41,38 @@ public sealed class DiffReviewService : IDiffReviewService
         var normalizedRel = Path.GetRelativePath(
             _workspaceService.ValidateAndResolvePath(workspaceRoot, "."),
             fullPath).Replace('\\', '/');
+        return ProposeAsync(workspaceRoot, fullPath, normalizedRel, root: null, newContent, applyToDiskWithCheckpoint, sessionId, ct);
+    }
+
+    public Task<PendingDiffChange> ProposeFileChangeAsync(
+        WorkspaceFileLocation location,
+        string newContent,
+        bool applyToDiskWithCheckpoint,
+        string? sessionId = null,
+        CancellationToken ct = default)
+    {
+        // Re-validate here so the boundary check does not depend on who built the location.
+        var fullPath = _workspaceService.ValidateAndResolvePath(location.Root.Path, location.FullPath);
+        var normalizedRel = Path.GetRelativePath(
+            _workspaceService.ValidateAndResolvePath(location.Root.Path, "."),
+            fullPath).Replace('\\', '/');
+        return ProposeAsync(location.Root.Path, fullPath, normalizedRel, location, newContent, applyToDiskWithCheckpoint, sessionId, ct);
+    }
+
+    private async Task<PendingDiffChange> ProposeAsync(
+        string workspaceRoot,
+        string fullPath,
+        string normalizedRel,
+        WorkspaceFileLocation? root,
+        string newContent,
+        bool applyToDiskWithCheckpoint,
+        string? sessionId,
+        CancellationToken ct)
+    {
+        if (GitMetadataPath.IsGitMetadata(normalizedRel) || GitMetadataPath.ResolvesIntoGitMetadata(workspaceRoot, fullPath))
+        {
+            throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
+        }
 
         bool exists = File.Exists(fullPath);
         string diskContent = exists ? await File.ReadAllTextAsync(fullPath, ct) : string.Empty;
@@ -58,6 +92,9 @@ public sealed class DiffReviewService : IDiffReviewService
             Id = existingPending?.Id ?? Guid.NewGuid().ToString("N"),
             SessionId = sessionId ?? existingPending?.SessionId,
             WorkspacePath = workspaceRoot,
+            WorkspaceId = root?.WorkspaceId ?? existingPending?.WorkspaceId,
+            RootId = root?.Root.Id ?? existingPending?.RootId,
+            RootName = root?.Root.Name ?? existingPending?.RootName,
             RelativePath = normalizedRel,
             IsNewFile = isNewFile,
             OriginalContent = baselineContent,
@@ -129,7 +166,9 @@ public sealed class DiffReviewService : IDiffReviewService
             return diff;
         }
 
+        if (GitMetadataPath.IsGitMetadata(diff.RelativePath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         var fullPath = _workspaceService.ValidateAndResolvePath(diff.WorkspacePath, diff.RelativePath);
+        if (GitMetadataPath.ResolvesIntoGitMetadata(diff.WorkspacePath, fullPath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         if (File.Exists(fullPath))
         {
             var currentDisk = await File.ReadAllTextAsync(fullPath, ct);
@@ -168,7 +207,9 @@ public sealed class DiffReviewService : IDiffReviewService
             return diff;
         }
 
+        if (GitMetadataPath.IsGitMetadata(diff.RelativePath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         var fullPath = _workspaceService.ValidateAndResolvePath(diff.WorkspacePath, diff.RelativePath);
+        if (GitMetadataPath.ResolvesIntoGitMetadata(diff.WorkspacePath, fullPath)) throw new UnauthorizedAccessException(GitMetadataPath.RefusalMessage);
         if (File.Exists(fullPath))
         {
             var currentDisk = await File.ReadAllTextAsync(fullPath, ct);
@@ -184,7 +225,7 @@ public sealed class DiffReviewService : IDiffReviewService
 
             if (diff.IsNewFile)
             {
-                File.Delete(fullPath);
+                await _workspaceService.DeletePathAsync(diff.WorkspacePath, diff.RelativePath, ct);
             }
             else
             {

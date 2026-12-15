@@ -4,77 +4,148 @@ using System.Text;
 using System.Text.Json;
 using EsCode.Application.Interfaces;
 using EsCode.Application.Models;
+using EsCode.Application.Services.Models;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EsCode.Infrastructure.Llm;
 
 public sealed class OpenAiCompatibleLlmClient : ILlmClient
 {
-    private readonly HttpClient _httpClient;
+    /// <summary>
+    /// Longest wait for a chat request to start answering before it fails with a Network error, unless the
+    /// request sets its own (<see cref="LlmCompletionRequest.FirstByteTimeout"/>, from the settings).
+    /// </summary>
+    public static readonly TimeSpan DefaultFirstByteTimeout = TimeSpan.FromSeconds(LlmTimeouts.DefaultFirstByteSeconds);
 
-    public OpenAiCompatibleLlmClient(HttpClient httpClient)
+    private const int MaxLoggedBodyLength = 2000;
+
+    private readonly HttpClient _httpClient;
+    private readonly LlmHttpSender _sender;
+    private readonly ILogger<OpenAiCompatibleLlmClient> _logger;
+
+    public OpenAiCompatibleLlmClient(
+        HttpClient httpClient,
+        LlmRetryPolicy? retryPolicy = null,
+        ILogger<OpenAiCompatibleLlmClient>? logger = null,
+        TimeSpan? firstByteTimeout = null)
     {
         _httpClient = httpClient;
+        _logger = logger ?? NullLogger<OpenAiCompatibleLlmClient>.Instance;
+        _sender = new LlmHttpSender(httpClient, retryPolicy, firstByteTimeout ?? DefaultFirstByteTimeout, _logger);
     }
 
     public LlmProviderKind SupportedKind => LlmProviderKind.OpenAiCompatible;
-
-    private sealed class ToolCallAccumulator
-    {
-        public string Id { get; set; } = string.Empty;
-        public string Name { get; set; } = string.Empty;
-        public StringBuilder Arguments { get; } = new();
-    }
 
     public async IAsyncEnumerable<LlmStreamChunk> StreamChatAsync(
         LlmCompletionRequest request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
-        var endpoint = NormalizeBaseUrl(request.Provider.BaseUrl) + "/chat/completions";
-        var response = await SendCompletionHttpRequestAsync(endpoint, request, includeTools: true, includeStreamOptions: true, ct);
+        var dialect = OpenAiDialects.ForBaseUrl(request.Provider.BaseUrl);
+        var endpoint = dialect.ResolveApiRoot(request.Provider.BaseUrl) + "/chat/completions";
+        var attempt = new RequestShape(request, IncludeTools: true, IncludeStreamOptions: true);
+        var fallbackUsed = false;
+        var includeReasoning = request.Thinking != ThinkingLevel.Off;
+        var reasoningDropped = false;
+        var includeJson = request.JsonResponse && dialect.SupportsJsonResponseFormat;
+        HttpResponseMessage? response = null;
 
-        // Fallback 1: If a strict local/custom server rejects `stream_options`, retry without `stream_options`
-        if (!response.IsSuccessStatusCode && (int)response.StatusCode == 400)
+        while (response is null)
         {
-            var firstErr = await response.Content.ReadAsStringAsync(ct);
-            response.Dispose();
-
-            if (firstErr.Contains("stream_options", StringComparison.OrdinalIgnoreCase))
+            LlmApiException? error = null;
+            var shape = attempt;
+            var withReasoning = includeReasoning;
+            var withJson = includeJson;
+            await foreach (var step in _sender.SendAsync(
+                () => OpenAiRequestBuilder.Build(endpoint, shape.Request, shape.IncludeTools, shape.IncludeStreamOptions, dialect, withReasoning, withJson),
+                new LlmCallContext(request.Provider.Id, dialect.NormalizeModelId(request.ModelId), request.FirstByteTimeout),
+                ct))
             {
-                response = await SendCompletionHttpRequestAsync(endpoint, request, includeTools: true, includeStreamOptions: false, ct);
+                if (step.Retry is not null)
+                {
+                    yield return new LlmStreamChunk(Retry: step.Retry);
+                }
+                response = step.Response ?? response;
+                error = step.Error ?? error;
             }
-            else if (request.Tools is { Count: > 0 })
+
+            if (response is not null) break;
+            if (error is null) throw new InvalidOperationException("LLM request finished without a response or an error.");
+
+            if (error.StatusCode != 400)
             {
-                // Fallback 2: Model/endpoint does not support native OpenAI `tools`
-                var fallbackMessages = InjectXmlToolInstructions(request.Messages, request.Tools);
-                var fallbackReq = request with { Messages = fallbackMessages, Tools = null };
-                response = await SendCompletionHttpRequestAsync(endpoint, fallbackReq, includeTools: false, includeStreamOptions: false, ct);
+                throw error;
+            }
+
+            // A 400 is never swallowed silently: the body says which part of the request was rejected.
+            LogBadRequest(endpoint, dialect, request, shape, error);
+
+            if (includeJson && OpenAiFallbackRules.IsResponseFormatRejection(error.ProviderMessage))
+            {
+                // The model or endpoint does not take a JSON response format: ask again without it (the prompt still asks for JSON).
+                LogFallback("response_format rejected; retrying without it", endpoint, request.ModelId);
+                includeJson = false;
+                continue;
+            }
+
+            bool namesOtherFallback =
+                OpenAiFallbackRules.IsStreamOptionsRejection(error.ProviderMessage) ||
+                (request.Tools is { Count: > 0 } && OpenAiFallbackRules.IsToolsUnsupported(error.ProviderMessage));
+            if (includeReasoning && error.Kind == LlmErrorKind.BadRequest && (fallbackUsed || !namesOtherFallback))
+            {
+                // Fallback 0: the model may not take `reasoning_effort`; retry once without it. If that request
+                // fails as well, its own error surfaces, so an unrelated bad request is never hidden.
+                LogFallback("request with reasoning_effort rejected; retrying without it", endpoint, request.ModelId);
+                includeReasoning = false;
+                reasoningDropped = true;
+                continue;
+            }
+
+            if (fallbackUsed)
+            {
+                throw error;
+            }
+
+            fallbackUsed = true;
+            if (OpenAiFallbackRules.IsStreamOptionsRejection(error.ProviderMessage))
+            {
+                // Fallback 1: a strict local/custom server rejects `stream_options`; retry without it.
+                LogFallback("stream_options rejected; retrying without it", endpoint, request.ModelId);
+                attempt = new RequestShape(request, IncludeTools: true, IncludeStreamOptions: false);
+            }
+            else if (request.Tools is { Count: > 0 } && OpenAiFallbackRules.IsToolsUnsupported(error.ProviderMessage))
+            {
+                // Fallback 2: the endpoint said it cannot do native tool calling; use the text protocol.
+                LogFallback("native tool calling unsupported; falling back to the <tool_call> text protocol", endpoint, request.ModelId);
+                yield return new LlmStreamChunk(Notice: LlmStreamNotice.TextToolProtocolFallback);
+                var fallbackMessages = XmlToolProtocol.InjectInstructions(request.Messages, request.Tools);
+                attempt = new RequestShape(
+                    request with { Messages = fallbackMessages, Tools = null },
+                    IncludeTools: false,
+                    IncludeStreamOptions: false);
             }
             else
             {
-                throw new HttpRequestException($"LLM API Error (400): {firstErr}");
+                throw error;
             }
+        }
+
+        if (reasoningDropped)
+        {
+            yield return new LlmStreamChunk(Notice: LlmStreamNotice.ThinkingUnsupported);
         }
 
         using (response)
         {
-            if (!response.IsSuccessStatusCode)
-            {
-                var errBody = await response.Content.ReadAsStringAsync(ct);
-                throw new HttpRequestException($"LLM API Error ({(int)response.StatusCode}): {errBody}");
-            }
-
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             using var reader = new StreamReader(stream, Encoding.UTF8);
-
-            var toolAccumulators = new SortedDictionary<int, ToolCallAccumulator>();
-            int? promptTokens = null;
-            int? completionTokens = null;
+            var parser = new OpenAiStreamParser();
 
             while (!ct.IsCancellationRequested)
             {
-                var line = await reader.ReadLineAsync(ct);
+                var line = await LlmHttpSender.ReadLineAsync(reader, ct);
                 if (line is null) break;
                 if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data:", StringComparison.Ordinal))
                 {
@@ -87,223 +158,50 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
                     break;
                 }
 
-                JsonDocument? doc = null;
-                try
+                foreach (var chunk in parser.ParseData(data))
                 {
-                    doc = JsonDocument.Parse(data);
-                }
-                catch
-                {
-                    continue;
-                }
-
-                using (doc)
-                {
-                    var root = doc.RootElement;
-                    if (root.TryGetProperty("usage", out var usageElem) && usageElem.ValueKind == JsonValueKind.Object)
-                    {
-                        if (usageElem.TryGetProperty("prompt_tokens", out var pt) && pt.TryGetInt32(out var ptv))
-                            promptTokens = ptv;
-                        if (usageElem.TryGetProperty("completion_tokens", out var cpt) && cpt.TryGetInt32(out var cptv))
-                            completionTokens = cptv;
-                    }
-
-                    if (!root.TryGetProperty("choices", out var choices) ||
-                        choices.ValueKind != JsonValueKind.Array ||
-                        choices.GetArrayLength() == 0)
-                    {
-                        continue;
-                    }
-
-                    var choice = choices[0];
-                    if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
-                    {
-                        if (delta.TryGetProperty("reasoning_content", out var rc) && rc.ValueKind == JsonValueKind.String)
-                        {
-                            var rText = rc.GetString();
-                            if (!string.IsNullOrEmpty(rText))
-                            {
-                                yield return new LlmStreamChunk(ReasoningDelta: rText);
-                            }
-                        }
-
-                        if (delta.TryGetProperty("content", out var cc) && cc.ValueKind == JsonValueKind.String)
-                        {
-                            var cText = cc.GetString();
-                            if (!string.IsNullOrEmpty(cText))
-                            {
-                                yield return new LlmStreamChunk(ContentDelta: cText);
-                            }
-                        }
-
-                        if (delta.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
-                        {
-                            foreach (var tc in tcs.EnumerateArray())
-                            {
-                                int idx = tc.TryGetProperty("index", out var idxProp) && idxProp.TryGetInt32(out var iv) ? iv : 0;
-                                if (!toolAccumulators.TryGetValue(idx, out var acc))
-                                {
-                                    acc = new ToolCallAccumulator();
-                                    toolAccumulators[idx] = acc;
-                                }
-
-                                if (tc.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
-                                {
-                                    var idStr = idProp.GetString();
-                                    if (!string.IsNullOrEmpty(idStr)) acc.Id = idStr;
-                                }
-
-                                if (tc.TryGetProperty("function", out var fnProp) && fnProp.ValueKind == JsonValueKind.Object)
-                                {
-                                    if (fnProp.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
-                                    {
-                                        var nStr = nameProp.GetString();
-                                        if (!string.IsNullOrEmpty(nStr)) acc.Name += nStr;
-                                    }
-                                    if (fnProp.TryGetProperty("arguments", out var argProp) && argProp.ValueKind == JsonValueKind.String)
-                                    {
-                                        var aStr = argProp.GetString();
-                                        if (!string.IsNullOrEmpty(aStr)) acc.Arguments.Append(aStr);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    else if (choice.TryGetProperty("message", out var fullMsg) && fullMsg.ValueKind == JsonValueKind.Object)
-                    {
-                        // Handle non-streaming fallback responses transparently
-                        if (fullMsg.TryGetProperty("reasoning_content", out var rc) && rc.ValueKind == JsonValueKind.String)
-                        {
-                            var rText = rc.GetString();
-                            if (!string.IsNullOrEmpty(rText)) yield return new LlmStreamChunk(ReasoningDelta: rText);
-                        }
-                        if (fullMsg.TryGetProperty("content", out var cc) && cc.ValueKind == JsonValueKind.String)
-                        {
-                            var cText = cc.GetString();
-                            if (!string.IsNullOrEmpty(cText)) yield return new LlmStreamChunk(ContentDelta: cText);
-                        }
-                        if (fullMsg.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
-                        {
-                            int idx = 0;
-                            foreach (var tc in tcs.EnumerateArray())
-                            {
-                                var id = tc.TryGetProperty("id", out var idp) ? idp.GetString() ?? Guid.NewGuid().ToString("N")[..10] : Guid.NewGuid().ToString("N")[..10];
-                                var fn = tc.GetProperty("function");
-                                var name = fn.GetProperty("name").GetString() ?? string.Empty;
-                                var args = fn.TryGetProperty("arguments", out var ap) ? ap.GetString() ?? "{}" : "{}";
-                                toolAccumulators[idx++] = new ToolCallAccumulator { Id = id, Name = name }.AlsoAppend(args);
-                            }
-                        }
-                    }
+                    yield return chunk;
                 }
             }
 
-            foreach (var acc in toolAccumulators.Values)
+            foreach (var chunk in parser.Complete())
             {
-                if (!string.IsNullOrWhiteSpace(acc.Name))
-                {
-                    var callId = string.IsNullOrWhiteSpace(acc.Id) ? Guid.NewGuid().ToString("N")[..12] : acc.Id;
-                    var argsJson = acc.Arguments.Length == 0 ? "{}" : acc.Arguments.ToString();
-                    yield return new LlmStreamChunk(CompletedToolCall: new LlmToolCall(callId, acc.Name, argsJson));
-                }
-            }
-
-            if (promptTokens.HasValue || completionTokens.HasValue)
-            {
-                yield return new LlmStreamChunk(PromptTokens: promptTokens, CompletionTokens: completionTokens);
+                yield return chunk;
             }
         }
     }
 
-    private async Task<HttpResponseMessage> SendCompletionHttpRequestAsync(
+    private sealed record RequestShape(LlmCompletionRequest Request, bool IncludeTools, bool IncludeStreamOptions);
+
+    private void LogBadRequest(
         string endpoint,
+        IOpenAiDialect dialect,
         LlmCompletionRequest request,
-        bool includeTools,
-        bool includeStreamOptions,
-        CancellationToken ct)
+        RequestShape shape,
+        LlmApiException error)
     {
-        var messagesPayload = new List<object>();
-        foreach (var m in request.Messages)
-        {
-            if (m.Role == "assistant" && m.ToolCalls is { Count: > 0 } && includeTools)
-            {
-                messagesPayload.Add(new
-                {
-                    role = "assistant",
-                    content = string.IsNullOrEmpty(m.Content) ? null : m.Content,
-                    tool_calls = m.ToolCalls.Select(tc => new
-                    {
-                        id = tc.Id,
-                        type = "function",
-                        function = new { name = tc.Name, arguments = tc.ArgumentsJson }
-                    }).ToArray()
-                });
-            }
-            else if (m.Role == "tool" && includeTools)
-            {
-                messagesPayload.Add(new
-                {
-                    role = "tool",
-                    tool_call_id = m.ToolCallId ?? string.Empty,
-                    content = m.Content
-                });
-            }
-            else if (m.Role == "tool" && !includeTools)
-            {
-                messagesPayload.Add(new
-                {
-                    role = "user",
-                    content = $"[Tool Result for {m.Name}]:\n{m.Content}"
-                });
-            }
-            else
-            {
-                messagesPayload.Add(new
-                {
-                    role = m.Role,
-                    content = m.Content
-                });
-            }
-        }
+        if (!_logger.IsEnabled(LogLevel.Warning)) return;
 
-        var payload = new Dictionary<string, object?>
-        {
-            ["model"] = request.ModelId,
-            ["messages"] = messagesPayload,
-            ["temperature"] = request.Temperature,
-            ["max_tokens"] = request.MaxTokens,
-            ["stream"] = true
-        };
+        _logger.LogWarning(
+            "LLM endpoint {Endpoint} ({Dialect} dialect, model {Model}) rejected the request with 400 (tools sent: {ToolsSent}, stream_options sent: {StreamOptionsSent}): {Body}",
+            endpoint,
+            dialect.Name,
+            dialect.NormalizeModelId(request.ModelId),
+            shape.IncludeTools && request.Tools is { Count: > 0 },
+            shape.IncludeStreamOptions && dialect.SupportsStreamOptions,
+            Truncate(error.ProviderMessage));
+    }
 
-        if (includeStreamOptions)
-        {
-            payload["stream_options"] = new { include_usage = true };
-        }
+    private void LogFallback(string reason, string endpoint, string modelId)
+    {
+        if (!_logger.IsEnabled(LogLevel.Warning)) return;
+        _logger.LogWarning("LLM fallback for model {Model} at {Endpoint}: {Reason}", modelId, endpoint, reason);
+    }
 
-        if (includeTools && request.Tools is { Count: > 0 })
-        {
-            payload["tools"] = request.Tools.Select(t => new
-            {
-                type = "function",
-                function = new
-                {
-                    name = t.Name,
-                    description = t.Description,
-                    parameters = t.ParametersSchema
-                }
-            }).ToArray();
-        }
-
-        var httpReq = new HttpRequestMessage(HttpMethod.Post, endpoint)
-        {
-            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
-        };
-        if (!string.IsNullOrWhiteSpace(request.ApiKeyPlaintext))
-        {
-            httpReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", request.ApiKeyPlaintext);
-        }
-
-        return await _httpClient.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, ct);
+    private static string Truncate(string body)
+    {
+        var redacted = LlmFailureLog.Redact(body);
+        return redacted.Length <= MaxLoggedBodyLength ? redacted : redacted[..MaxLoggedBodyLength] + "...";
     }
 
     public async Task<List<LlmModelInfo>> DiscoverModelsAsync(
@@ -311,7 +209,8 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         string apiKey,
         CancellationToken ct = default)
     {
-        var endpoint = NormalizeBaseUrl(provider.BaseUrl) + "/models";
+        var dialect = OpenAiDialects.ForBaseUrl(provider.BaseUrl);
+        var endpoint = dialect.ResolveApiRoot(provider.BaseUrl) + "/models";
         using var req = new HttpRequestMessage(HttpMethod.Get, endpoint);
         if (!string.IsNullOrWhiteSpace(apiKey))
         {
@@ -330,7 +229,7 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             {
                 if (item.TryGetProperty("id", out var idProp))
                 {
-                    var id = idProp.GetString() ?? string.Empty;
+                    var id = dialect.NormalizeModelId(idProp.GetString() ?? string.Empty);
                     if (!string.IsNullOrWhiteSpace(id) &&
                         !id.Contains("embed", StringComparison.OrdinalIgnoreCase))
                     {
@@ -339,11 +238,12 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
                             Id = id,
                             DisplayName = id,
                             ProviderId = provider.Id,
-                            ContextWindow = 32768,
-                            MaxOutputTokens = 4096,
+                            ContextWindow = KnownModelLimits.DefaultContextWindow,
+                            MaxOutputTokens = KnownModelLimits.DefaultMaxOutputTokens,
                             SupportsTools = true,
                             SupportsStreaming = true
                         });
+                        KnownModelLimits.ApplyTo(list[^1]);
                     }
                 }
             }
@@ -365,6 +265,7 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             var targetModel = !string.IsNullOrWhiteSpace(modelId) ? modelId : provider.DefaultModel;
             if (models.Count > 0)
             {
+                targetModel = OpenAiDialects.ForBaseUrl(provider.BaseUrl).NormalizeModelId(targetModel ?? string.Empty);
                 var found = models.Any(m => string.Equals(m.Id, targetModel, StringComparison.OrdinalIgnoreCase));
                 var msg = found
                     ? $"Connected ({models.Count} model(s) online, '{targetModel}' ready)"
@@ -378,56 +279,5 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             sw.Stop();
             return (false, $"Connection failed: {ex.Message}", sw.ElapsedMilliseconds);
         }
-    }
-
-    private static List<LlmChatMessage> InjectXmlToolInstructions(
-        List<LlmChatMessage> original,
-        List<LlmToolDefinition> tools)
-    {
-        var toolDoc = new StringBuilder();
-        toolDoc.AppendLine("\n\n## Tool Calling Format");
-        toolDoc.AppendLine("When you need to call a tool, emit an XML block in this exact format:");
-        toolDoc.AppendLine("<tool_call>{\"name\": \"tool_name\", \"arguments\": {\"param\": \"value\"}}</tool_call>");
-        toolDoc.AppendLine("Available tools:");
-        foreach (var t in tools)
-        {
-            toolDoc.AppendLine($"- {t.Name}: {t.Description} | Schema: {JsonSerializer.Serialize(t.ParametersSchema)}");
-        }
-
-        var copy = new List<LlmChatMessage>(original.Count);
-        for (int i = 0; i < original.Count; i++)
-        {
-            if (i == 0 && original[i].Role == "system")
-            {
-                copy.Add(original[i] with { Content = original[i].Content + toolDoc });
-            }
-            else
-            {
-                copy.Add(original[i]);
-            }
-        }
-        return copy;
-    }
-
-    private static string NormalizeBaseUrl(string url)
-    {
-        var trimmed = (url ?? string.Empty).Trim().TrimEnd('/');
-        if (!trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase) &&
-            !trimmed.Contains("/v1/", StringComparison.OrdinalIgnoreCase) &&
-            !trimmed.Contains("/api/", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed += "/v1";
-        }
-        return trimmed;
-    }
-}
-
-internal static class AccExtensions
-{
-    public static T AlsoAppend<T>(this T acc, string args) where T : class
-    {
-        var prop = typeof(T).GetProperty("Arguments");
-        if (prop?.GetValue(acc) is StringBuilder sb) sb.Append(args);
-        return acc;
     }
 }

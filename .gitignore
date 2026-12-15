@@ -18,3 +18,10 @@ desktop/dist/
 
 # Local scratch verification files
 .escode_verify_*
+
+# Agent benchmark output (dotnet run --project backend/EsCode.Benchmarks)
+benchmark-results/
+
+# Packaging output (desktop/scripts/publish-backend.mjs, electron-builder)
+desktop/build/
+desktop/release/

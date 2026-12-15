@@ -225,7 +225,7 @@ public sealed class LcwGptRequestBuilderTests
             new LlmChatMessage("assistant", rawTurn, ToolCalls: [new LlmToolCall("c1", "read_file", "{\"path\":\"a.cs\"}")]),
             new LlmChatMessage("tool", "class A {}", ToolCallId: "c1", Name: "read_file"));
 
-        var occurrences = System.Text.RegularExpressions.Regex.Matches(message, "<tool_call>").Count;
+        var occurrences = System.Text.RegularExpressions.Regex.Count(message, "<tool_call>");
         Assert.Equal(1, occurrences);
         Assert.Contains("Dosyayı okuyorum.\n<tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.cs\"}}</tool_call>", message, StringComparison.Ordinal);
     }

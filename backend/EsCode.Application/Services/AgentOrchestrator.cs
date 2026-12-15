@@ -141,6 +141,12 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         if (state.Mode.ModeType == AgentModeType.Multitask &&
             MultitaskCoordinator.ShouldSpawnSubAgents(state.UserPromptText, state.Workspace))
         {
+            // Sub-agents can use tools: the restore point must be taken before they start.
+            await foreach (var checkpointEvt in PublishCheckpointWhenReady(pendingCheckpoint))
+            {
+                yield return checkpointEvt;
+            }
+
             await foreach (var subEvt in _multitaskCoordinator.RunAsync(
                 state.MainJob, state.UserPromptText, state.Workspace, state.Provider, state.ApiKey, state.ModelId, state.Settings, state.LinkedCt))
             {
@@ -187,6 +193,12 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
 
                 if (turn.Error is not null)
                 {
+                    // The restore point was taken for this turn; it stays usable even though the model failed.
+                    await foreach (var checkpointEvt in PublishCheckpointWhenReady(pendingCheckpoint))
+                    {
+                        yield return checkpointEvt;
+                    }
+
                     await _turnRecorder.RecordStreamErrorAsync(state, turn.Error);
                     yield return new AgentStreamEvent("subagent", SubAgent: state.MainJob);
                     yield return new AgentStreamEvent("error", Text: turn.Error.UserMessage, Error: turn.Error);
@@ -320,6 +332,13 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         CheckpointPublishState pending,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
+        // A first snapshot of large folders (or OneDrive placeholders) can take a while: say so instead of
+        // leaving the user on "thinking" with no explanation.
+        if (pending.IsRunning && !await pending.WaitBrieflyAsync(CheckpointWaitNoticeAfter, ct))
+        {
+            yield return new AgentStreamEvent("checkpoint_wait", Text: CheckpointWaitNotice);
+        }
+
         var capture = await pending.TakeOnceAsync(ct);
         if (capture is null) yield break;
         if (capture.Checkpoint is not null)
@@ -332,9 +351,32 @@ public sealed class AgentOrchestrator : IAgentOrchestrator
         }
     }
 
+    private static readonly TimeSpan CheckpointWaitNoticeAfter = TimeSpan.FromSeconds(3);
+
+    public const string CheckpointWaitNotice =
+        "Geri dönüş noktası hazırlanıyor… Büyük ya da OneDrive'daki klasörlerde ilk seferde biraz sürebilir; " +
+        "araçlar o bitince çalışacak. Sonraki mesajlarda yalnızca değişen dosyalar okunur.";
+
     private sealed class CheckpointPublishState(Task<CheckpointCaptureResult> task)
     {
         private Task<CheckpointCaptureResult>? _task = task;
+
+        public bool IsRunning => _task is { IsCompleted: false };
+
+        /// <summary>True when the snapshot finished within <paramref name="limit"/>.</summary>
+        public async Task<bool> WaitBrieflyAsync(TimeSpan limit, CancellationToken ct)
+        {
+            if (_task is null) return true;
+            try
+            {
+                await _task.WaitAsync(limit, ct);
+                return true;
+            }
+            catch (TimeoutException)
+            {
+                return false;
+            }
+        }
 
         public async Task<CheckpointCaptureResult?> TakeOnceAsync(CancellationToken ct)
         {

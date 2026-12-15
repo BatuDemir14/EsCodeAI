@@ -5,6 +5,7 @@ import { useChatStore } from '../store';
 import { ContextUsageMeter } from './ContextUsageMeter';
 import { ProjectRulesBadge } from './ProjectRulesBadge';
 import { SessionUsageBadge } from './SessionUsageBadge';
+import { ExportSessionButton } from '../traces/ExportSessionButton';
 
 interface ChatTopBarProps {
   showHistoryDrawer: boolean;
@@ -52,6 +53,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({ showHistoryDrawer, setSh
         <ProjectRulesBadge />
         <ContextUsageMeter />
         <SessionUsageBadge />
+        <ExportSessionButton sessionId={activeSession?.id} />
         <button
           className="icon-btn"
           title={isExpandedWide ? 'Normal Genişlik' : 'Chat Panelini Genişlet'}

@@ -1,18 +1,32 @@
 import React from 'react';
 import { Bot, XCircle } from 'lucide-react';
 import { SidebarPanel } from '../../../shared/ui/SidebarPanel';
+import type { BackgroundJob } from '../../../types/backgroundJobs';
+import { isBackgroundJob } from '../jobStatus';
 import { useAgentsStore } from '../store';
+import { BackgroundJobsSection } from './BackgroundJobsSection';
 
-export const AGENT_JOB_STATUS_LABELS = ['Pending', 'Running', 'Waiting', 'Paused', 'Completed', 'Failed', 'Cancelled'];
+export const AGENT_JOB_STATUS_LABELS = [
+  'Pending',
+  'Running',
+  'Waiting',
+  'Paused',
+  'Completed',
+  'Failed',
+  'Cancelled',
+  'Queued',
+  'Interrupted'
+];
 const statusLabels = AGENT_JOB_STATUS_LABELS;
 
 export const AgentsPanel: React.FC = () => {
-  const agentJobs = useAgentsStore((s) => s.agentJobs);
+  const agentJobs = useAgentsStore((s) => s.agentJobs).filter((j) => !isBackgroundJob(j as BackgroundJob));
   const agents = useAgentsStore.getState();
 
   return (
     <SidebarPanel title="Multi-Agent Manager">
       <div className="sidebar-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <BackgroundJobsSection />
         {agentJobs.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', padding: 10 }}>
             No agent jobs executed yet. Run a task in Agent or Multitask mode to monitor sub-agents live.

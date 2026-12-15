@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using EsCode.Application.Models;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EsCode.Infrastructure.Llm;
 
@@ -12,31 +15,39 @@ internal sealed class LlmHttpSender
     private readonly HttpClient _httpClient;
     private readonly LlmRetryPolicy _policy;
     private readonly TimeSpan? _firstByteTimeout;
+    private readonly ILogger _logger;
 
     /// <param name="firstByteTimeout">
     /// Longest wait for the response to start (status line and headers). Exceeding it fails the request with a
     /// non-retryable Network error, so an unresponsive provider ends the call within this time.
     /// </param>
-    public LlmHttpSender(HttpClient httpClient, LlmRetryPolicy? policy, TimeSpan? firstByteTimeout = null)
+    /// <param name="logger">Receives one warning per failed attempt (see <see cref="LlmFailureLog"/>).</param>
+    public LlmHttpSender(HttpClient httpClient, LlmRetryPolicy? policy, TimeSpan? firstByteTimeout = null, ILogger? logger = null)
     {
         _httpClient = httpClient;
         _policy = policy ?? new LlmRetryPolicy();
         _firstByteTimeout = firstByteTimeout;
+        _logger = logger ?? NullLogger.Instance;
     }
 
     /// <param name="createRequest">Builds a fresh request per attempt (a request message cannot be sent twice).</param>
+    /// <param name="context">Provider and model, for the failure log.</param>
     public async IAsyncEnumerable<LlmSendStep> SendAsync(
         Func<HttpRequestMessage> createRequest,
+        LlmCallContext context,
         [EnumeratorCancellation] CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
-            var (response, error) = await TrySendOnceAsync(createRequest, ct);
+            var stopwatch = Stopwatch.StartNew();
+            var (response, error) = await TrySendOnceAsync(createRequest, context.FirstByteTimeout ?? _firstByteTimeout, ct);
             if (response is not null)
             {
                 yield return new LlmSendStep(Response: response);
                 yield break;
             }
+
+            LlmFailureLog.Write(_logger, context, error!, attempt, stopwatch.ElapsedMilliseconds);
 
             if (!error!.IsRetryable || attempt >= _policy.MaxAttempts)
             {
@@ -65,11 +76,12 @@ internal sealed class LlmHttpSender
 
     private async Task<(HttpResponseMessage? Response, LlmApiException? Error)> TrySendOnceAsync(
         Func<HttpRequestMessage> createRequest,
+        TimeSpan? firstByteTimeout,
         CancellationToken ct)
     {
         using var request = createRequest();
         using var firstByteCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (_firstByteTimeout is { } timeout)
+        if (firstByteTimeout is { } timeout)
         {
             firstByteCts.CancelAfter(timeout);
         }
@@ -82,9 +94,11 @@ internal sealed class LlmHttpSender
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && firstByteCts.IsCancellationRequested)
         {
             return (null, new LlmApiException(
-                LlmErrorKind.Network,
+                LlmErrorKind.NoResponse,
                 statusCode: null,
-                $"No response from the model provider within {_firstByteTimeout!.Value.TotalSeconds:0.##} s (first-byte timeout).",
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"No response from the model provider within {firstByteTimeout!.Value.TotalSeconds:0.##} s (first-byte timeout)."),
                 innerException: ex,
                 retryable: false));
         }

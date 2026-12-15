@@ -26,10 +26,24 @@ public sealed class MultiAgentManager : IMultiAgentManager
 
     public IReadOnlyList<AgentJob> GetJobs()
     {
-        return _jobs.Values
+        var recent = _jobs.Values.OrderByDescending(j => j.StartedAtUtc).Take(50);
+        var openWorktreeJobs = _jobs.Values.Where(j => j.Isolation == JobIsolationMode.Worktree && !j.CleanedUp);
+        return recent.Union(openWorktreeJobs)
             .OrderByDescending(j => j.StartedAtUtc)
-            .Take(50)
             .ToList();
+    }
+
+    public AgentJob? GetJob(string jobId) => _jobs.TryGetValue(jobId, out var job) ? job : null;
+
+    public AgentJob RegisterJob(AgentJob job)
+    {
+        _jobs[job.Id] = job;
+        _tokens[job.Id] = new CancellationTokenSource();
+        lock (_sync)
+        {
+            _repository?.UpsertJob(job);
+        }
+        return job;
     }
 
     public AgentJob CreateJob(
@@ -83,6 +97,10 @@ public sealed class MultiAgentManager : IMultiAgentManager
         {
             lock (_sync)
             {
+                if (job.Status is AgentTaskStatus.Completed or AgentTaskStatus.Failed or AgentTaskStatus.Cancelled or AgentTaskStatus.Interrupted)
+                {
+                    return false;
+                }
                 job.Status = AgentTaskStatus.Cancelled;
                 job.CompletedAtUtc = DateTime.UtcNow;
                 job.Logs.Add($"[{DateTime.UtcNow:HH:mm:ss}] Job cancelled by user.");

@@ -3,6 +3,12 @@
 # Builds what is missing on first run, starts the backend, opens the Electron window and
 # stops the backend it started when the window is closed.
 #
+#   ./start-escode.sh                normal start
+#   ./start-escode.sh --smoke-test   check without a window: build the backend if needed, start it with a new token
+#                                    and a throw-away data folder, verify its token proof, call the API
+#                                    (desktop/scripts/smoke-api.mjs), stop it and check that no backend process is
+#                                    left. Exit 0 = OK.
+#
 # Optional environment variables:
 #   ESCODE_API_URL       backend address (default http://127.0.0.1:5188)
 #   ESCODE_ELECTRON_BIN  Electron executable to use instead of desktop/node_modules/.bin/electron
@@ -22,11 +28,19 @@ else
 fi
 LOG_FILE="$LOG_DIR/api.log"
 BACKEND_PID=""
+SMOKE_TEST=0
 
 fail() {
   echo "[ERROR] $*" >&2
   exit 1
 }
+
+for arg in "$@"; do
+  case "$arg" in
+    --smoke-test) SMOKE_TEST=1 ;;
+    *) fail "Unknown argument: $arg (supported: --smoke-test)" ;;
+  esac
+done
 
 # 0. Prerequisites. A user-local SDK installed with dotnet-install.sh lives in ~/.dotnet.
 if ! command -v dotnet >/dev/null 2>&1 && [ -x "$HOME/.dotnet/dotnet" ]; then
@@ -75,20 +89,111 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# 1. Build the .NET backend on first run
-if [ ! -f "$API_DLL" ]; then
-  echo "[Setup 1/3] Building .NET 10 backend (first run)..."
+# True when $1 is missing or a file below $2 (find expression in the rest) is newer, e.g. after `git pull`.
+# Build output, dependencies, hidden folders and the test projects are not sources of the app.
+out_of_date() {
+  local target="$1" dir="$2"
+  shift 2
+  [ -e "$target" ] || return 0
+  [ -n "$(find "$dir" \( -name bin -o -name obj -o -name node_modules -o -name dist -o -name release \
+    -o -name build -o -name '.?*' -o -name 'EsCode.Tests*' -o -name EsCode.Benchmarks \) -prune -o \
+    -type f \( "$@" \) -newer "$target" -print 2>/dev/null | head -n 1)" ]
+}
+
+# 1. Build the .NET backend on first run and whenever its sources changed
+if out_of_date "$API_DLL" "$BACKEND_DIR" -name '*.cs' -o -name '*.csproj' -o -name '*.props' -o -name '*.targets' \
+  -o -name 'appsettings*.json'; then
+  echo "[Setup 1/3] Building .NET 10 backend..."
   dotnet build "$BACKEND_DIR/EsCode.sln" --nologo || fail "Backend build failed."
 fi
 
-# 2. Install desktop dependencies on first run
-if [ ! -d "$DESKTOP_DIR/node_modules" ]; then
+# Every process below pid $1 (by parent pid).
+descendants() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null || true); do
+    echo "$child"
+    descendants "$child"
+  done
+}
+
+smoke_test() {
+  local port smoke_root data_dir work_dir children left pid
+  port="$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")"
+  API_URL="http://127.0.0.1:$port"
+  # Own port, own token, own data folder (a name with spaces and Turkish characters).
+  ESCODE_API_TOKEN="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  export ESCODE_API_TOKEN
+  local tmp="${TMPDIR:-/tmp}"
+  smoke_root="$(mktemp -d "${tmp%/}/escode smoke ğüşİ.XXXXXX")"
+  data_dir="$smoke_root/data"
+  work_dir="$smoke_root/work"
+  mkdir -p "$data_dir" "$work_dir"
+  echo "[Smoke] bash $BASH_VERSION; backend on $API_URL; data in $data_dir"
+
+  (cd "$API_DIR" && ESCODE_DATA_DIR="$data_dir" ESCODE_PARENT_PID="$$" exec dotnet "$API_DLL" --urls "$API_URL") \
+    >"$smoke_root/api.log" 2>&1 &
+  BACKEND_PID=$!
+  local status=0
+  {
+    for _ in $(seq 1 225); do
+      backend_up && break
+      kill -0 "$BACKEND_PID" 2>/dev/null || break
+      sleep 0.4
+    done
+    backend_up || { echo "[Smoke] the backend did not answer /api/health within 90 s" >&2; status=1; }
+    [ "$status" -ne 0 ] || backend_accepts_token || { echo "[Smoke] no valid token proof" >&2; status=1; }
+    [ "$status" -ne 0 ] || echo "  ok  token proof (HMAC-SHA256)"
+    [ "$status" -ne 0 ] || ESCODE_API_URL="$API_URL" node "$DESKTOP_DIR/scripts/smoke-api.mjs" --work-dir "$work_dir" || status=1
+    if [ "$status" -eq 0 ] && [ -z "$(ls -A "$data_dir")" ]; then
+      echo "[Smoke] the backend wrote nothing to ESCODE_DATA_DIR" >&2
+      status=1
+    fi
+    [ "$status" -ne 0 ] || echo "  ok  data written to the isolated ESCODE_DATA_DIR"
+  }
+
+  children="$(descendants "$BACKEND_PID")"
+  kill "$BACKEND_PID" 2>/dev/null || true
+  wait "$BACKEND_PID" 2>/dev/null || true
+  sleep 0.5
+  left=""
+  for pid in $BACKEND_PID $children; do
+    if kill -0 "$pid" 2>/dev/null; then left="$left $pid"; fi
+  done
+  BACKEND_PID=""
+  if [ "$status" -eq 0 ]; then
+    if [ -n "$left" ]; then
+      echo "[Smoke] processes left after stopping the backend:$left" >&2
+      status=1
+    elif backend_up; then
+      echo "[Smoke] something still answers on $API_URL after the backend was stopped" >&2
+      status=1
+    else
+      echo "  ok  backend stopped, no process left ($(echo "$children" | grep -c . || true) child process(es) checked)"
+    fi
+  fi
+  if [ "$status" -ne 0 ]; then
+    echo "----- backend log -----" >&2
+    tail -n 60 "$smoke_root/api.log" >&2 || true
+  fi
+  rm -rf "$smoke_root"
+  [ "$status" -eq 0 ] || fail "Smoke test failed."
+  echo "[Smoke] OK"
+  exit 0
+}
+
+[ "$SMOKE_TEST" -eq 0 ] || smoke_test
+
+# 2. Install desktop dependencies on first run and whenever package-lock.json changed
+if [ ! -d "$DESKTOP_DIR/node_modules" ] || [ "$DESKTOP_DIR/package-lock.json" -nt "$DESKTOP_DIR/node_modules/.package-lock.json" ]; then
   echo "[Setup 2/3] Installing desktop dependencies (npm install)..."
   (cd "$DESKTOP_DIR" && npm install) || fail "npm install failed."
 fi
 
-# 3. Build the desktop bundle on first run
-if [ ! -f "$DESKTOP_DIR/dist/index.html" ]; then
+# 3. Build the desktop bundle on first run and whenever its sources changed
+DIST_INDEX="$DESKTOP_DIR/dist/index.html"
+if out_of_date "$DIST_INDEX" "$DESKTOP_DIR/src" -name '*' ||
+  [ -n "$(find "$DESKTOP_DIR" -maxdepth 1 -type f \( -name index.html -o -name package.json -o -name vite.config.ts \
+    -o -name tsconfig.json -o -name csp.mjs \) -newer "$DIST_INDEX" -print 2>/dev/null)" ]; then
   echo "[Setup 3/3] Building desktop UI bundle (npm run build)..."
   (cd "$DESKTOP_DIR" && npm run build) || fail "Desktop build failed."
 fi

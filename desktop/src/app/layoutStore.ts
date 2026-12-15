@@ -30,6 +30,8 @@ export interface LayoutState extends PersistedLayout {
   dockTab: DockTab;
   activeDragTarget: DragTarget | null;
   settingsModalCat: SettingsCategory | null;
+  /** Part of the settings to open expanded (e.g. the model price fields from the chat header). */
+  settingsFocus: 'prices' | null;
   showFolderBrowser: boolean;
   prevChatWidth: number;
   prevDockHeight: number;
@@ -50,7 +52,7 @@ export interface LayoutState extends PersistedLayout {
   setActiveDragTarget: (target: DragTarget | null) => void;
   toggleChatWide: () => void;
   toggleDockMaximized: () => void;
-  openSettings: (category: SettingsCategory) => void;
+  openSettings: (category: SettingsCategory, focus?: 'prices') => void;
   closeSettings: () => void;
   setShowFolderBrowser: (show: boolean) => void;
 }
@@ -73,6 +75,7 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   dockTab: 'terminal',
   activeDragTarget: null,
   settingsModalCat: null,
+  settingsFocus: null,
   showFolderBrowser: false,
   prevChatWidth: DEFAULT_CHAT_WIDTH,
   prevDockHeight: DEFAULT_DOCK_HEIGHT,
@@ -115,8 +118,8 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
     }
   },
 
-  openSettings: (settingsModalCat) => set({ settingsModalCat }),
-  closeSettings: () => set({ settingsModalCat: null }),
+  openSettings: (settingsModalCat, focus) => set({ settingsModalCat, settingsFocus: focus ?? null }),
+  closeSettings: () => set({ settingsModalCat: null, settingsFocus: null }),
   setShowFolderBrowser: (showFolderBrowser) => set({ showFolderBrowser })
 }));
 

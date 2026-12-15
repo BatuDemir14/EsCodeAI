@@ -15,6 +15,10 @@ public sealed class CheckpointTurnTests : IDisposable
     private static string WriteCall(string path, string content) =>
         $"{{\"path\":\"{path}\",\"content\":\"{content}\"}}";
 
+    /// <summary>An existing file is changed with edit_file (write_file only creates new files, issue #52).</summary>
+    private static string EditCall(string path, string from, string to) =>
+        $"{{\"path\":\"{path}\",\"target\":\"{from}\",\"replacement\":\"{to}\"}}";
+
     [Fact]
     public async Task AgentChangesThreeFilesCreatesOne_AndATerminalCommandCreatesAnother_RewindUndoesAllOfIt()
     {
@@ -31,14 +35,17 @@ public sealed class CheckpointTurnTests : IDisposable
         var before = CheckpointTestHost.HashTree(_host.Workspace);
 
         _host.Llm.EnqueueToolCalls(
-            ("write_file", WriteCall("src/one.txt", "one by agent")),
-            ("write_file", WriteCall("src/two.txt", "two by agent")),
-            ("write_file", WriteCall("src/three.txt", "three by agent")),
+            ("edit_file", EditCall("src/one.txt", "one v1", "one by agent")),
+            ("edit_file", EditCall("src/two.txt", "two v1", "two by agent")),
+            ("edit_file", EditCall("src/three.txt", "three v1", "three by agent")),
             ("write_file", WriteCall("src/four.txt", "created by agent")));
         // Runs unchanged in PowerShell and /bin/sh; the redirect makes the shell create a file no diff record knows.
         _host.Llm.EnqueueToolCalls(("run_terminal", "{\"command\":\"echo generated > made-by-command.txt\"}"));
         _host.Llm.EnqueueText("Changed three files, created one and ran the generator command for you.");
 
+        // Not provably safe (a redirection), so it is asked even under auto_all (issue #52): the test user approves.
+        var approvals = _host.Get<ITerminalApprovalService>();
+        using var listener = approvals.RegisterSessionListener("turn", request => approvals.ResolveApproval(request.ApprovalId, TerminalApprovalDecision.ApproveOnce));
         var events = await _host.RunTurnAsync("turn", "update the files");
 
         Assert.Equal("done", events[^1].Type);
@@ -74,10 +81,10 @@ public sealed class CheckpointTurnTests : IDisposable
     public async Task EveryUserMessageGetsItsOwnCheckpoint_AndAnEarlierOneRewindsSeveralTurns()
     {
         _host.Write("a.txt", "v0");
-        _host.Llm.EnqueueToolCalls(("write_file", WriteCall("a.txt", "v1")));
+        _host.Llm.EnqueueToolCalls(("edit_file", EditCall("a.txt", "v0", "v1")));
         _host.Llm.EnqueueText("First change is done, the file now holds the first version.");
         var first = await _host.RunTurnAsync("multi", "first");
-        _host.Llm.EnqueueToolCalls(("write_file", WriteCall("a.txt", "v2")));
+        _host.Llm.EnqueueToolCalls(("edit_file", EditCall("a.txt", "v1", "v2")));
         _host.Llm.EnqueueText("Second change is done, the file now holds the second version.");
         var second = await _host.RunTurnAsync("multi", "second");
 
@@ -103,7 +110,7 @@ public sealed class CheckpointTurnTests : IDisposable
     {
         using var host = new CheckpointTestHost(gitExecutable: "escode-test-git-that-does-not-exist");
         host.Write("a.txt", "v0");
-        host.Llm.EnqueueToolCalls(("write_file", WriteCall("a.txt", "v1")));
+        host.Llm.EnqueueToolCalls(("edit_file", EditCall("a.txt", "v0", "v1")));
         host.Llm.EnqueueText("The change is done and the file now holds the new version.");
 
         var events = await host.RunTurnAsync("nogit", "change it");

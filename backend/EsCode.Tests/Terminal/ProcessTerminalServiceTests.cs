@@ -26,7 +26,7 @@ public sealed class ProcessTerminalServiceTests : IDisposable
     {
         _provider.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try { Directory.Delete(_tempDir, recursive: true); } catch (IOException) { }
+        EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(_tempDir);
     }
 
     [Theory]

@@ -1,10 +1,12 @@
 import React from 'react';
 import { Check, Clock, Globe, Plug, Terminal, X, Zap } from 'lucide-react';
-import type { PendingTerminalApproval } from '../../../types/api';
+import type { GuardedApproval } from '../../../types/approvalGuard';
 import type { TerminalApprovalDecision } from '../types';
+import { GuardApprovalCard } from './GuardApprovalCard';
+import { GuardDetails } from './GuardDetails';
 
 interface ApprovalPromptProps {
-  approval: PendingTerminalApproval;
+  approval: GuardedApproval;
   onResolve: (decision: TerminalApprovalDecision) => void;
 }
 
@@ -18,9 +20,11 @@ const ALWAYS_TITLE = {
  * Card asking the user to approve, always allow or reject a terminal command, an MCP tool call or a web page fetch
  * (`web_fetch` to a host not approved yet; the approval covers that exact host only) requested by the agent. MCP calls and web hosts can also be allowed for
  * the rest of the chat session. For a web fetch the full URL is shown, query string included: it is what the site
- * receives.
+ * receives. Guarded approvals (issue #52: protected edits, deletions) use {@link GuardApprovalCard}; a terminal command
+ * with database details shows them with the destructive keywords highlighted.
  */
 export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, onResolve }) => {
+  if (req.kind === 'edit' || req.kind === 'delete') return <GuardApprovalCard approval={req} onResolve={onResolve} />;
   const isMcp = req.kind === 'mcp';
   const isWeb = req.kind === 'web';
   const kind = isWeb ? 'web' : isMcp ? 'mcp' : 'terminal';
@@ -83,6 +87,8 @@ export const ApprovalPrompt: React.FC<ApprovalPromptProps> = ({ approval: req, o
       >
         {req.command}
       </div>
+
+      {req.guard && <GuardDetails guard={req.guard} />}
 
       {req.workingDirectory && (
         <div style={{ fontSize: 11, color: '#8b8d97' }}>

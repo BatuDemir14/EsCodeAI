@@ -192,6 +192,6 @@ internal sealed class McpManagerHarness : IAsyncDisposable
     {
         await Manager.DisposeAsync();
         _temp.Dispose();
-        try { Directory.Delete(_dataDir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(_dataDir);
     }
 }

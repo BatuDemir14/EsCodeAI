@@ -109,6 +109,21 @@ internal sealed class McpClientManager : IMcpClientManager, IAsyncDisposable, ID
 
     public Task StopAsync(string serverKey) => RemoveRuntimeAsync(serverKey);
 
+    public async Task StopWorkspaceServersAsync(string rootPath)
+    {
+        var root = McpServerFingerprint.NormalizeRoot(rootPath);
+        foreach (var runtime in _runtimes.Values.ToList())
+        {
+            var definition = runtime.Definition;
+            if (!definition.IsWorkspace) continue;
+            var serverRoot = McpServerFingerprint.NormalizeRoot(definition.WorkspaceRoot!);
+            if (serverRoot == root || serverRoot.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                await RemoveRuntimeAsync(definition.Key);
+            }
+        }
+    }
+
     private async Task RemoveRuntimeAsync(string serverKey)
     {
         _gate.ClearServer(serverKey);

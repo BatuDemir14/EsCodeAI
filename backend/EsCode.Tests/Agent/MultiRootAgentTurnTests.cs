@@ -36,14 +36,14 @@ public sealed class MultiRootAgentTurnTests : IDisposable
         _host.Llm.EnqueueToolCalls(("read_file", """{"path":"api:src/a.cs"}"""));
         _host.Llm.EnqueueToolCalls(
             ("edit_file", """{"path":"api:src/a.cs","target":"/orders","replacement":"/v2/orders"}"""),
-            ("write_file", """{"path":"mobil:App.tsx","content":"export const url = '/v2/orders';"}"""));
+            ("edit_file", """{"path":"mobil:App.tsx","target":"'/orders'","replacement":"'/v2/orders'"}"""));
         _host.Llm.EnqueueText("Updated the route in the api project and the url in the mobil project to /v2/orders.");
 
         var events = await RunTurnAsync("multi-root-turn", workspace.Id);
 
         Assert.DoesNotContain(events, e => e.Type == "error");
         Assert.Equal(
-            new[] { "read_file:True", "edit_file:True", "write_file:True" },
+            new[] { "read_file:True", "edit_file:True", "edit_file:True" },
             events.Where(e => e.Type == "tool_result" && e.Tool!.ToolName != "verify_changes")
                 .Select(e => $"{e.Tool!.ToolName}:{e.Tool.Success}").ToArray());
 

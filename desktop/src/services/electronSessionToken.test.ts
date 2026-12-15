@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   backendEnv,
@@ -8,7 +9,12 @@ import {
   TOKEN_ENV
 } from '../../electron/sessionToken.cjs';
 
-const DIST_INDEX = '/Applications/EsCode.app/Contents/Resources/app/dist/index.html';
+// Where a packaged app's page lives on this platform, in a folder with a space and Turkish characters.
+const DIST_INDEX =
+  process.platform === 'win32'
+    ? 'C:\\Users\\Müşteri İş\\AppData\\Local\\Programs\\EsCode AI IDE\\resources\\app.asar\\dist\\index.html'
+    : '/Users/Müşteri İş/Applications/EsCode AI IDE.app/Contents/Resources/app.asar/dist/index.html';
+const DIST_URL = pathToFileURL(DIST_INDEX).href;
 const DEV_ORIGINS = ['http://127.0.0.1:5175', 'http://localhost:5175'];
 const dev = { distIndexPath: DIST_INDEX, devServerOrigins: DEV_ORIGINS, isPackaged: false };
 const packaged = { ...dev, isPackaged: true };
@@ -43,8 +49,15 @@ describe('Electron session token', () => {
 
 describe('isTrustedRendererUrl', () => {
   it('trusts the packaged index.html, with or without a hash', () => {
-    expect(isTrustedRendererUrl(`file://${DIST_INDEX}`, packaged)).toBe(true);
-    expect(isTrustedRendererUrl(`file://${DIST_INDEX}#/settings`, packaged)).toBe(true);
+    expect(isTrustedRendererUrl(DIST_URL, packaged)).toBe(true);
+    expect(isTrustedRendererUrl(`${DIST_URL}#/settings`, packaged)).toBe(true);
+  });
+
+  it('compares the page path without regard to case on Windows only', () => {
+    const url = new URL(DIST_URL);
+    url.pathname = decodeURIComponent(url.pathname).toUpperCase();
+    expect(isTrustedRendererUrl(url.href, { ...packaged, platform: 'win32' })).toBe(true);
+    expect(isTrustedRendererUrl(url.href, { ...packaged, platform: 'linux' })).toBe(false);
   });
 
   it('trusts the dev server only when the app is not packaged', () => {
@@ -59,7 +72,7 @@ describe('isTrustedRendererUrl', () => {
     'http://127.0.0.1:9999/',
     'https://127.0.0.1:5175/',
     'file:///tmp/evil.html',
-    `file://${DIST_INDEX}/../evil.html`,
+    `${DIST_URL}/../evil.html`,
     'data:text/html,<script></script>',
     'about:blank',
     'not a url',

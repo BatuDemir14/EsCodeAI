@@ -88,6 +88,6 @@ public sealed class DiagnosticsApiTests : IDisposable
     public void Dispose()
     {
         _factory.Dispose();
-        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+        EsCode.Tests.Checkpoints.CheckpointTestSupport.DeleteDirectory(_root);
     }
 }

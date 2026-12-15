@@ -217,6 +217,8 @@ public sealed class ChatSessionRepository : IChatRepository
         cmd.CommandText = """
             DELETE FROM chat_messages WHERE session_id = $id;
             DELETE FROM chat_sessions WHERE id = $id;
+            DELETE FROM turn_trace_requests WHERE trace_id IN (SELECT id FROM turn_traces WHERE session_id = $id);
+            DELETE FROM turn_traces WHERE session_id = $id;
             """;
         cmd.Parameters.AddWithValue("$id", sessionId);
         cmd.ExecuteNonQuery();

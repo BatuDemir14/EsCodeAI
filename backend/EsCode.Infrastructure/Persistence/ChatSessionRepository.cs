@@ -9,7 +9,9 @@ namespace EsCode.Infrastructure.Persistence;
 /// <summary>Chat sessions and their messages (chat_sessions, chat_messages).</summary>
 public sealed class ChatSessionRepository : IChatRepository
 {
-    private const string Columns = "id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id, permission_mode";
+    private const string Columns = "id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id, permission_mode, pinned, forked_from_session_id";
+    // Pinned sessions first (issue #60), then the most recently active ones.
+    private const string HistoryOrder = "ORDER BY pinned DESC, updated_at DESC LIMIT 50";
 
     private readonly SqliteConnectionFactory _db;
 
@@ -24,12 +26,12 @@ public sealed class ChatSessionRepository : IChatRepository
         using var cmd = conn.CreateCommand();
         if (!string.IsNullOrWhiteSpace(workspacePath))
         {
-            cmd.CommandText = $"SELECT {Columns} FROM chat_sessions WHERE workspace_path = $ws OR workspace_path = '' ORDER BY updated_at DESC LIMIT 50;";
+            cmd.CommandText = $"SELECT {Columns} FROM chat_sessions WHERE workspace_path = $ws OR workspace_path = '' {HistoryOrder};";
             cmd.Parameters.AddWithValue("$ws", workspacePath);
         }
         else
         {
-            cmd.CommandText = $"SELECT {Columns} FROM chat_sessions ORDER BY updated_at DESC LIMIT 50;";
+            cmd.CommandText = $"SELECT {Columns} FROM chat_sessions {HistoryOrder};";
         }
 
         return Task.FromResult(ReadSessions(cmd));
@@ -40,7 +42,7 @@ public sealed class ChatSessionRepository : IChatRepository
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         // Sessions never bound to a folder are shown everywhere, as the path filter does.
-        cmd.CommandText = $"SELECT {Columns} FROM chat_sessions WHERE workspace_id = $wid OR (workspace_id IS NULL AND workspace_path = '') ORDER BY updated_at DESC LIMIT 50;";
+        cmd.CommandText = $"SELECT {Columns} FROM chat_sessions WHERE workspace_id = $wid OR (workspace_id IS NULL AND workspace_path = '') {HistoryOrder};";
         cmd.Parameters.AddWithValue("$wid", workspaceId);
         return Task.FromResult(ReadSessions(cmd));
     }
@@ -67,7 +69,9 @@ public sealed class ChatSessionRepository : IChatRepository
         CreatedAtUtc = DateTime.Parse(reader.GetString(6)).ToUniversalTime(),
         UpdatedAtUtc = DateTime.Parse(reader.GetString(7)).ToUniversalTime(),
         WorkspaceId = reader.IsDBNull(8) ? null : reader.GetString(8),
-        PermissionMode = reader.IsDBNull(9) ? null : PermissionModes.Parse(reader.GetString(9))
+        PermissionMode = reader.IsDBNull(9) ? null : PermissionModes.Parse(reader.GetString(9)),
+        IsPinned = reader.GetInt64(10) != 0,
+        ForkedFromSessionId = reader.IsDBNull(11) ? null : reader.GetString(11)
     };
 
     public Task<ChatSession?> GetSessionAsync(string sessionId, CancellationToken ct = default)
@@ -102,8 +106,8 @@ public sealed class ChatSessionRepository : IChatRepository
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO chat_sessions (id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id, permission_mode)
-            VALUES ($id, $ws, $title, $mode, $prov, $model, $created, $updated, $wid, $perm)
+            INSERT INTO chat_sessions (id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id, permission_mode, forked_from_session_id)
+            VALUES ($id, $ws, $title, $mode, $prov, $model, $created, $updated, $wid, $perm, $forked)
             ON CONFLICT(id) DO UPDATE SET
                 workspace_path = $ws,
                 workspace_id = $wid,
@@ -124,8 +128,67 @@ public sealed class ChatSessionRepository : IChatRepository
         cmd.Parameters.AddWithValue("$model", (object?)session.ModelId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$created", session.CreatedAtUtc.ToString("O"));
         cmd.Parameters.AddWithValue("$updated", session.UpdatedAtUtc.ToString("O"));
+        cmd.Parameters.AddWithValue("$forked", (object?)session.ForkedFromSessionId ?? DBNull.Value);
         cmd.ExecuteNonQuery();
         return Task.FromResult(session);
+    }
+
+    public Task<bool> RenameSessionAsync(string sessionId, string title, CancellationToken ct = default) =>
+        Task.FromResult(UpdateColumn(sessionId, "title", title));
+
+    public Task<bool> SetPinnedAsync(string sessionId, bool pinned, CancellationToken ct = default) =>
+        Task.FromResult(UpdateColumn(sessionId, "pinned", pinned ? 1 : 0));
+
+    /// <summary>Changes one metadata column; updated_at is deliberately left alone so the history order stays.</summary>
+    private bool UpdateColumn(string sessionId, string column, object value)
+    {
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"UPDATE chat_sessions SET {column} = $value WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", sessionId);
+        cmd.Parameters.AddWithValue("$value", value);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public Task CreateForkAsync(ChatSession fork, IReadOnlyCollection<ChatMessage> messages, CancellationToken ct = default)
+    {
+        using var conn = _db.OpenConnection();
+        using var tx = conn.BeginTransaction();
+        using (var insert = conn.CreateCommand())
+        {
+            insert.Transaction = tx;
+            insert.CommandText = """
+                INSERT INTO chat_sessions (id, workspace_path, title, active_mode_id, provider_id, model_id, created_at, updated_at, workspace_id, permission_mode, pinned, forked_from_session_id)
+                VALUES ($id, $ws, $title, $mode, $prov, $model, $created, $updated, $wid, $perm, 0, $forked);
+                """;
+            insert.Parameters.AddWithValue("$id", fork.Id);
+            insert.Parameters.AddWithValue("$ws", fork.WorkspacePath ?? string.Empty);
+            insert.Parameters.AddWithValue("$wid", (object?)fork.WorkspaceId ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$title", fork.Title);
+            insert.Parameters.AddWithValue("$mode", fork.ActiveModeId);
+            insert.Parameters.AddWithValue("$perm", (object?)PermissionModes.Parse(fork.PermissionMode) ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$prov", (object?)fork.ProviderId ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$model", (object?)fork.ModelId ?? DBNull.Value);
+            insert.Parameters.AddWithValue("$created", fork.CreatedAtUtc.ToString("O"));
+            insert.Parameters.AddWithValue("$updated", fork.UpdatedAtUtc.ToString("O"));
+            insert.Parameters.AddWithValue("$forked", (object?)fork.ForkedFromSessionId ?? DBNull.Value);
+            insert.ExecuteNonQuery();
+        }
+
+        foreach (var message in messages)
+        {
+            using var add = conn.CreateCommand();
+            add.Transaction = tx;
+            add.CommandText = "INSERT INTO chat_messages (id, session_id, json_value, created_at) VALUES ($id, $sid, $json, $created);";
+            add.Parameters.AddWithValue("$id", message.Id);
+            add.Parameters.AddWithValue("$sid", fork.Id);
+            add.Parameters.AddWithValue("$json", JsonSerializer.Serialize(message, SqliteJson.Options));
+            add.Parameters.AddWithValue("$created", message.CreatedAtUtc.ToString("O"));
+            add.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return Task.CompletedTask;
     }
 
     public Task<bool> SetPermissionModeAsync(string sessionId, string? permissionMode, CancellationToken ct = default)

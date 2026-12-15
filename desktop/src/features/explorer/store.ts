@@ -213,7 +213,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       useLayoutStore.getState().setShowFolderBrowser(false);
       await get().refresh(newPath);
       const sessions = await apiClient.getChatSessions(newPath);
-      useChatStore.setState({ sessions, activeSession: null });
+      useChatStore.getState().resetForWorkspace(sessions);
       showToast(`Opened workspace: ${newPath}`);
     },
 

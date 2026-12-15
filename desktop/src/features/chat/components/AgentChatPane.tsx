@@ -20,6 +20,8 @@ import { ChatHistoryDrawer } from './ChatHistoryDrawer';
 import { ChatTopBar } from './ChatTopBar';
 import { MessageList } from './MessageList';
 import { TodoListPanel } from './TodoListPanel';
+import { ChatTabStrip } from '../tabs/ChatTabStrip';
+import { useTabDraft } from '../hooks/useTabDraft';
 
 /** Right-hand agent chat pane: header, history, message stream, pending changes and the composer. */
 export const AgentChatPane: React.FC = () => {
@@ -49,7 +51,8 @@ export const AgentChatPane: React.FC = () => {
   const todos = liveTodos ?? storedTodos;
 
   const [prompt, setPrompt] = useState('');
-  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
+  const showHistoryDrawer = useChatStore((s) => s.showHistory);
+  const activeTabId = useChatStore((s) => s.activeTabId);
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const [backgroundPrompt, setBackgroundPrompt] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -63,6 +66,9 @@ export const AgentChatPane: React.FC = () => {
 
   useEffect(() => reloadCommands(), [reloadCommands]);
 
+  // Each tab keeps its own unsent text; declared before the insert effect so a fork's prompt lands in the new tab.
+  useTabDraft(activeTabId, prompt, setPrompt);
+
   useEffect(() => {
     if (!externalPromptInsert) return;
     setPrompt((prev) => mergePromptInsert(prev, externalPromptInsert));
@@ -71,14 +77,14 @@ export const AgentChatPane: React.FC = () => {
 
   return (
     <div className="chat-pane" style={{ width }}>
-      <ChatTopBar
-        showHistoryDrawer={showHistoryDrawer}
-        setShowHistoryDrawer={setShowHistoryDrawer}
-        searchInputRef={searchInputRef}
-      />
+      <ChatTopBar searchInputRef={searchInputRef} />
+      <ChatTabStrip />
 
       {showHistoryDrawer && (
-        <ChatHistoryDrawer onClose={() => setShowHistoryDrawer(false)} searchInputRef={searchInputRef} />
+        <ChatHistoryDrawer
+          onClose={() => useChatStore.getState().setShowHistory(false)}
+          searchInputRef={searchInputRef}
+        />
       )}
 
       <MessageList setPrompt={setPrompt} onBackgroundClick={() => showPlusMenu && setShowPlusMenu(false)} />

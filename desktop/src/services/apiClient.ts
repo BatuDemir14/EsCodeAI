@@ -1,5 +1,6 @@
 import { agentsApi } from './agentsApi';
 import { chatApi } from './chatApi';
+import { chatSessionsApi } from './chatSessionsApi';
 import { customizeApi } from './customizeApi';
 import { diffsApi } from './diffsApi';
 import { gitApi } from './gitApi';
@@ -17,6 +18,7 @@ export const apiClient = {
   ...modesApi,
   ...workspaceApi,
   ...chatApi,
+  ...chatSessionsApi,
   ...diffsApi,
   ...gitApi,
   ...terminalApi,

@@ -5,6 +5,7 @@ import type { WebFetchSettingsFields } from './webSearch';
 import type { UpdatesBridge } from './desktopUpdates';
 import type { ExportBridge, TraceSettingsFields } from './traces';
 import type { PermissionSessionFields, PermissionSettingsFields } from './permissions';
+import type { SessionManagementFields } from './sessions';
 import type { ErrorModelRef, LlmTimeoutSettingsFields, ModelStatusFields, ProviderOptionFields } from './modelStudio';
 
 export interface LlmModelInfo extends ModelStatusFields {
@@ -260,7 +261,7 @@ export interface ChatCompactionResult {
   contextLimitTokens?: number | null;
 }
 
-export interface ChatSession extends PermissionSessionFields {
+export interface ChatSession extends PermissionSessionFields, SessionManagementFields {
   id: string;
   title: string;
   workspacePath: string;

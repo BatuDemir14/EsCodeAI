@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Services.Customization;
 using EsCode.Domain.Entities;
 using EsCode.Domain.Enums;
 using Microsoft.Data.Sqlite;
@@ -33,33 +34,15 @@ public sealed class CustomizationRepository : IRulesSkillsService
     public async Task<List<AgentSkill>> GetSkillsAsync(string? workspaceRoot = null, CancellationToken ct = default)
     {
         var dbSkills = await SqliteJson.ReadTableAsync<AgentSkill>(_db, "skills");
-        if (!string.IsNullOrWhiteSpace(workspaceRoot) && Directory.Exists(workspaceRoot))
+        foreach (var stored in dbSkills)
         {
-            foreach (var skillsDir in new[]
-            {
-                Path.Combine(workspaceRoot, ".ai", "skills"),
-                Path.Combine(workspaceRoot, ".escode", "skills")
-            })
-            {
-                if (!Directory.Exists(skillsDir)) continue;
-                foreach (var skillFile in Directory.EnumerateFiles(skillsDir, "SKILL.md", SearchOption.AllDirectories))
-                {
-                    var folderName = Path.GetFileName(Path.GetDirectoryName(skillFile)) ?? "custom";
-                    if (dbSkills.All(s => !string.Equals(s.SlashCommand, folderName, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        dbSkills.Add(new AgentSkill
-                        {
-                            Id = $"ws-skill-{folderName}",
-                            SlashCommand = folderName,
-                            Name = $"Workspace Skill: {folderName}",
-                            Description = skillFile,
-                            InstructionsMarkdown = await File.ReadAllTextAsync(skillFile, ct),
-                            IsEnabled = true
-                        });
-                    }
-                }
-            }
+            stored.Source = "user";
+            stored.FilePath = null;
         }
+        // A stored skill keeps its slash name: a workspace SKILL.md with the same folder name is left out.
+        var taken = new HashSet<string>(
+            dbSkills.Select(s => CustomizationPaths.NormalizeName(s.SlashCommand)), StringComparer.OrdinalIgnoreCase);
+        dbSkills.AddRange(await WorkspaceSkillLoader.LoadAsync(workspaceRoot, taken, ct));
         return dbSkills;
     }
 
@@ -67,6 +50,8 @@ public sealed class CustomizationRepository : IRulesSkillsService
     {
         if (string.IsNullOrWhiteSpace(skill.Id)) skill.Id = "skill-" + Guid.NewGuid().ToString("N")[..8];
         skill.SlashCommand = skill.SlashCommand.Trim().TrimStart('/');
+        skill.Source = "user";
+        skill.FilePath = null;
         using var conn = _db.OpenConnection();
         SqliteJson.UpsertRow(conn, "skills", skill.Id, skill, hasTimestamp: false);
         return Task.FromResult(skill);

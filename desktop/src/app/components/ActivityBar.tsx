@@ -9,7 +9,7 @@ const TABS: { tab: SidebarTab; title: string; Icon: LucideIcon }[] = [
   { tab: 'explorer', title: 'Workspace Explorer (Gizlemek için aktif sekmeye tekrar tıkla)', Icon: Files },
   { tab: 'search', title: 'Codebase Search', Icon: Search },
   { tab: 'git', title: 'Source Control (Git)', Icon: GitBranch },
-  { tab: 'customize', title: 'Rules & Skills (SKILL.md)', Icon: Sliders },
+  { tab: 'customize', title: "Kurallar, Skill'ler, Komutlar ve Hook'lar", Icon: Sliders },
   { tab: 'agents', title: 'Multi-Agent Manager', Icon: Layers }
 ];
 

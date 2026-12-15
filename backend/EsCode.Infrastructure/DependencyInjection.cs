@@ -140,6 +140,13 @@ public static class DependencyInjection
         services.AddSingleton<IToolHandler, CodeGraphTool>();
         services.AddSingleton<IToolHandler, UpdateTodosTool>();
         services.AddSingleton<IToolHandler, GetDiagnosticsTool>();
+        // IDE customisations (skills, slash commands, rules, hooks): the same write path and approvals as write_file.
+        services.AddSingleton<EsCode.Infrastructure.Tools.Customization.CustomizationFileWriter>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.ListCustomizationsTool>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.SaveSkillTool>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.SaveSlashCommandTool>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.SaveProjectRuleTool>();
+        services.AddSingleton<IToolHandler, EsCode.Infrastructure.Tools.Customization.SaveHookTool>();
 
         // MCP client (issue #15): servers' tools join the broker as mcp__<server>__<tool>
         services.AddSingleton(new McpRuntimeOptions());
@@ -155,6 +162,7 @@ public static class DependencyInjection
         services.AddSingleton(HookOptions.Default);
         services.AddSingleton<IHookStateStore, JsonHookStateStore>();
         services.AddSingleton<IHookCatalogService, HookCatalogService>();
+        services.AddSingleton<IHookConfigEditor, HookConfigEditor>();
         services.AddSingleton<IHookProcessRunner, HookProcessRunner>();
         services.AddSingleton<IHookDispatcher, HookDispatcher>();
         services.AddSingleton<HookTurnStep>();

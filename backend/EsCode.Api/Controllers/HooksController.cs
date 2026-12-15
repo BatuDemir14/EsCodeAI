@@ -1,6 +1,7 @@
 using EsCode.Api.Contracts;
 using EsCode.Api.Infrastructure;
 using EsCode.Application.Interfaces;
+using EsCode.Application.Models;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EsCode.Api.Controllers;
@@ -19,13 +20,16 @@ public sealed class HooksController : ControllerBase
     private readonly IHookDispatcher _dispatcher;
     private readonly ISettingsService _settingsService;
     private readonly WorkspaceRootResolver _roots;
+    private readonly IHookConfigEditor _editor;
 
     public HooksController(
         IHookCatalogService catalog,
         IHookDispatcher dispatcher,
         ISettingsService settingsService,
-        WorkspaceRootResolver roots)
+        WorkspaceRootResolver roots,
+        IHookConfigEditor editor)
     {
+        _editor = editor;
         _catalog = catalog;
         _dispatcher = dispatcher;
         _settingsService = settingsService;
@@ -94,5 +98,31 @@ public sealed class HooksController : ControllerBase
         if (string.IsNullOrWhiteSpace(dto.Key)) return BadRequest(new ApiError("Hook anahtarı gerekli."));
         _catalog.SetEnabled(dto.Key, dto.Enabled);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Adds or replaces one hook (the user's own action in the settings UI). A project file changed this way loses its
+    /// approval like after any other edit: its hooks stay off until the user reviews and approves the new content.
+    /// </summary>
+    [HttpPost("entries")]
+    public ActionResult<HookEntrySavedDto> SaveEntry([FromBody] HookEntrySaveDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Command)) return BadRequest(new ApiError("Komut gerekli."));
+        var result = _editor.Save(
+            dto.Source,
+            dto.WorkspaceRoot,
+            dto.ReplaceKey,
+            new HookEntryInput(dto.Event, dto.Matcher, dto.Command, dto.Args, dto.Shell, dto.Cwd, dto.TimeoutSeconds, dto.Env));
+        if (!result.Ok) return BadRequest(new ApiError(result.Error!));
+        return Ok(new HookEntrySavedDto(result.Hook!.Key, dto.Source == HookSources.Workspace));
+    }
+
+    /// <summary>Removes one hook from its file.</summary>
+    [HttpPost("entries/delete")]
+    public IActionResult DeleteEntry([FromBody] HookEntryDeleteDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Key)) return BadRequest(new ApiError("Hook anahtarı gerekli."));
+        var result = _editor.Delete(dto.Source, dto.WorkspaceRoot, dto.Key);
+        return result.Ok ? NoContent() : BadRequest(new ApiError(result.Error!));
     }
 }

@@ -81,6 +81,8 @@ GET /api/health
 GET /api/hooks
 POST /api/hooks/approve
 POST /api/hooks/enabled
+POST /api/hooks/entries
+POST /api/hooks/entries/delete
 POST /api/hooks/revoke
 DELETE /api/index
 POST /api/index/build

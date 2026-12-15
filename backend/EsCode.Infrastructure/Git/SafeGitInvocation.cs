@@ -32,6 +32,13 @@ internal static class SafeGitInvocation
 
     private static readonly string[] DiffLikeCommands = ["diff", "log", "show"];
 
+    /// <summary>
+    /// Test seam: extra environment for <see cref="GitInvocationKind.UserWrite"/> calls of the current async flow only
+    /// (e.g. an isolated <c>GIT_CONFIG_GLOBAL</c>), so a test does not depend on the machine's global git config and
+    /// does not affect tests running in parallel. Never set in production.
+    /// </summary>
+    internal static readonly AsyncLocal<IReadOnlyDictionary<string, string>?> UserWriteEnvironmentForTests = new();
+
     public static string EmptyConfigFile => Path.Combine(PrivateDirectory.Value, "empty-config");
 
     /// <summary>Where hooks are looked up for hardened calls: a path that cannot hold hooks.</summary>
@@ -81,6 +88,10 @@ internal static class SafeGitInvocation
         {
             psi.Environment["GIT_DIR"] = repo.GitDir;
             psi.Environment["GIT_WORK_TREE"] = repo.WorkTree;
+        }
+        if (kind == GitInvocationKind.UserWrite && UserWriteEnvironmentForTests.Value is { } extra)
+        {
+            foreach (var (key, value) in extra) psi.Environment[key] = value;
         }
         if (kind == GitInvocationKind.Hardened)
         {

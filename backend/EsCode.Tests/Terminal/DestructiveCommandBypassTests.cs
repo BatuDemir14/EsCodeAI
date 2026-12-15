@@ -243,4 +243,164 @@ public sealed class DestructiveCommandBypassTests
 
         Assert.Equal(CommandSafety.Destructive, assessment.Level);
     }
+
+    [Theory]
+    [InlineData("dir", ShellDialect.Cmd)]
+    [InlineData("dir /b src", ShellDialect.Cmd)]
+    [InlineData("DIR /B", ShellDialect.Cmd)]
+    [InlineData("dir -b", ShellDialect.Cmd)]
+    [InlineData("type notes.md", ShellDialect.Cmd)]
+    [InlineData("findstr /i foo notes.md", ShellDialect.Cmd)]
+    [InlineData("findstr -I foo notes.md", ShellDialect.Cmd)]
+    [InlineData("where node", ShellDialect.Cmd)]
+    [InlineData("cd", ShellDialect.Cmd)]
+    [InlineData("dir", ShellDialect.PowerShell)]
+    [InlineData("dir -Name src", ShellDialect.PowerShell)]
+    [InlineData("type notes.md", ShellDialect.PowerShell)]
+    [InlineData("findstr /i foo notes.md", ShellDialect.PowerShell)]
+    [InlineData("where node", ShellDialect.PowerShell)]
+    [InlineData("cd", ShellDialect.PowerShell)]
+    [InlineData("Get-ChildItem", ShellDialect.PowerShell)]
+    [InlineData("gci -Name src", ShellDialect.PowerShell)]
+    [InlineData("Get-Content notes.md", ShellDialect.PowerShell)]
+    [InlineData("gc -Tail 5 notes.md", ShellDialect.PowerShell)]
+    [InlineData("Select-String -Pattern foo -Path notes.md", ShellDialect.PowerShell)]
+    [InlineData("sls foo notes.md", ShellDialect.PowerShell)]
+    [InlineData("Get-Location", ShellDialect.PowerShell)]
+    [InlineData("pwd", ShellDialect.PowerShell)]
+    [InlineData("dir", ShellDialect.Unknown)]
+    [InlineData("type notes.md", ShellDialect.Unknown)]
+    public void WindowsReadCommands_AreSafe_OnTheWindowsClassifierPath(string command, ShellDialect dialect) =>
+        Assert.Equal(CommandSafety.Safe, CommandGuard.Assess(command, Probe, dialect).Level);
+
+    [Theory]
+    [InlineData("findstr -s foo notes.md")]
+    [InlineData("findstr /S foo notes.md")]
+    [InlineData("findstr -S foo notes.md")]
+    [InlineData("findstr /i -foo notes.md")]
+    [InlineData("findstr foo -s")]
+    [InlineData("dir -s")]
+    [InlineData("dir /S")]
+    [InlineData("dir foo/s")]
+    [InlineData("dir src/s")]
+    [InlineData("type -x notes.md")]
+    [InlineData("type notes.md/x")]
+    [InlineData("where /r src node")]
+    [InlineData("where -r src node")]
+    [InlineData("type .ENV")]
+    [InlineData("type .env.")]
+    [InlineData("type ENV~1")]
+    [InlineData("type package-lock.json")]
+    [InlineData("dir .git")]
+    public void CmdSwitchesAndDisguisedSecrets_AreNotSafe(string command)
+    {
+        foreach (var dialect in new[] { ShellDialect.Cmd, ShellDialect.PowerShell, ShellDialect.Unknown })
+        {
+            Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, dialect).Level);
+        }
+    }
+
+    [Theory]
+    [InlineData("dir /b")]
+    [InlineData("dir /a src")]
+    [InlineData("dir /s")]
+    public void UnderPowerShell_DirTakesNoCmdSwitches(string command) =>
+        Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, ShellDialect.PowerShell).Level);
+
+    [Theory]
+    [InlineData("cat .ENV")]
+    [InlineData("cat .env.")]
+    [InlineData("cat .Env.local")]
+    [InlineData("head -n 5 .env")]
+    [InlineData("cat ENV~1")]
+    [InlineData("cat package-lock.json")]
+    [InlineData("ls .git")]
+    [InlineData("dir")]
+    [InlineData("type notes.md")]
+    public void Posix_DisguisedSecretsAndWindowsNames_AreNotSafe(string command) =>
+        Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, ShellDialect.Posix).Level);
+
+    [Theory]
+    [InlineData("dir /s")]
+    [InlineData("dir /s /b src")]
+    [InlineData("type .env")]
+    [InlineData("type .env.local")]
+    [InlineData("Get-Content .env")]
+    [InlineData("type missing.txt")]
+    [InlineData("Get-ChildItem -Recurse")]
+    [InlineData("gci -Force")]
+    [InlineData("Get-Content notes.md | Set-Content out.txt")]
+    [InlineData("type notes.md > out.txt")]
+    [InlineData("findstr /s foo notes.md")]
+    [InlineData("findstr foo")]
+    [InlineData("cd ..")]
+    [InlineData("cd src")]
+    [InlineData("Get-Content -Encoding utf8 notes.md")]
+    [InlineData("Select-String foo")]
+    [InlineData("where -Property x")]
+    [InlineData("dir C:")]
+    public void WindowsReadCommands_OutsideTheAllowlist_AreNotSafe(string command) =>
+        Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, ShellDialect.PowerShell).Level);
+
+    [Theory]
+    [InlineData("cat .en*")]
+    [InlineData("cat .e?v")]
+    [InlineData("head .[e]nv")]
+    [InlineData("cat .env{,.local}")]
+    [InlineData("grep x *")]
+    [InlineData("grep x .en*")]
+    [InlineData("wc -l .env*")]
+    [InlineData("ls .en*")]
+    [InlineData("cat .env./x")]
+    [InlineData("cat src/.env./x")]
+    [InlineData("cat .env /x")]
+    [InlineData("type .en*")]
+    [InlineData("type .e?v")]
+    [InlineData("findstr x *")]
+    [InlineData("findstr x .en*")]
+    [InlineData("Get-Content .env*")]
+    [InlineData("gc -Path .e?v")]
+    [InlineData("Select-String x -Path *")]
+    [InlineData("sls x .en*")]
+    [InlineData("dir .en*")]
+    [InlineData("gci .en*")]
+    public void WildcardAndNormalisedSecretOperands_AreNeverSafe(string command)
+    {
+        foreach (var dialect in Enum.GetValues<ShellDialect>())
+        {
+            Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, dialect).Level);
+        }
+    }
+
+    [Theory]
+    [InlineData("type notes.md,.env")]
+    [InlineData("Get-Content notes.md,.env")]
+    [InlineData("type a;.env")]
+    [InlineData("type notes.md;type .env")]
+    [InlineData("cat notes.md=.env")]
+    [InlineData("type notes.md+.env")]
+    [InlineData("gc notes.md+.env")]
+    [InlineData("cat notes.md,.env")]
+    [InlineData("grep x notes.md,.env")]
+    [InlineData("findstr x notes.md,.env")]
+    [InlineData("Select-String x -Path notes.md,.env")]
+    [InlineData("dir src,.git")]
+    public void SeparatorsInOperands_AreNeverSafe(string command)
+    {
+        foreach (var dialect in Enum.GetValues<ShellDialect>())
+        {
+            Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, dialect).Level);
+        }
+    }
+
+    [Fact]
+    public void ATurkishFileName_StaysSafe()
+    {
+        const string name = "notlar_ğüş.md";
+        var probe = Probe with { IsInsideWorkspace = p => p == name || Probe.IsInsideWorkspace!(p) };
+
+        Assert.Equal(CommandSafety.Safe, CommandGuard.Assess($"cat {name}", probe, ShellDialect.Posix).Level);
+        Assert.Equal(CommandSafety.Safe, CommandGuard.Assess($"type {name}", probe, ShellDialect.Cmd).Level);
+        Assert.Equal(CommandSafety.Safe, CommandGuard.Assess($"Get-Content {name}", probe, ShellDialect.PowerShell).Level);
+    }
 }

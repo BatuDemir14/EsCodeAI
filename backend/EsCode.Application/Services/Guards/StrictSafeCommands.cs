@@ -2,8 +2,8 @@ namespace EsCode.Application.Services.Guards;
 
 /// <summary>
 /// The ONLY commands that may run without asking (issue #52), and the build/test entry points.
-/// A command qualifies only when (a) the line is a single simple command made only of letters, digits and
-/// <c>._/-=,+</c> and spaces (<see cref="ShellCommandSafety.IsSingleSimpleCommand"/>): no quotes, pipes, chains,
+/// A command qualifies only when (a) the line is a single simple command made only of letters (any script), digits,
+/// <c>._/-=</c> and spaces, and every file operand is a plain path (see <see cref="IsPlainOperand"/>): no quotes, pipes, chains,
 /// redirections, here-docs, substitutions, variables, globs, environment assignments or wrappers; (b) the program is a bare
 /// name from the lists below (no path separator); and (c) every argument matches that program's allowlist. File and
 /// path operands must be workspace-relative (no leading <c>/</c>, <c>~</c>, drive letter, <c>..</c> segment).
@@ -13,6 +13,8 @@ namespace EsCode.Application.Services.Guards;
 /// and file operands; <c>echo</c> with plain words. Every path operand must resolve (symlinks included) inside the
 /// workspace. No recursive listing or search (a symlink could lead out), and no <c>git</c>: a repository's own
 /// <c>.git/config</c> can make even <c>git status</c> run commands.</para>
+/// <para>Windows (PowerShell/cmd) read commands are in <see cref="WindowsSafeCommands"/>. Environment files (<c>.env*</c>)
+/// are never a safe operand.</para>
 /// <para><b>Entry points</b> (no prompt under <c>auto_build</c>/<c>auto_all</c>; asked under <c>ask</c> as before) — exact forms:
 /// <c>npm test</c>, <c>npm run test</c>, <c>npm run build</c>, <c>npm run lint</c>, <c>npm run typecheck</c>; <c>dotnet build</c>/<c>dotnet test</c>
 /// (+ <c>--no-build</c>, <c>--no-restore</c>, <c>--nologo</c>, <c>--filter V</c>, <c>-v/--verbosity q|quiet|m|minimal|n|normal</c>,
@@ -32,9 +34,9 @@ public static class StrictSafeCommands
     /// resolved); without it no command with a path operand is safe.</param>
     public static Kind Check(string? commandLine, ShellDialect dialect, PathProbe? paths = null)
     {
-        // The existing trusted-command character rule applies first: letters, digits and "._/-=,+ " only (no quotes,
-        // globs, '~', ':', '#', '$', non-ASCII …), and no "//" (network paths).
-        if (!ShellCommandSafety.IsSingleSimpleCommand(commandLine) || commandLine!.Contains("//", StringComparison.Ordinal)) return Kind.NotSafe;
+        // Characters first: letters (Unicode, for Turkish names), digits, marks and "._/-= " only — no quotes, globs,
+        // separators (',' ';' '+' split arguments or build arrays on Windows), '~', ':', '#', '$', '\' …, and no "//".
+        if (string.IsNullOrWhiteSpace(commandLine) || !commandLine.Trim().All(IsLineCharacter) || commandLine.Contains("//", StringComparison.Ordinal)) return Kind.NotSafe;
         var parsed = ShellLexer.Parse(commandLine, dialect);
         if (!parsed.Succeeded || parsed.Segments.Count != 1 || parsed.Substitutions.Count > 0) return Kind.NotSafe;
         var segment = parsed.Segments[0];
@@ -47,6 +49,7 @@ public static class StrictSafeCommands
         var args = words.Skip(1).ToList();
 
         if (IsSafe(program, args) && OperandsInside(program, args, paths)) return Kind.Safe;
+        if (WindowsSafeCommands.Operands(program, args, dialect) is { } windowsOperands && AllInside(windowsOperands, paths)) return Kind.Safe;
         return EntryPoints.Matches(program, args) ? Kind.EntryPoint : Kind.NotSafe;
     }
 
@@ -72,8 +75,39 @@ public static class StrictSafeCommands
             _ => args.Where(a => !a.StartsWith('-') && !a.All(char.IsAsciiDigit)).ToList()
         };
         if (program == "ls" && operands.Count == 0) operands.Add(".");
+        return AllInside(operands, paths);
+    }
+
+    /// <summary>
+    /// Every operand resolves inside the workspace and none falls under any protection rule (fail closed: <c>.env*</c>
+    /// in any spelling, a path that cannot be normalised safely — trailing dots/spaces, streams, short names —, git
+    /// internals, lock files …). The working-directory default <c>.</c> of a bare listing is not a user operand.
+    /// </summary>
+    private static bool AllInside(List<string> operands, PathProbe? paths)
+    {
         if (operands.Count == 0) return true;
+        if (operands.Any(o => o != "." && !IsPlainOperand(o))) return false;
         return paths?.IsInsideWorkspace is { } inside && operands.All(inside);
+    }
+
+    private static bool IsLineCharacter(char c) =>
+        char.IsLetterOrDigit(c) || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark ||
+        c is '.' or '_' or '/' or '-' or '=' or ' ';
+
+    /// <summary>Path segments of letters (any script), digits, marks and "._-", separated by '/', not starting with '-' or '/'.</summary>
+    private static readonly System.Text.RegularExpressions.Regex OperandPattern = new(
+        @"^(?![-/])[\p{L}\p{M}\p{N}._-]+(/[\p{L}\p{M}\p{N}._-]+)*/?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A file operand that can only name itself and falls under no protection rule: no wildcard (<c>* ? [ ] { }</c>,
+    /// which could expand to <c>.env</c>), no <c>:</c> or <c>~</c>, and no rule for the operand as written or with every
+    /// segment normalised (<c>\</c> → <c>/</c>, trailing dots/spaces stripped per segment).
+    /// </summary>
+    private static bool IsPlainOperand(string operand)
+    {
+        if (!OperandPattern.IsMatch(operand) || operand.IndexOfAny(['*', '?', '[', ']', '{', '}', ':', '~']) >= 0) return false;
+        var normalized = string.Join('/', operand.Replace('\\', '/').Split('/').Select(segment => segment is "." or ".." ? segment : segment.TrimEnd('.', ' ')));
+        return ProtectedPaths.RuleFor(operand) is null && ProtectedPaths.RuleFor(normalized) is null;
     }
 
     private static bool HeadTail(List<string> args)

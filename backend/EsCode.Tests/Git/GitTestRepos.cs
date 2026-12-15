@@ -68,19 +68,6 @@ public sealed class GitTestRepos : IDisposable
         return stdout.Trim();
     }
 
-    /// <summary>Like <see cref="Git"/>, but returns null instead of throwing when git fails.</summary>
-    public static string? TryGit(string folder, params string[] arguments)
-    {
-        try
-        {
-            return Git(folder, arguments);
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
     private static void InitRepo(string folder, string branch, string fileName, string content)
     {
         Directory.CreateDirectory(folder);

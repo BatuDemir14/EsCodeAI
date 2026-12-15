@@ -4,6 +4,7 @@ import { useCodeGraphStore } from '../features/codeGraph/store';
 import { useDiagnosticsSync } from '../features/diagnostics/useDiagnosticsSync';
 import { CollapsedChatStrip } from '../features/chat/components/CollapsedChatStrip';
 import { useQueueDrain } from '../features/chat/hooks/useQueueDrain';
+import { useChatShortcuts } from '../features/chat/shortcuts/useChatShortcuts';
 import { EditorPane } from '../features/editor/components/EditorPane';
 import { FolderBrowserModal } from '../features/settings/components/FolderBrowserModal';
 import { useSettingsStore } from '../features/settings/store';
@@ -26,6 +27,7 @@ const CodeGraphView = lazy(() => import('../features/codeGraph/components/CodeGr
 export const App: React.FC = () => {
   useBootstrap();
   useQueueDrain();
+  useChatShortcuts();
   useDiagnosticsSync();
 
   const settings = useSettingsStore((s) => s.settings);

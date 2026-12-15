@@ -9,6 +9,7 @@
 @import './editor.css';
 @import './dock.css';
 @import './chat.css';
+@import './chat-sessions.css';
 @import './chat-code.css';
 @import './composer.css';
 @import './slash-todos.css';

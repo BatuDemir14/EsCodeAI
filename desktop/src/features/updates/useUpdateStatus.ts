@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { UpdateStatus } from '../../types/desktopUpdates';
 import { useChatStore } from '../chat/store';
+import { anyTabStreaming } from '../chat/tabs/tabAccess';
 import { describeRefusal } from './updateText';
 
 /** Live update status from the main process, plus the two user actions. Inert outside Electron. */
@@ -8,7 +9,7 @@ export function useUpdateStatus() {
   const bridge = window.escodeDesktop?.updates;
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const isStreaming = useChatStore((s) => s.isStreaming);
+  const isStreaming = useChatStore(anyTabStreaming);
 
   useEffect(() => {
     if (!bridge) return undefined;

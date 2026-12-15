@@ -2,6 +2,7 @@ import { useLayoutStore } from '../app/layoutStore';
 import { useAgentsStore } from '../features/agents/store';
 import { useCheckpointStore } from '../features/chat/checkpointStore';
 import { useChatStore } from '../features/chat/store';
+import { resetWorkspaceGate } from '../features/chat/tabs/workspaceGate';
 import { useCodeGraphStore } from '../features/codeGraph/store';
 import { stopCodeIndexPolling, useCodeIndexStore } from '../features/codeIndex/store';
 import { useDiagnosticsStore } from '../features/diagnostics/store';
@@ -42,4 +43,5 @@ export function resetStores(): void {
   }
   resetDraftState();
   stopCodeIndexPolling();
+  resetWorkspaceGate();
 }

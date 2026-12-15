@@ -5,6 +5,7 @@ import type { ChatMessage } from '../../../types/api';
 import { ToolResultCards } from '../../codeGraph/components/ToolResultCards';
 import { useEditorStore } from '../../editor/store';
 import { useCheckpointStore } from '../checkpointStore';
+import { ForkAction } from '../fork/ForkAction';
 import { approvedPlanPathOf, lastUserMessage } from '../messages';
 import { useChatStore } from '../store';
 import { type InspectorTab, TurnInspectorDialog } from '../traces/TurnInspectorDialog';
@@ -42,7 +43,12 @@ const UserMessage: React.FC<{ msg: ChatMessage; isStreaming: boolean }> = ({ msg
       )}
       <div style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
     </div>
-    {!isStreaming && <RewindAction msg={msg} />}
+    {!isStreaming && (
+      <div style={{ display: 'flex', gap: 4 }}>
+        <RewindAction msg={msg} />
+        <ForkAction msg={msg} />
+      </div>
+    )}
   </div>
 );
 

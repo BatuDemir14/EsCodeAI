@@ -1,53 +1,40 @@
 import { create } from 'zustand';
 import { useLayoutStore } from '../../app/layoutStore';
 import { apiClient } from '../../services/apiClient';
-import { errorMessage, isAbortError } from '../../shared/helpers/errors';
+import { errorMessage } from '../../shared/helpers/errors';
 import { showToast } from '../../shared/stores/toastStore';
-import type { AgentStreamEvent, ChatSession } from '../../types/api';
-import { useAgentsStore } from '../agents/store';
+import type { ChatSession } from '../../types/api';
 import { useEditorStore } from '../editor/store';
 import { useWorkspaceStore } from '../explorer/store';
 import { useSettingsStore } from '../settings/store';
-import { useAgentTerminalStore } from '../terminal/agentTerminalStore';
-import { applyCompaction } from './compaction';
-import { createStreamTextBatcher } from './streamBatcher';
-import {
-  beginStream,
-  initialStreamState,
-  reduceStreamEvent,
-  resolveActiveSession,
-  toErrorInfo,
-  type ChatStreamState
-} from './streamReducer';
-import { effectiveThinkingLevel, readThinkingLevel, thinkingModelKey, writeThinkingLevel } from './thinking';
+import { initialStreamState, type ChatStreamState } from './streamReducer';
+import { readThinkingLevel, writeThinkingLevel } from './thinking';
 import { defaultPermissionMode, normalizePermissionMode } from './permissionModes';
 import type { PermissionMode } from '../../types/permissions';
 import type { TerminalApprovalDecision, ThinkingLevel } from './types';
+import { createSessionActions } from './sessionActions';
+import { patchTab, readTab, tabWithSession } from './tabs/tabAccess';
+import { createTabActions } from './tabs/tabActions';
+import { FIRST_TAB_ID, freshTab, type TabState } from './tabs/tabState';
+import { workspaceKey } from './tabs/workspaceGate';
+import { abortTab, runTurn } from './turnRunner';
 
 const PLAN_PATH_PATTERN = /^plans\/.+\.md$/i;
 
-/** Controller of the turn that is currently streaming (not serialisable, so kept outside the store). */
-let activeAbortController: AbortController | null = null;
-
-type TurnArgs = [
-  userPrompt: string,
-  attachedFiles: string[],
-  overrideModeId?: string,
-  planToExecute?: string,
-  approvedPlanPath?: string
-];
-
-export interface ChatState extends ChatStreamState {
+/**
+ * The chat store. Its tab fields ({@link TabState}) are those of the tab on screen, so the components read them
+ * as before; the other open tabs live in `tabSnapshots` and their turns keep streaming there (issue #60).
+ */
+export interface ChatState extends ChatStreamState, TabState {
   sessions: ChatSession[];
-  activeSession: ChatSession | null;
-  selectedModeId: string;
-  /** Permission mode of the open session, or of the next new one (issue #55). */
-  permissionMode: PermissionMode;
-  isStreaming: boolean;
-  queuedPrompts: string[];
   externalPromptInsert: string;
-  /** Arguments of the most recent turn, so a failed turn can be sent again unchanged. */
-  lastTurn: TurnArgs | null;
+  /** Open chat tabs, in strip order. */
+  tabOrder: string[];
+  activeTabId: string;
+  /** Every open tab except the shown one. */
+  tabSnapshots: Record<string, TabState>;
+  /** Whether the history drawer is open (also toggled by its keyboard shortcut). */
+  showHistory: boolean;
   /** Thinking / reasoning level sent with every turn (remembered across restarts). */
   thinkingLevel: ThinkingLevel;
   /** `provider::model` keys the backend reported as rejecting the thinking parameter (until restart). */
@@ -60,8 +47,29 @@ export interface ChatState extends ChatStreamState {
   /** Reveals the chat pane and hands a snippet / @reference / slash command to the composer. */
   insertIntoPrompt: (text: string) => void;
   clearExternalPromptInsert: () => void;
+  setShowHistory: (open: boolean | ((prev: boolean) => boolean)) => void;
+  /** Opens a session: shows its tab when one is open, otherwise loads it into the shown tab (a new one while that streams). */
   selectSession: (id: string) => Promise<void>;
+  /** Empties the shown tab for a new chat (a new tab when the shown one is busy). */
   newSession: () => void;
+  /** Opens a new, empty tab and shows it; returns its id. */
+  openTab: () => string;
+  activateTab: (id: string) => void;
+  /** Closes a tab; its running turn, if any, is stopped. The last tab is replaced by an empty one. */
+  closeTab: (id: string) => void;
+  /** Shows the next (1) or previous (-1) tab, wrapping around. */
+  cycleTab: (step: 1 | -1) => void;
+  /** Shows an empty tab for a new chat: the shown one if it is empty, an empty one, or a new one. */
+  newChatTab: () => string;
+  /** Drops the shown tab's turn that waits for another tab's turn on the same folders. */
+  cancelWaitingTurn: () => void;
+  /** After another workspace was opened: its session list, one empty tab, and the tabs still running. */
+  resetForWorkspace: (sessions: ChatSession[]) => void;
+  /** Renames a session (issue #60); false when it failed or the title was empty. */
+  renameSession: (id: string, title: string) => Promise<boolean>;
+  togglePinned: (id: string) => Promise<void>;
+  /** Opens a new tab with a fork of the shown chat that starts at the given user message (issue #60). */
+  forkFromMessage: (messageId: string) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
   deleteAllSessions: () => Promise<void>;
   /** Sends a prompt, or queues it when a turn is already streaming. */
@@ -82,8 +90,8 @@ export interface ChatState extends ChatStreamState {
   /** Re-sends the user message of the turn that failed. No-op while streaming or when nothing was sent. */
   retryLastTurn: () => void;
   dismissStreamError: () => void;
-  /** Starts the next queued prompt; returns false when the queue is empty or a turn is running. */
-  drainQueue: () => boolean;
+  /** Starts the tab's next queued prompt (the shown tab by default); false when the queue is empty or a turn runs. */
+  drainQueue: (tabId?: string) => boolean;
   stopStream: () => void;
   /** Asks the backend to summarise the oldest messages of the open session now. No-op while a turn is running. */
   compactSession: () => Promise<void>;
@@ -93,16 +101,17 @@ export interface ChatState extends ChatStreamState {
 
 export const useChatStore = create<ChatState>((set, get) => ({
   ...initialStreamState,
+  ...freshTab('agent', 'ask'),
   sessions: [],
-  activeSession: null,
-  selectedModeId: 'agent',
-  permissionMode: 'ask',
-  isStreaming: false,
-  queuedPrompts: [],
   externalPromptInsert: '',
-  lastTurn: null,
   thinkingLevel: readThinkingLevel(),
   thinkingUnsupportedModels: [],
+  tabOrder: [FIRST_TAB_ID],
+  activeTabId: FIRST_TAB_ID,
+  tabSnapshots: {},
+  showHistory: false,
+  ...createTabActions(set, get),
+  ...createSessionActions(set, get),
 
   setThinkingLevel: (thinkingLevel) => {
     writeThinkingLevel(thinkingLevel);
@@ -119,44 +128,64 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ externalPromptInsert: text });
   },
   clearExternalPromptInsert: () => set({ externalPromptInsert: '' }),
+  setShowHistory: (open) => set((s) => ({ showHistory: typeof open === 'function' ? open(s.showHistory) : open })),
 
   selectSession: async (id) => {
+    const open = tabWithSession(get(), id);
+    if (open && open !== get().activeTabId) get().activateTab(open);
+    // A tab that is streaming keeps its chat; the session then opens in a new tab.
+    if (open && get().isStreaming) return;
+    if (!open && (get().isStreaming || get().waitingTurn)) get().openTab();
+    const tabId = get().activeTabId;
     const full = await apiClient.getChatSession(id);
-    set({
+    patchTab(set, tabId, {
       activeSession: full,
       selectedModeId: full.activeModeId || 'agent',
       permissionMode: normalizePermissionMode(full.permissionMode ?? defaultPermissionMode()),
+      workspaceKey: workspaceKey(useWorkspaceStore.getState()),
       streamError: null,
       stopReason: null,
       contextUsage: null,
       liveTodos: null
     });
   },
-  newSession: () =>
+  newSession: () => {
+    if (get().isStreaming || get().waitingTurn) {
+      get().openTab();
+      return;
+    }
     set({
       activeSession: null,
       permissionMode: defaultPermissionMode(),
+      workspaceKey: '',
       streamError: null,
       stopReason: null,
       contextUsage: null,
       liveTodos: null
-    }),
+    });
+  },
   deleteSession: async (id) => {
     await apiClient.deleteChatSession(id);
     const list = await useWorkspaceStore.getState().listChatSessions();
     set({ sessions: list });
-    if (get().activeSession?.id === id) {
-      set({ activeSession: list.length > 0 ? await apiClient.getChatSession(list[0].id) : null });
+    // Other tabs that showed the deleted chat close (unless a turn still runs in them).
+    for (const tabId of [...get().tabOrder]) {
+      const tab = readTab(get(), tabId);
+      if (tabId !== get().activeTabId && tab?.activeSession?.id === id && !tab.isStreaming) get().closeTab(tabId);
+    }
+    if (get().activeSession?.id === id && !get().isStreaming) {
+      const next = list.find((s) => !tabWithSession(get(), s.id));
+      set({ activeSession: next ? await apiClient.getChatSession(next.id) : null });
     }
   },
   deleteAllSessions: async () => {
     await Promise.all(get().sessions.map((s) => apiClient.deleteChatSession(s.id)));
-    set({ sessions: [], activeSession: null });
+    get().resetForWorkspace([]);
     showToast('Tüm sohbet geçmişi silindi');
   },
 
   sendMessage: (prompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath) => {
-    if (get().isStreaming) {
+    if (get().isStreaming || get().waitingTurn) {
       set((s) => ({ queuedPrompts: [...s.queuedPrompts, prompt] }));
       return;
     }
@@ -170,152 +199,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
   dismissStreamError: () => set({ streamError: null }),
 
-  drainQueue: () => {
-    const { isStreaming, queuedPrompts } = get();
-    if (isStreaming || queuedPrompts.length === 0) return false;
-    const [nextPrompt, ...rest] = queuedPrompts;
-    set({ queuedPrompts: rest });
-    void get().executeTurn(nextPrompt, []);
+  drainQueue: (tabId = get().activeTabId) => {
+    const tab = readTab(get(), tabId);
+    if (!tab || tab.isStreaming || tab.waitingTurn || tab.queuedPrompts.length === 0) return false;
+    const [nextPrompt, ...rest] = tab.queuedPrompts;
+    patchTab(set, tabId, { queuedPrompts: rest });
+    void runTurn(set, get, tabId, [nextPrompt, []]);
     return true;
   },
 
-  executeTurn: async (userPrompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath) => {
-    const modeToUse = overrideModeId || get().selectedModeId;
-    const sessionId = get().activeSession?.id || '';
-    set((s) => ({
-      ...beginStream(s, sessionId),
-      isStreaming: true,
-      lastTurn: [userPrompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath]
-    }));
+  executeTurn: (userPrompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath) =>
+    runTurn(set, get, get().activeTabId, [userPrompt, attachedFiles, overrideModeId, planToExecute, approvedPlanPath]),
 
-    const controller = new AbortController();
-    activeAbortController = controller;
-
-    const workspace = useWorkspaceStore.getState();
-    const workspacePath = workspace.workspacePath;
-    const { selectedProviderId, selectedModelId } = useSettingsStore.getState();
-    const { activeFilePath, openFiles, selectedCode } = useEditorStore.getState();
-    const activeOpenFile = activeFilePath ? openFiles.find((f) => f.relativePath === activeFilePath) : undefined;
-    const modelKey = thinkingModelKey(selectedProviderId, selectedModelId);
-    const thinkingLevel = effectiveThinkingLevel(get().thinkingLevel, get().thinkingUnsupportedModels, modelKey);
-
-    const apply = (evt: AgentStreamEvent) => set((s) => reduceStreamEvent(s, evt));
-    const batcher = createStreamTextBatcher(apply);
-
-    const onEvent = (evt: AgentStreamEvent) => {
-      if (evt.type === 'reasoning' || evt.type === 'delta') {
-        if (evt.text) batcher.push(evt);
-        return;
-      }
-      if (evt.type === 'tool_start' || evt.type === 'tool_result' || evt.type === 'terminal_approval') {
-        batcher.flush();
-      }
-      if ((evt.type === 'tool_start' || evt.type === 'tool_result') && evt.tool) {
-        // Mirrored into the read-only "Agent" terminal tab; the agent still runs through the backend tool.
-        useAgentTerminalStore.getState().record(evt.tool);
-      }
-      apply(evt);
-
-      if (evt.type === 'session' && evt.text) {
-        const id = evt.text;
-        set((s) => ({
-          activeSession: resolveActiveSession(s.activeSession, id, {
-            userPrompt,
-            workspacePath,
-            modeId: modeToUse,
-            providerId: selectedProviderId,
-            modelId: selectedModelId,
-            nowIso: new Date().toISOString()
-          })
-        }));
-      } else if (evt.type === 'diff_created' && evt.diff) {
-        // Refresh workspace state without navigating the editor. The user can open a change
-        // explicitly from the change list or the Review action.
-        if (workspacePath) void workspace.refresh(workspacePath);
-      } else if (evt.type === 'subagent' && evt.subAgent) {
-        useAgentsStore.getState().upsertJob(evt.subAgent);
-      } else if (evt.type === 'compaction' && evt.compaction) {
-        // Older messages stay on screen (flagged); the summary appears between them and the recent ones.
-        const result = evt.compaction;
-        set((s) => ({
-          activeSession: s.activeSession
-            ? { ...s.activeSession, messages: applyCompaction(s.activeSession.messages, result) }
-            : s.activeSession
-        }));
-      } else if (evt.type === 'compaction_failed' && evt.text) {
-        showToast(evt.text);
-      } else if (evt.type === 'notice' && evt.text) {
-        // One-off information from the backend (e.g. the model fell back to the text tool protocol).
-        showToast(evt.text);
-      } else if (evt.type === 'thinking_unsupported') {
-        // The model rejected the thinking parameter: the backend already answered without it. Remember the
-        // model so the selector is shown disabled and later turns do not send the parameter again.
-        set((s) => ({
-          thinkingUnsupportedModels: s.thinkingUnsupportedModels.includes(modelKey)
-            ? s.thinkingUnsupportedModels
-            : [...s.thinkingUnsupportedModels, modelKey]
-        }));
-        if (evt.text) showToast(evt.text);
-      }
-      // `error` events are rendered as a card in the chat (see StreamErrorCard), never as a raw toast.
-    };
-
-    try {
-      await apiClient.streamChatTurn(
-        {
-          sessionId,
-          userPrompt,
-          modeId: modeToUse,
-          providerId: selectedProviderId,
-          modelId: selectedModelId,
-          workspacePath,
-          // Several roots: the turn runs against the whole workspace and file paths are rootName:path addresses.
-          workspaceId: workspace.roots.length > 1 ? workspace.workspaceId : null,
-          activeFilePath,
-          activeFileContent: activeOpenFile?.content ?? null,
-          selectedCode: selectedCode || null,
-          attachedFiles,
-          planToExecute,
-          approvedPlanPath,
-          thinkingLevel,
-          permissionMode: get().permissionMode
-        },
-        onEvent,
-        controller.signal
-      );
-    } catch (err: unknown) {
-      if (!isAbortError(err)) {
-        set({
-          streamError: {
-            ...toErrorInfo(errorMessage(err), 'Network'),
-            userMessage: 'EsCode arka ucuyla bağlantı kesildi. Tekrar deneyebilirsiniz.'
-          }
-        });
-      }
-    } finally {
-      set({ isStreaming: false, pendingTerminalApprovals: [], retryStatus: null, isCompacting: false });
-      activeAbortController = null;
-      const resolvedSessionId = get().resolvedSessionId;
-      if (resolvedSessionId) {
-        try {
-          const fullSession = await apiClient.getChatSession(resolvedSessionId);
-          // The reloaded session contains this turn's usage, so the live copy is dropped.
-          set({ activeSession: fullSession, turnUsage: null });
-          set({ sessions: await workspace.listChatSessions() });
-        } catch {
-          // session reload is best-effort; the streamed turn stays on screen
-        }
-      }
-      if (workspacePath) {
-        await workspace.refresh(workspacePath);
-      }
-    }
-  },
-
-  stopStream: () => activeAbortController?.abort(),
+  stopStream: () => abortTab(get().activeTabId),
 
   compactSession: async () => {
-    const { activeSession, isStreaming, isCompacting } = get();
+    const { activeSession, isStreaming, isCompacting, activeTabId: tabId } = get();
     if (!activeSession || isStreaming || isCompacting) return;
     set({ isCompacting: true });
     try {
@@ -325,8 +224,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         return;
       }
       const reloaded = await apiClient.getChatSession(activeSession.id);
-      if (get().activeSession?.id !== activeSession.id) return;
-      set({
+      if (readTab(get(), tabId)?.activeSession?.id !== activeSession.id) return;
+      patchTab(set, tabId, {
         activeSession: reloaded,
         contextUsage:
           result.contextUsedTokens && result.contextLimitTokens
@@ -337,7 +236,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     } catch (err: unknown) {
       showToast(errorMessage(err));
     } finally {
-      set({ isCompacting: false });
+      patchTab(set, tabId, { isCompacting: false });
     }
   },
 

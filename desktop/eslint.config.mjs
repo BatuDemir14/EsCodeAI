@@ -28,7 +28,7 @@ export default tseslint.config(
         'error',
         {
           selector:
-            "CallExpression[callee.name=/^(useEffect|useLayoutEffect)$/] > ArrowFunctionExpression[expression=true]",
+            'CallExpression[callee.name=/^(useEffect|useLayoutEffect)$/] > ArrowFunctionExpression[expression=true]',
           message: 'Give the effect a block body ({ ... }); an effect may only return a clean-up function.'
         }
       ]

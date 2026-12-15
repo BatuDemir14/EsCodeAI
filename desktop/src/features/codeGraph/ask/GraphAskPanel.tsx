@@ -62,7 +62,9 @@ export const GraphAskPanel: React.FC<GraphAskPanelProps> = ({ onBuildIndexes }) 
   const answered = entries.some((e) => e.response?.answer);
   const listEnd = useRef<HTMLDivElement>(null);
 
-  useEffect(() => listEnd.current?.scrollIntoView?.({ block: 'end' }), [entries]);
+  useEffect(() => {
+    listEnd.current?.scrollIntoView?.({ block: 'end' });
+  }, [entries]);
 
   const open = (link: Pick<CodeGraphAnswerLink, 'nodeId' | 'path' | 'line'>) => {
     openGraphNode({ id: link.nodeId ?? link.path, path: link.path, line: link.line });

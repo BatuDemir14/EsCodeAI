@@ -62,7 +62,9 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
   // A new query starts fitted; expanding a node keeps the user's position.
   const fitRef = useRef(fit);
   fitRef.current = fit;
-  useEffect(() => fitRef.current(), [graph.query]);
+  useEffect(() => {
+    fitRef.current();
+  }, [graph.query]);
 
   const zoom = useCallback((factor: number, cx?: number, cy?: number) => {
     const box = viewport.current;

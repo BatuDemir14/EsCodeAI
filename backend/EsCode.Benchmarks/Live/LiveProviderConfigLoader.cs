@@ -77,9 +77,10 @@ public static partial class LiveProviderConfigLoader
         {
             "openai" or "openai-compatible" or "openai_compatible" => (LlmProviderKind.OpenAiCompatible, "openai-compatible"),
             "anthropic" => (LlmProviderKind.Anthropic, "anthropic"),
+            "lcw" or "lcw-gpt" or "lcwgpt" => (LlmProviderKind.LcwGpt, "lcw-gpt"),
             "" => throw new BenchmarkUsageException(
                 $"Live mode needs a provider: set {ProviderVariable}, {BaseUrlVariable} and {ModelVariable} (and {ApiKeyEnvVariable}), or pass --config <file>."),
-            _ => throw new BenchmarkUsageException("providerType must be 'openai' (any OpenAI-compatible endpoint) or 'anthropic'.")
+            _ => throw new BenchmarkUsageException("providerType must be 'openai' (any OpenAI-compatible endpoint), 'anthropic' or 'lcw-gpt'.")
         };
 
         if (!Uri.TryCreate(config.BaseUrl?.Trim(), UriKind.Absolute, out var baseUri) ||

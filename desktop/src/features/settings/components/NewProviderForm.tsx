@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useSettingsStore } from '../store';
+import { PROVIDER_KIND_LCW_GPT, PROVIDER_KINDS, providerKindOption } from '../providerKindLabel';
 
 export const NewProviderForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const store = useSettingsStore.getState();
@@ -9,6 +10,15 @@ export const NewProviderForm: React.FC<{ onDone: () => void }> = ({ onDone }) =>
   const [newProvUrl, setNewProvUrl] = useState('http://127.0.0.1:1234/v1');
   const [newProvModel, setNewProvModel] = useState('');
   const [newProvKey, setNewProvKey] = useState('');
+  const kindOption = providerKindOption(newProvKind);
+
+  const changeKind = (kind: number) => {
+    // Swap the prefilled URL only while the user has not typed their own.
+    if (newProvUrl.trim() === '' || newProvUrl === kindOption.defaultUrl) {
+      setNewProvUrl(providerKindOption(kind).defaultUrl);
+    }
+    setNewProvKind(kind);
+  };
 
   return (
     <div className="setting-card" style={{ borderColor: 'var(--accent)' }}>
@@ -20,19 +30,29 @@ export const NewProviderForm: React.FC<{ onDone: () => void }> = ({ onDone }) =>
           value={newProvName}
           onChange={(e) => setNewProvName(e.target.value)}
         />
-        <select className="select-field" value={newProvKind} onChange={(e) => setNewProvKind(Number(e.target.value))}>
-          <option value={0}>OpenAI-Compatible (/v1/chat/completions)</option>
-          <option value={1}>Anthropic Claude (/v1/messages)</option>
+        <select
+          className="select-field"
+          aria-label="API Türü"
+          value={newProvKind}
+          onChange={(e) => changeKind(Number(e.target.value))}
+        >
+          {PROVIDER_KINDS.map((k) => (
+            <option key={k.value} value={k.value}>
+              {k.label}
+            </option>
+          ))}
         </select>
         <input
           className="input-field"
-          placeholder="Base URL (e.g. http://127.0.0.1:1234/v1)"
+          aria-label="Base URL"
+          placeholder={kindOption.urlPlaceholder}
           value={newProvUrl}
           onChange={(e) => setNewProvUrl(e.target.value)}
         />
         <input
           className="input-field"
-          placeholder="Default Model ID (e.g. google/gemma-4-12b-qat)"
+          aria-label="Default Model ID"
+          placeholder={kindOption.modelPlaceholder}
           value={newProvModel}
           onChange={(e) => setNewProvModel(e.target.value)}
         />
@@ -40,7 +60,8 @@ export const NewProviderForm: React.FC<{ onDone: () => void }> = ({ onDone }) =>
       <input
         className="input-field"
         type="password"
-        placeholder="API Key (leave blank for local LM Studio / Ollama)"
+        aria-label="API Key"
+        placeholder={kindOption.keyPlaceholder}
         value={newProvKey}
         onChange={(e) => setNewProvKey(e.target.value)}
       />
@@ -54,7 +75,9 @@ export const NewProviderForm: React.FC<{ onDone: () => void }> = ({ onDone }) =>
                 name: newProvName.trim(),
                 kind: newProvKind,
                 baseUrl: newProvUrl.trim(),
-                isLocal: newProvUrl.includes('127.0.0.1') || newProvUrl.includes('localhost'),
+                isLocal:
+                  newProvKind !== PROVIDER_KIND_LCW_GPT &&
+                  (newProvUrl.includes('127.0.0.1') || newProvUrl.includes('localhost')),
                 isEnabled: true,
                 defaultModel: newProvModel.trim(),
                 models: newProvModel.trim()

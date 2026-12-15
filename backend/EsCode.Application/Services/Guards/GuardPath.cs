@@ -7,7 +7,7 @@ namespace EsCode.Application.Services.Guards;
 /// <summary>
 /// The form of a workspace-relative path the protection rules match on (issue #52), so a protected file cannot be
 /// reached under a disguised name: slashes unified, <c>.</c> and <c>..</c> segments resolved, each segment
-/// Unicode-normalised (NFKC), common Cyrillic/Greek look-alike letters folded to Latin, trailing dots and spaces trimmed
+/// Unicode-normalised (NFKD with marks dropped, fullwidth folded to ASCII), common Cyrillic/Greek look-alike letters folded to Latin, trailing dots and spaces trimmed
 /// for matching and lower-cased. A path that could reach a file under another spelling is <see cref="Result.Unsure"/>
 /// (protected): an 8.3 short name (<c>GITHUB~1</c>), a <c>:</c> (alternate data stream, drive), a Windows device name
 /// (<c>CON</c>, <c>NUL</c>, <c>COM1</c> … with or without extension), a <c>\\?\</c>/<c>\\.\</c>/UNC prefix, a trailing dot or
@@ -119,12 +119,16 @@ public static class GuardPath
 
     private static string Fold(string segment)
     {
-        var normalized = segment.Normalize(NormalizationForm.FormKC);
-        var sb = new StringBuilder(normalized.Length);
-        foreach (var c in normalized)
+        // NFKD splits compatibility forms (fullwidth, ligatures, modifier letters) and accents apart; then marks and
+        // format characters are dropped and look-alike letters folded, so ".ｅｎｖ", ".e\u0301nv" or ".еnv" match ".env".
+        var decomposed = segment.Normalize(NormalizationForm.FormKD);
+        var sb = new StringBuilder(decomposed.Length);
+        foreach (var c in decomposed)
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.NonSpacingMark) continue; // zero-width, combining marks
-            sb.Append(LookAlikes.TryGetValue(c, out var latin) ? latin : c);
+            var category = CharUnicodeInfo.GetUnicodeCategory(c);
+            if (category is UnicodeCategory.Format or UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark) continue;
+            var mapped = LookAlikes.TryGetValue(c, out var latin) ? latin : c;
+            sb.Append(mapped is >= '\uFF01' and <= '\uFF5E' ? (char)(mapped - 0xFEE0) : mapped);
         }
         var trimmed = sb.ToString().TrimEnd('.', ' ');
         // "." and ".." stay as they are (TrimEnd would empty them).

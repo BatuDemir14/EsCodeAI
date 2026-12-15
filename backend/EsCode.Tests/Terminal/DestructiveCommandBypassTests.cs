@@ -403,4 +403,29 @@ public sealed class DestructiveCommandBypassTests
         Assert.Equal(CommandSafety.Safe, CommandGuard.Assess($"type {name}", probe, ShellDialect.Cmd).Level);
         Assert.Equal(CommandSafety.Safe, CommandGuard.Assess($"Get-Content {name}", probe, ShellDialect.PowerShell).Level);
     }
+
+    [Theory]
+    [InlineData("cat .\uFF45\uFF4E\uFF56")]          // fullwidth ".ｅｎｖ"
+    [InlineData("cat .e\u0301nv")]                     // combining acute accent
+    [InlineData("\uFF43\uFF41\uFF54 notes.md")]      // fullwidth "ｃａｔ"
+    [InlineData("cat .\u0435nv")]                      // Cyrillic е
+    [InlineData("cat \u02B0notes.md")]                 // modifier letter
+    [InlineData("type .\uFF45\uFF4E\uFF56")]
+    [InlineData("Get-Content .e\u0301nv")]
+    [InlineData("cat \u0431\u0430\u0433.md")]       // another script
+    public void LookAlikesAndOtherScripts_AreNeverSafe(string command)
+    {
+        foreach (var dialect in Enum.GetValues<ShellDialect>())
+        {
+            Assert.NotEqual(CommandSafety.Safe, CommandGuard.Assess(command, Probe, dialect).Level);
+        }
+    }
+
+    [Theory]
+    [InlineData(".\uFF45\uFF4E\uFF56")]
+    [InlineData(".e\u0301nv")]
+    [InlineData(".\u0435nv")]
+    [InlineData(".env\u200B")]
+    public void LookAlikesThatReachAGuard_AreStillProtected(string path) =>
+        Assert.NotNull(ProtectedPaths.RuleFor(path));
 }

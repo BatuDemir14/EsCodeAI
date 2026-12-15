@@ -2,8 +2,8 @@ namespace EsCode.Application.Services.Guards;
 
 /// <summary>
 /// The ONLY commands that may run without asking (issue #52), and the build/test entry points.
-/// A command qualifies only when (a) the line is a single simple command made only of letters (any script), digits,
-/// <c>._/-=</c> and spaces, and every file operand is a plain path (see <see cref="IsPlainOperand"/>): no quotes, pipes, chains,
+/// A command qualifies only when (a) the line is a single simple command made only of ASCII letters and digits, the
+/// Turkish letters <c>çğıöşüÇĞİÖŞÜ</c>, <c>._/-=</c> and spaces, and every file operand is a plain path (see <see cref="IsPlainOperand"/>): no quotes, pipes, chains,
 /// redirections, here-docs, substitutions, variables, globs, environment assignments or wrappers; (b) the program is a bare
 /// name from the lists below (no path separator); and (c) every argument matches that program's allowlist. File and
 /// path operands must be workspace-relative (no leading <c>/</c>, <c>~</c>, drive letter, <c>..</c> segment).
@@ -34,7 +34,8 @@ public static class StrictSafeCommands
     /// resolved); without it no command with a path operand is safe.</param>
     public static Kind Check(string? commandLine, ShellDialect dialect, PathProbe? paths = null)
     {
-        // Characters first: letters (Unicode, for Turkish names), digits, marks and "._/-= " only — no quotes, globs,
+        // Characters first: ASCII letters and digits, the Turkish letters and "._/-= " only — no other script, mark,
+        // fullwidth or modifier letter (look-alikes of protected names), no quotes, globs,
         // separators (',' ';' '+' split arguments or build arrays on Windows), '~', ':', '#', '$', '\' …, and no "//".
         if (string.IsNullOrWhiteSpace(commandLine) || !commandLine.Trim().All(IsLineCharacter) || commandLine.Contains("//", StringComparison.Ordinal)) return Kind.NotSafe;
         var parsed = ShellLexer.Parse(commandLine, dialect);
@@ -90,13 +91,15 @@ public static class StrictSafeCommands
         return paths?.IsInsideWorkspace is { } inside && operands.All(inside);
     }
 
-    private static bool IsLineCharacter(char c) =>
-        char.IsLetterOrDigit(c) || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark ||
-        c is '.' or '_' or '/' or '-' or '=' or ' ';
+    /// <summary>The Turkish letters allowed in safe command lines besides ASCII (anything else, look-alikes included, asks).</summary>
+    private const string TurkishLetters = "çğıöşüÇĞİÖŞÜ";
 
-    /// <summary>Path segments of letters (any script), digits, marks and "._-", separated by '/', not starting with '-' or '/'.</summary>
+    private static bool IsLineCharacter(char c) =>
+        char.IsAsciiLetterOrDigit(c) || TurkishLetters.Contains(c) || c is '.' or '_' or '/' or '-' or '=' or ' ';
+
+    /// <summary>Path segments of ASCII letters, digits, Turkish letters and "._-", separated by '/', not starting with '-' or '/'.</summary>
     private static readonly System.Text.RegularExpressions.Regex OperandPattern = new(
-        @"^(?![-/])[\p{L}\p{M}\p{N}._-]+(/[\p{L}\p{M}\p{N}._-]+)*/?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        @"^(?![-/])[A-Za-z0-9çğıöşüÇĞİÖŞÜ._-]+(/[A-Za-z0-9çğıöşüÇĞİÖŞÜ._-]+)*/?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
     /// A file operand that can only name itself and falls under no protection rule: no wildcard (<c>* ? [ ] { }</c>,

@@ -285,6 +285,8 @@ public sealed class AgentOrchestratorCharacterizationTests : IDisposable
         await foreach (var evt in orchestrator.RunChatTurnAsync(new ChatTurnRequest(
             sessionId, prompt, modeId, "local-lmstudio", "mock-model", workspace, ApprovedPlanPath: approvedPlanPath)))
         {
+            // A hint that depends on how fast the snapshot is on this machine, not part of the turn's sequence.
+            if (evt.Type == "checkpoint_wait") continue;
             parts.Add(Describe(evt));
         }
 

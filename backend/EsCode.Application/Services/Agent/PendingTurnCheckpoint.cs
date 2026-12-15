@@ -41,7 +41,7 @@ public sealed class PendingTurnCheckpoint(Task<CheckpointCaptureResult> capture)
     }
 
     /// <summary>
-    /// For a stopped turn: the checkpoint event if the snapshot is done within a moment; otherwise nothing (the
+    /// For a stopped turn: the checkpoint event if the snapshot is done within a few seconds; otherwise nothing (the
     /// snapshot still finishes in the background and appears in the list), so stopping never waits for it.
     /// </summary>
     public async IAsyncEnumerable<AgentStreamEvent> PublishIfReadyAsync()
@@ -53,7 +53,7 @@ public sealed class PendingTurnCheckpoint(Task<CheckpointCaptureResult> capture)
         }
     }
 
-    private static readonly TimeSpan StopWaitLimit = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan StopWaitLimit = TimeSpan.FromSeconds(10);
 
     private static async Task<bool> FinishesWithinAsync(Task task, TimeSpan limit)
     {

@@ -51,7 +51,7 @@ public static partial class BuildConfigFiles
         var name = lastSegment;
         var firstColon = name.IndexOf(':');
         // Only a suffix after the real name can be a stream; "a:b" without a $TYPE keeps its colon and fails closed below.
-        if (firstColon > 0 && name[firstColon..].Contains("$", StringComparison.Ordinal)) name = StreamSuffix().Replace(name, string.Empty, 1, firstColon);
+        if (firstColon > 0 && name[firstColon..].Contains('$')) name = StreamSuffix().Replace(name, string.Empty, 1, firstColon);
         return name.TrimEnd('.', ' ').ToLowerInvariant();
     }
 }

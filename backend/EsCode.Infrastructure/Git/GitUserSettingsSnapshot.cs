@@ -17,8 +17,8 @@ internal static class GitUserSettingsSnapshot
 {
     private static readonly TimeSpan RefreshAfter = TimeSpan.FromSeconds(30);
     private static readonly object Gate = new();
-    private static DateTime _builtAtUtc = DateTime.MinValue;
-    private static string? _file;
+    private static DateTime BuiltAtUtc = DateTime.MinValue;
+    private static string? CachedFile;
 
     /// <summary>Settings copied as they are; none of them names a command.</summary>
     internal static readonly HashSet<string> AllowedKeys = new(StringComparer.Ordinal)
@@ -46,7 +46,7 @@ internal static class GitUserSettingsSnapshot
         }
         lock (Gate)
         {
-            if (_file is not null && DateTime.UtcNow - _builtAtUtc < RefreshAfter) return _file;
+            if (CachedFile is not null && DateTime.UtcNow - BuiltAtUtc < RefreshAfter) return CachedFile;
             try
             {
                 var entries = new List<(string Key, string Value)>();
@@ -56,14 +56,14 @@ internal static class GitUserSettingsSnapshot
                 var temp = path + ".tmp";
                 File.WriteAllText(temp, Render(entries), new UTF8Encoding(false));
                 File.Move(temp, path, overwrite: true);
-                _file = path;
+                CachedFile = path;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
             {
-                _file = emptyConfigFile;
+                CachedFile = emptyConfigFile;
             }
-            _builtAtUtc = DateTime.UtcNow;
-            return _file;
+            BuiltAtUtc = DateTime.UtcNow;
+            return CachedFile;
         }
     }
 

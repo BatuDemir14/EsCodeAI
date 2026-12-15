@@ -36,7 +36,9 @@ describe('branch switch blocked by local changes', () => {
     expect(isBlockedByLocalChanges(GIT_REFUSAL)).toBe(true);
     expect(isBlockedByLocalChanges("error: pathspec 'x' did not match any file(s) known to git")).toBe(false);
     expect(blockingFiles(GIT_REFUSAL)).toEqual(['src/a.cs', 'src/b.cs']);
-    expect(defaultStashName('test', 'main', new Date(2026, 11, 15, 9, 5))).toBe('test → main öncesi (2026-12-15 09:05)');
+    expect(defaultStashName('test', 'main', new Date(2026, 11, 15, 9, 5))).toBe(
+      'test → main öncesi (2026-12-15 09:05)'
+    );
   });
 
   it('offers to stash; accepting stashes under the typed name and then switches', async () => {

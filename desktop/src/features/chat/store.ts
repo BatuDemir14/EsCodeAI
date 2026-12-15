@@ -4,6 +4,7 @@ import { apiClient } from '../../services/apiClient';
 import { errorMessage } from '../../shared/helpers/errors';
 import { showToast } from '../../shared/stores/toastStore';
 import type { ChatSession } from '../../types/api';
+import { isPlanPath, toForwardSlashes } from '../editor/language';
 import { useEditorStore } from '../editor/store';
 import { useWorkspaceStore } from '../explorer/store';
 import { useSettingsStore } from '../settings/store';
@@ -18,8 +19,6 @@ import { createTabActions } from './tabs/tabActions';
 import { FIRST_TAB_ID, freshTab, type TabState } from './tabs/tabState';
 import { workspaceKey } from './tabs/workspaceGate';
 import { abortTab, runTurn } from './turnRunner';
-
-const PLAN_PATH_PATTERN = /^plans\/.+\.md$/i;
 
 /**
  * The chat store. Its tab fields ({@link TabState}) are those of the tab on screen, so the components read them
@@ -259,16 +258,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   buildPlan: async (relativePath) => {
-    const normalizedPath = relativePath.replace(/\\/g, '/');
-    if (!PLAN_PATH_PATTERN.test(normalizedPath)) {
+    const normalizedPath = toForwardSlashes(relativePath);
+    if (!isPlanPath(normalizedPath)) {
       showToast('Yalnızca plans/ içindeki Markdown planları build edilebilir.');
       return;
     }
 
     const editor = useEditorStore.getState();
-    const selectedPlan = editor.openFiles.find((file) => file.relativePath.replace(/\\/g, '/') === normalizedPath);
+    const selectedPlan = editor.openFiles.find((file) => toForwardSlashes(file.relativePath) === normalizedPath);
     if (selectedPlan && selectedPlan.content !== selectedPlan.savedContent) {
-      await editor.saveFile(normalizedPath);
+      await editor.saveFile(selectedPlan.relativePath);
     }
 
     set({ selectedModeId: 'agent' });

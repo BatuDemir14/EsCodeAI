@@ -443,3 +443,21 @@
   flex-direction: column;
   scroll-margin-bottom: 12px;
 }
+
+.md-prose ol {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+.md-prose hr {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  margin: 12px 0;
+}
+.md-prose li.md-task {
+  list-style: none;
+  margin-left: -16px;
+}
+.md-prose li.md-task input {
+  margin: 0 4px 0 0;
+  vertical-align: middle;
+}

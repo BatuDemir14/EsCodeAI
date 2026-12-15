@@ -3,11 +3,13 @@ import { Sparkles } from 'lucide-react';
 import { shortcutLabel } from '../../../shared/helpers/platform';
 import { useSettingsStore } from '../../settings/store';
 import { BottomDock } from '../../terminal/components/BottomDock';
+import { useMarkdownViewMode } from '../markdownView';
 import { useEditorStore } from '../store';
 import type { EditorSelection, SymbolReferences } from '../types';
 import { BreadcrumbBar } from './BreadcrumbBar';
 import { EditorTabs } from './EditorTabs';
 import { InlineEditBar } from './InlineEditBar';
+import { MarkdownPreview } from './MarkdownPreview';
 import { ReferencesModal } from './ReferencesModal';
 
 const MonacoViewport = lazy(() => import('./MonacoViewport'));
@@ -37,6 +39,9 @@ export const EditorPane: React.FC = () => {
   const [sideBySideDiff, setSideBySideDiff] = useState(false);
   const [symbolRefs, setSymbolRefs] = useState<SymbolReferences | null>(null);
   const toggleInlineBar = useCallback(() => setShowInlineBar((v) => !v), []);
+  const markdownMode = useMarkdownViewMode(activeFile?.relativePath);
+  // Markdown files (agent plans by default) can be shown rendered instead of in Monaco; a diff view always wins.
+  const showPreview = Boolean(activeFile) && !activeDiffView && markdownMode === 'preview';
 
   return (
     <div className="center-pane">
@@ -52,7 +57,7 @@ export const EditorPane: React.FC = () => {
         />
       )}
 
-      {showInlineBar && activeFile && !activeDiffView && (
+      {showInlineBar && activeFile && !activeDiffView && !showPreview && (
         <InlineEditBar
           activeFile={activeFile}
           currentSelection={selection.text}
@@ -61,7 +66,9 @@ export const EditorPane: React.FC = () => {
       )}
 
       <div className="editor-viewport">
-        {activeDiffView || activeFile ? (
+        {showPreview && activeFile ? (
+          <MarkdownPreview file={activeFile} />
+        ) : activeDiffView || activeFile ? (
           <Suspense fallback={null}>
             <MonacoViewport
               theme={theme}

@@ -7,6 +7,7 @@ import { useQueueDrain } from '../features/chat/hooks/useQueueDrain';
 import { useChatShortcuts } from '../features/chat/shortcuts/useChatShortcuts';
 import { EditorPane } from '../features/editor/components/EditorPane';
 import { FolderBrowserModal } from '../features/settings/components/FolderBrowserModal';
+import { SettingsUnavailable } from '../features/settings/components/SettingsUnavailable';
 import { useSettingsStore } from '../features/settings/store';
 import { UpdateBanner } from '../features/updates/UpdateBanner';
 import { ActivityBar } from './components/ActivityBar';
@@ -73,6 +74,10 @@ export const App: React.FC = () => {
             onClose={() => useLayoutStore.getState().closeSettings()}
           />
         </Suspense>
+      )}
+
+      {settingsModalCat && !settings && (
+        <SettingsUnavailable onClose={() => useLayoutStore.getState().closeSettings()} />
       )}
 
       {showCodeGraph && (

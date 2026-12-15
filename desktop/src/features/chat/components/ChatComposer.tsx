@@ -91,6 +91,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             onPromptChange((p) => `/${sk.slashCommand} ${p}`);
             onShowMenuChange(false);
           }}
+          onClose={() => onShowMenuChange(false)}
         />
       )}
 

@@ -6,7 +6,7 @@ import { apiClient } from '../services/apiClient';
 import { workspacesApi } from '../services/workspacesApi';
 import { makeSession, makeSettings, makeWorkspace } from '../test/factories';
 import { resetStores } from '../test/resetStores';
-import { bootstrapApp } from './bootstrap';
+import { BACKEND_RETRY_MS, bootstrapApp } from './bootstrap';
 
 function mockStartup(settings: ReturnType<typeof makeSettings>) {
   vi.spyOn(apiClient, 'checkHealth').mockResolvedValue({ status: 'ok', service: 'escode' });
@@ -71,5 +71,36 @@ describe('bootstrapApp', () => {
     expect(get).not.toHaveBeenCalled();
     expect(byPath).not.toHaveBeenCalled();
     expect(useWorkspaceStore.getState().workspacePath).toBe('');
+  });
+
+  it('keeps trying until the backend answers, then loads the settings', async () => {
+    vi.useFakeTimers();
+    try {
+      mockStartup(makeSettings({ activeWorkspaceId: null, activeWorkspacePath: '' }));
+      const health = vi
+        .spyOn(apiClient, 'checkHealth')
+        .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+        .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+        .mockResolvedValue({ status: 'ok', service: 'escode' });
+
+      const done = bootstrapApp();
+      await vi.advanceTimersByTimeAsync(BACKEND_RETRY_MS * 3);
+      await done;
+
+      expect(health).toHaveBeenCalledTimes(3);
+      expect(useSettingsStore.getState().settings).not.toBeNull();
+      expect(useSettingsStore.getState().backendConnected).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a failing list (rules) does not keep the settings from loading', async () => {
+    mockStartup(makeSettings({ activeWorkspaceId: null, activeWorkspacePath: '' }));
+    vi.spyOn(apiClient, 'getRules').mockRejectedValue(new Error('500'));
+
+    await bootstrapApp(1);
+
+    expect(useSettingsStore.getState().settings).not.toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import type { BackgroundJob } from '../../../types/backgroundJobs';
 import { isBackgroundJob } from '../jobStatus';
 import { useAgentsStore } from '../store';
 import { BackgroundJobsSection } from './BackgroundJobsSection';
+import { NewBackgroundJobButton } from './NewBackgroundJobButton';
 
 export const AGENT_JOB_STATUS_LABELS = [
   'Pending',
@@ -26,10 +27,12 @@ export const AgentsPanel: React.FC = () => {
   return (
     <SidebarPanel title="Multi-Agent Manager">
       <div className="sidebar-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <NewBackgroundJobButton />
         <BackgroundJobsSection />
         {agentJobs.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', padding: 10 }}>
-            No agent jobs executed yet. Run a task in Agent or Multitask mode to monitor sub-agents live.
+            Henüz çalışan bir ajan yok. Agent veya Multitask modunda bir görev verdiğinizde alt ajanlar burada canlı
+            görünür; “Yeni arka plan işi” ile bir görevi ayrı bir çalışma kopyasında arka planda da başlatabilirsiniz.
           </div>
         ) : (
           agentJobs.map((job) => (
@@ -68,7 +71,7 @@ export const AgentsPanel: React.FC = () => {
                   style={{ alignSelf: 'flex-start', padding: '2px 8px' }}
                   onClick={() => agents.cancelJob(job.id)}
                 >
-                  <XCircle size={12} /> Cancel Agent
+                  <XCircle size={12} /> Ajanı durdur
                 </button>
               )}
             </div>

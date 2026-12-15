@@ -11,20 +11,53 @@ import {
 import { apiClient } from '../services/apiClient';
 import { workspacesApi } from '../services/workspacesApi';
 
-/** Loads settings, providers, modes and the last workspace when the app starts. */
-export async function bootstrapApp(): Promise<void> {
+/** How long to wait between attempts while the backend is still starting (a first `dotnet run` builds first). */
+export const BACKEND_RETRY_MS = 1500;
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+let running: Promise<void> | null = null;
+
+/**
+ * Loads settings, providers, modes and the last workspace when the app starts. Waits for the backend: on Windows a
+ * first `dotnet run` can take longer than the Electron window, and without this the app stayed without settings
+ * (the Settings button did nothing) until it was restarted. One failing list (rules, MCP…) no longer blocks the rest.
+ * Calls while a bootstrap is running share it.
+ */
+export function bootstrapApp(maxAttempts = Number.POSITIVE_INFINITY): Promise<void> {
+  running ??= runBootstrap(maxAttempts).finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function runBootstrap(maxAttempts: number): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    if (await bootstrapOnce()) return;
+    if (attempt >= maxAttempts) return;
+    await sleep(BACKEND_RETRY_MS);
+  }
+}
+
+const orEmpty = <T>(result: PromiseSettledResult<T[]>): T[] => (result.status === 'fulfilled' ? result.value : []);
+
+/** One attempt; false when the backend is not reachable yet or the settings could not be read. */
+async function bootstrapOnce(): Promise<boolean> {
   const settingsStore = useSettingsStore;
   try {
     await apiClient.checkHealth();
     settingsStore.getState().setBackendConnected(true);
 
-    const [st, provs, mds, rls, mcps] = await Promise.all([
-      apiClient.getSettings(),
+    const st = await apiClient.getSettings();
+    const [provsResult, mdsResult, rlsResult, mcpsResult] = await Promise.allSettled([
       apiClient.getProviders(),
       apiClient.getModes(),
       apiClient.getRules(),
       apiClient.getMcpServers()
     ]);
+    const provs = orEmpty(provsResult);
+    const mds = orEmpty(mdsResult);
+    const rls = orEmpty(rlsResult);
+    const mcps = orEmpty(mcpsResult);
 
     const savedLastModel = readLastModelChoice();
     settingsStore.setState({
@@ -69,7 +102,13 @@ export async function bootstrapApp(): Promise<void> {
         useChatStore.setState({ activeSession: await apiClient.getChatSession(sessList[0].id) });
       }
     }
+    return true;
   } catch {
-    settingsStore.getState().setBackendConnected(false);
+    // Settings are what every panel needs: without them, try again (the backend may still be starting).
+    if (!settingsStore.getState().settings) {
+      settingsStore.getState().setBackendConnected(false);
+      return false;
+    }
+    return true;
   }
 }

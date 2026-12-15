@@ -56,10 +56,6 @@ export const BackgroundJobCard: React.FC<BackgroundJobCardProps> = ({ job, notic
         </div>
       )}
 
-      {approval && (
-        <ApprovalPrompt approval={approval} onResolve={(decision) => onAnswer(approval.approvalId, decision)} />
-      )}
-
       {job.logs.length > 0 && (
         <div
           aria-label="İş günlüğü"
@@ -75,6 +71,11 @@ export const BackgroundJobCard: React.FC<BackgroundJobCardProps> = ({ job, notic
             <div key={i}>{line}</div>
           ))}
         </div>
+      )}
+
+      {/* The pending question sits below the log, as in the chat: last, where the eye ends up. */}
+      {approval && (
+        <ApprovalPrompt approval={approval} onResolve={(decision) => onAnswer(approval.approvalId, decision)} />
       )}
 
       {isActive(job) && (

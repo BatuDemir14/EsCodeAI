@@ -436,3 +436,10 @@
 .tool-diagnostics-more {
   color: var(--text-muted);
 }
+
+/* Pending agent approvals: always the last block of the conversation, right above the composer. */
+.pending-approvals-dock {
+  display: flex;
+  flex-direction: column;
+  scroll-margin-bottom: 12px;
+}
